@@ -112,6 +112,24 @@ def test_delete_tracks_every_use_and_blocks_done_until_they_are_gone(repo):
     assert gw.pending() == [] and not _done(gw).block
 
 
+def test_delete_a_use_that_keeps_the_word_for_another_object_is_done(repo):
+    gw = Gateway(str(repo), DELETE, _refs, families=True)
+    assert gw.del_mods == {"pkg.u"}
+    # `uu.load(...)` replaced by another object's `load`: the word stays, the target's use is gone
+    _edit(gw, repo, 2, "pkg/v.py", "    return uu.load('q', 'w')\n", "    return Store().load('q', 'w')\n")
+    assert ("pkg/v.py", 10) not in gw.pending()
+    # a string naming it (`mock.patch("pkg.u.load")`) is a use
+    (repo / "pkg" / "t.py").write_text("import mock\n\n\n@mock.patch('pkg.u.load')\ndef test_x(m):\n    pass\n")
+    from prism.gateway.gateway import _target_ref_lines, _tree
+    assert _target_ref_lines(_tree((repo / "pkg" / "t.py").read_text()), "pkg/t.py", {"pkg.u"}, False, "load") == {4}
+
+
+def test_delete_of_a_method_keeps_the_word_rule(repo):
+    p = "Remove the method `put` of class `Store` from `pkg/u.py` (it is defined at line 6). Remaining tests must pass."
+    gw = Gateway(str(repo), p, _refs, families=True)
+    assert gw.family == "delete" and gw.del_mods == set() and gw.pending() == [("pkg/u.py", 6), ("pkg/v.py", 9)]
+
+
 # --------------------------------------------------------------------------------------------------- signature
 def test_signature_tracks_the_definition_and_positional_calls_only(repo):
     gw = Gateway(str(repo), SIG, _refs, families=True)

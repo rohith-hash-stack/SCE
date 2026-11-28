@@ -44,7 +44,7 @@ with its own places. Everything else (the interventions, their outcomes, the ove
 
 | family | prompt | a place | pending while |
 |---|---|---|---|
-| delete | "Remove ..." | as a rename: each line PRISM lists as a use of the target (its definition included); look-alikes counted, but neither an edit nor `done` is blocked over them (removing a target often rewrites the code around it) | the line still holds the name (more often than its look-alike uses), as for a rename |
+| delete | "Remove ..." | as a rename: each line PRISM lists as a use of the target (its definition included); look-alikes counted, but neither an edit nor `done` is blocked over them (removing a target often rewrites the code around it) | a module-level target: the line still refers to it, by name resolution (its bare name in its own module; a name imported from its module; `<alias>.name` through an import of its module; a string naming its dotted path; one level of re-export), so a line that keeps the word for another object (`x.isoformat()`) is done. A method: the line still holds the name (more often than its look-alike uses), as for a rename |
 | signature | "Make the parameter `P` of ... keyword-only" | the definition, and each call site PRISM resolves to the target that passes `P` positionally | the definition still takes `P` positionally; a call to the name on that line still passes more positional arguments than come before `P` (no `*args`) |
 | move | "Move the function `N` from `OLD` ... into a new module `NEW`" | the definition in `OLD`, each `from OLD import N` (and `OLD.N` through `import OLD`) in any file, and `N` being defined in `NEW` | `OLD` still defines `N` at its top level; the line still imports `N` from `OLD`; `NEW` does not define `N` yet |
 
@@ -173,6 +173,58 @@ def _old_import_lines(tree, rel: str, old: set[str], name: str) -> set[int]:
     return out
 
 
+def _exports(tree, rel: str, mods: set[str], name: str) -> bool:
+    """The file imports `name` from a module in `mods` at its top level (a re-export, e.g. a package's `__init__`)."""
+    return any(isinstance(n, ast.ImportFrom) and _resolve_from(rel, n.module, n.level) in mods
+               and any(a.name == name for a in n.names) for n in (tree.body if tree is not None else ()))
+
+
+def _bindings(tree, rel: str, mods: set[str], name: str) -> tuple[set[str], set[str]]:
+    """The names a file binds to the target (`from <module> import name [as x]`) and to its module (`import <module>
+    [as m]`, `from <pkg> import <module's last part>`)."""
+    bound, aliases = set(), set()
+    for node in ast.walk(tree) if tree is not None else ():
+        if isinstance(node, ast.ImportFrom):
+            mod = _resolve_from(rel, node.module, node.level)
+            for a in node.names:
+                if mod in mods and a.name == name:
+                    bound.add(a.asname or a.name)
+                if f"{mod}.{a.name}" in mods:
+                    aliases.add(a.asname or a.name)
+        elif isinstance(node, ast.Import):
+            aliases |= {a.asname or a.name for a in node.names if a.name in mods}
+    return bound, aliases
+
+
+def _target_ref_lines(tree, rel: str, mods: set[str], own: bool, name: str,
+                      start: tuple[set[str], set[str]] = (set(), set())) -> set[int]:
+    """Delete, a module-level target: the lines that still refer to it, by name resolution, not by the word.
+    - the imports of it, and `<alias>.name` through an import of its module (`_old_import_lines`);
+    - a name bound to it, or an alias of its module, now or at the start (`start`: removing the import does not make
+      the uses below it done);
+    - in its own module (`own`), the bare name;
+    - a string naming it: `"<module>.name"` anywhere; `"name"` in its own module (`__all__`)."""
+    out = set(_old_import_lines(tree, rel, mods, name))
+    bound, aliases = _bindings(tree, rel, mods, name)
+    bound, aliases = bound | start[0] | ({name} if own else set()), aliases | start[1]
+    dotted = {f"{m}.{name}" for m in mods}
+    for node in ast.walk(tree) if tree is not None else ():
+        if isinstance(node, ast.Attribute) and node.attr == name and aliases:
+            try:
+                if ast.unparse(node.value) in aliases:
+                    out.add(node.lineno)
+            except Exception:
+                pass
+        if isinstance(node, ast.Name) and node.id in bound:
+            out.add(node.lineno)
+        elif own and isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and node.name == name:
+            out.add(node.lineno)
+        elif isinstance(node, ast.Constant) and isinstance(node.value, str) and (
+                any(d in node.value for d in dotted) or (own and node.value == name)):
+            out.add(node.lineno)
+    return out
+
+
 @dataclass
 class Decision:
     """`before`'s verdict on a call: `block` (with the message the agent gets instead of the tool's answer)."""
@@ -274,6 +326,7 @@ class Gateway:
         self.family = family_of(prompt, families)
         self.param = self.limit = self.qual = self.own = None   # signature: the parameter, positional args before it
         self.move = None                                         # move: {"name", "old", "new", "old_modules"}
+        self.del_own, self.del_mods, self.del_start = None, set(), {}   # delete, a module-level target: file, modules, bindings
         self.exact_fix, self.keep_indent = exact_fix, keep_indent
         self.new_name = None                         # arm C: the name the task renames the target to
         self.is_test = is_test or (lambda f: "test" in f.split("/")[-1] or f.startswith(("tests/", "test/")))
@@ -290,6 +343,7 @@ class Gateway:
         self.lines: dict[str, dict[int, dict]] = {}  # file -> line -> {"kind", "place", "keep", "start"}
         self.gone: list[dict] = []                   # tracked lines deleted by edits
         self._start(prompt)
+        self.start_places = [f"{f}:{ln}" for f, ln in self.pending()] if families else []
 
     # ------------------------------------------------------------------ the start state
     def _start(self, prompt: str):
@@ -338,7 +392,34 @@ class Gateway:
                                                          "start": line}
                 elif (f, line) not in possible and names.get(line):
                     self.lines.setdefault(f, {})[line] = {"kind": "lookalike", "keep": names[line], "start": line}
+        if self.family == "delete":
+            self._start_delete(d, texts)
         self.places_total = sum(1 for f in self.lines for e in self.lines[f].values() if e["kind"] == "place")
+
+    def _start_delete(self, d: dict, texts: dict[str, str]):
+        """A module-level target's uses are checked by name resolution (`_target_ref_lines`); a place PRISM lists that
+        does not resolve to the target at the start (a comment, a docstring) is not tracked. A method keeps the
+        word rule: `obj.name` cannot be resolved without types."""
+        own = d.get("file")
+        q = d["target"]
+        mods = _module_names(own) if own and own.endswith(".py") else set()
+        for m in sorted(mods, key=len, reverse=True):
+            if q.startswith(m + "."):
+                q = q[len(m) + 1:]
+                break
+        if not mods or "." in q:
+            return
+        self.del_own = own
+        self.del_mods = set(mods)
+        for f, text in texts.items():                     # one level of re-export (a package's `__init__`)
+            if f != own and f.endswith("__init__.py") and _exports(_tree(text), f, mods, self.leaf):
+                self.del_mods |= _module_names(f)
+        for f, text in texts.items():
+            tree = _tree(text)
+            self.del_start[f] = _bindings(tree, f, self.del_mods, self.leaf)
+            refs = _target_ref_lines(tree, f, self.del_mods, f == own, self.leaf, self.del_start[f])
+            for line in [ln for ln, e in self.lines.get(f, {}).items() if e["kind"] == "place" and ln not in refs]:
+                del self.lines[f][line]
 
     def enable_families(self, prompt: str):
         """`families=True` after construction (the harness's switch): a task the default gateway does not track (it
@@ -347,7 +428,9 @@ class Gateway:
         if self.family is not None:
             return
         self.family, self.error, self.target, self.leaf, self.lines = family_of(prompt, True), None, None, None, {}
+        self.del_own, self.del_mods, self.del_start = None, set(), {}
         self._start(prompt)
+        self.start_places = [f"{f}:{ln}" for f, ln in self.pending()]
 
     def _start_ast(self, prompt: str, d: dict):
         """A signature or move task's places (module doc), found by parsing the files."""
@@ -467,9 +550,16 @@ class Gateway:
             return {line: ("done" if e["kind"] == "place" else "changed") for line, e in self.lines.get(f, {}).items()}
         words = _word_counts(text, self.leaf)
         names = _name_counts(text, self.leaf)
+        refs = None
+        if self.del_mods:                                 # delete, a module-level target: by name resolution
+            tree = _tree(text)
+            refs = (_target_ref_lines(tree, f, self.del_mods, f == self.del_own, self.leaf,
+                                      self.del_start.get(f, (set(), set()))) if tree is not None else None)
         out = {}
         for line, e in self.lines.get(f, {}).items():
-            if e["kind"] == "place":
+            if e["kind"] == "place" and self.del_mods:
+                out[line] = "pending" if refs is None or line in refs else "done"     # unparseable: pending
+            elif e["kind"] == "place":
                 out[line] = "pending" if words.get(line, 0) > e["keep"] else "done"
             else:
                 n = (names if names is not None else words).get(line, 0)
@@ -831,6 +921,7 @@ class Gateway:
             "target": self.target, "error": self.error, "places": getattr(self, "places_total", 0),
             "lookalikes": sum(1 for f in self.lines for e in self.lines[f].values() if e["kind"] == "lookalike"),
             "pending_at_end": len(pend), "lookalikes_changed_at_end": len(chg),
+            **({"start_places": self.start_places} if self.families else {}),
             "interventions": len(ivs),
             "prevented_tool_calls": count(lambda iv: iv["type"] == "block_done" and iv["outcome"] == "prevented"),
             "prevented_edits": count(lambda iv: iv["type"] in ("block_lookalike", "block_syntax")

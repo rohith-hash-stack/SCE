@@ -100,7 +100,8 @@ def main(argv=None) -> int:
     p.add_argument("--partial", action="store_true",
                    help="the breadth study's gateway check: in each gateway arm, also a script that replays the answer "
                         "key in the first half of its files only (sorted), then calls done; the gateway must block done "
-                        "and list no place in a file the script finished")
+                        "exactly when one of its starting places is in a file the script did not finish, and list no "
+                        "place in a file the script finished")
     p.add_argument("--all-families", action="store_true",
                    help="the breadth study: every task in the file, delete tasks too (default: derived tasks only)")
     a = p.parse_args(argv)
@@ -136,8 +137,12 @@ def main(argv=None) -> int:
             listed = sorted({p.rsplit(":", 1)[0] for p in (last or {}).get("places", [])})
             if kind == "gold":
                 ok = res.get("outcome") == "resolved"
-            elif kind == "partial":     # done blocked, and no listed place in a file the script finished
-                ok = last is not None and not (set(listed) & finished)
+            elif kind == "partial":
+                # done blocked exactly when a place the gateway tracked at the start is in a file the script did not
+                # finish (when every place is in a finished file, nothing is left for it to block), and no listed
+                # place in a finished file
+                left = {p.rsplit(":", 1)[0] for p in gw.get("start_places", [])} - finished
+                ok = (last is not None) == bool(left) and not (set(listed) & finished)
             else:
                 ok = res.get("outcome") in empty_ok
             bad += not ok
