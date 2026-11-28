@@ -67,11 +67,14 @@ def gold_patch(clone: str, t: dict) -> str:
 
 
 def redefines(patch: str, name: str) -> bool:
-    """The developer's change defines the target's name again outside the tests (a hoist, not a delete;
-    `breadth/GATEWAY.md`, section 5): such a commit is not a delete task."""
+    """The developer's change binds the target's name again outside the tests: a `def` or `class` of it, or an import
+    that binds it (`import ... as NAME`, `from ... import NAME`). The uses then keep the name, for another
+    definition: a hoist or a consolidation, not a delete (`breadth/GATEWAY.md`, section 5). Not a delete task."""
+    n = re.escape(name)
+    pats = (rf"^\+\s*(async\s+)?(def|class)\s+{n}\b", rf"^\+.*\bas\s+{n}\b", rf"^\+\s*from\s+\S+\s+import\s+.*\b{n}\b")
     src = re.split(r"^diff --git ", patch, flags=re.M)
-    return any(re.search(rf"^\+\s*(async\s+)?(def|class)\s+{re.escape(name)}\b", d, re.M)
-               for d in src if d and not re.match(r"a/(tests?/|\S*/tests?/|\S*test_)", d))
+    return any(re.search(p, d, re.M) for d in src if d and not re.match(r"a/(tests?/|\S*/tests?/|\S*test_)", d)
+               for p in pats)
 
 
 def build_spare(a, cands: dict, clones: dict) -> int:

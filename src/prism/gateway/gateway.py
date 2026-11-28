@@ -44,7 +44,7 @@ with its own places. Everything else (the interventions, their outcomes, the ove
 
 | family | prompt | a place | pending while |
 |---|---|---|---|
-| delete | "Remove ..." | as a rename: each line PRISM lists as a use of the target (its definition included); look-alikes tracked | the line still holds the name (more often than its look-alike uses), as for a rename |
+| delete | "Remove ..." | as a rename: each line PRISM lists as a use of the target (its definition included); look-alikes counted, but neither an edit nor `done` is blocked over them (removing a target often rewrites the code around it) | the line still holds the name (more often than its look-alike uses), as for a rename |
 | signature | "Make the parameter `P` of ... keyword-only" | the definition, and each call site PRISM resolves to the target that passes `P` positionally | the definition still takes `P` positionally; a call to the name on that line still passes more positional arguments than come before `P` (no `*args`) |
 | move | "Move the function `N` from `OLD` ... into a new module `NEW`" | the definition in `OLD`, each `from OLD import N` (and `OLD.N` through `import OLD`) in any file, and `N` being defined in `NEW` | `OLD` still defines `N` at its top level; the line still imports `N` from `OLD`; `NEW` does not define `N` yet |
 
@@ -616,7 +616,9 @@ class Gateway:
                        f"a `def`, a `class`) left with no statements needs a body, e.g. `pass`; or remove the block's "
                        f"header too. If you are sure, send the same call again with \"confirm\": true.")
                 return self._block(turn, "block_syntax", msg, key, open_block)
-            if self.target is not None and f in self.lines:
+            # a delete's look-alikes are counted, never protected: removing a target often removes or rewrites the code
+            # around it too (the parameter that fed it, a sibling copy), which a rename never does
+            if self.target is not None and f in self.lines and self.family != "delete":
                 m = _line_map(before.splitlines(), after.splitlines())
                 names = _name_counts(after, self.leaf)
                 names = names if names is not None else _word_counts(after, self.leaf)
@@ -636,6 +638,7 @@ class Gateway:
             return Decision(False)
         if tool == "done" and not confirm:
             pend, chg = self.pending(), self.changed()
+            chg = chg if self.family != "delete" else []
             if pend or chg:
                 parts = []
                 if pend and self.family != "rename":
@@ -685,7 +688,8 @@ class Gateway:
                 self.refs_asked = True
             elif q is not None and q != self.target and q.rsplit(".", 1)[-1] == self.leaf:
                 msg = (f"{PREFIX}`{q}` is another object named `{self.leaf}`, not the task's target `{self.target}`. "
-                       f"Its uses are look-alikes: leave them unchanged.")
+                       + ("Its uses are look-alikes: leave them unchanged." if self.family != "delete" else
+                          "Its uses are not uses of the target."))
                 self._add(turn, "wrong_target", msg)
                 extra.append(msg)
         pend = self.pending()
@@ -693,7 +697,7 @@ class Gateway:
         if blocked:
             return ""
         if applied and str(args.get("path", "")).endswith(".py"):
-            chg = self.changed()
+            chg = self.changed() if self.family != "delete" else []
             msg = PREFIX + self._phrase(len(pend))
             msg += (":\n" + self._listing(pend)) if pend else "."
             if chg:

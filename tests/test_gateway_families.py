@@ -101,8 +101,9 @@ def test_delete_tracks_every_use_and_blocks_done_until_they_are_gone(repo):
     assert {ln for ln, e in gw.lines["pkg/w.py"].items() if e["kind"] == "lookalike"} == {2, 8}
     d = _done(gw)
     assert d.block and "which is removed" in d.message and "pkg/v.py:6" in d.message
-    d, _ = _edit(gw, repo, 2, "pkg/w.py", "return o.load(1)", "return o.get(1)")      # another object's `load`
-    assert d.block and gw.interventions[-1]["type"] == "block_lookalike"
+    # another object's `load`: counted, not protected (a delete often rewrites the code around its target)
+    d, note = _edit(gw, repo, 2, "pkg/w.py", "return o.load(1)", "return o.get(1)")
+    assert not d.block and "restore" not in note and len(gw.changed()) == 1
     _edit(gw, repo, 3, "pkg/u.py", "def load(path, mode):\n    return (path, mode)\n\n\n", "")
     _edit(gw, repo, 4, "pkg/v.py", "from pkg.u import load, Store\nimport pkg.u as uu\n", "from pkg.u import Store\n")
     _, note = _edit(gw, repo, 5, "pkg/v.py", "    a = load('p', 'r')\n    b = load(path='p', mode='r')\n", "")
