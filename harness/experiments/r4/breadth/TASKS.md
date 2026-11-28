@@ -1,15 +1,18 @@
-# The breadth study's tasks: 32 admitted, not yet frozen (2026-11-28)
+# The breadth study's tasks: 32 admitted, not yet frozen (2026-11-28, revised)
 
 **Status:**
-- Step 2 of `DESIGN.md` (mine and admit) is done. All 32 tasks passed every admission check.
+- Step 2 of `DESIGN.md` (mine and admit) is done. All 32 tasks passed every admission check, on the gateway extended
+  to every family (`GATEWAY.md`).
+- **Revised since the first admission:** the 8 rename prompts reworded (finding 2); bd-delete-02 excluded and replaced by
+  bd-delete-10 (departure 5).
 - **Not frozen.** The list, its sha256 and the analysis go into `AMENDMENTS.md` only with the user's approval (step 4).
   Nothing in this file has been run by a model.
 
 | | |
 |---|---|
-| File | `tasks.json`, 32 tasks, `tasks_sha256` = `d8f8c5b4a212f7824a4462bda8853521fc3fa9ea4ca40c2eccd4c27afdd2e881` |
+| File | `tasks.json`, 32 tasks, `tasks_sha256` = `ccd9641d46a05977c5997c41deb2faeb098680d319c780589ab8c9b45d9e4b93` (the first admission's was `d8f8c5b4…`) |
 | Answer keys | `gold/<id>.patch`: never given to a run; used only by the dry run |
-| Admission record | `admission/dry_runs.json`: every dry-run outcome, per task, arm and script |
+| Admission record | `admission/dry_runs.json`: every dry-run outcome, per task, arm and script (160 runs, all passing) |
 | Repositories | 14: aiohttp, arrow, cattrs, fastmcp, instructor, marshmallow, packaging, pendulum, pydantic, pydantic-ai, rich, scrapy, sqlglot, werkzeug |
 
 ## 1. The tasks
@@ -41,15 +44,15 @@
 | bd-move-07 | move | sqlglot | 6de2df31b0 | `name_sequence` | 8 |
 | bd-move-08 | move | sqlglot | 6de2df31b0 | `remove_unique_constraints` | 6 |
 | bd-delete-01 | delete | pydantic | f002759018 | `get_type_ref` | 5 |
-| bd-delete-02 | delete | instructor | 7ca007384e | `AnthropicHandlerBase._finalize_parsed_result` | 5 |
 | bd-delete-03 | delete | fastmcp | b672468d4f | `Context.request` | 3 |
 | bd-delete-04 | delete | marshmallow | 50b2849cca | `validate_unknown_parameter_value` | 4 |
 | bd-delete-05 | delete | packaging | 664f049980 | `_coerce_version` | 2 |
 | bd-delete-06 | delete | werkzeug | dc1993492e | `get_path_info` | 1 |
 | bd-delete-07 | delete | sqlglot | 6fc77ce335 | `MySQL.Parser._parse_partition_bound_values` | 3 |
 | bd-delete-08 | delete | werkzeug | 51926a7a88 | `_get_args_for_reloading` | 6 |
+| bd-delete-10 | delete | marshmallow | 47e8e86c07 | `isoformat` | 4 |
 
-**Repositories per task:** cattrs 4; aiohttp, packaging, sqlglot, werkzeug 3 each; the other nine 1–2 each. Within a
+**Repositories per task:** cattrs 4; aiohttp, marshmallow, packaging, sqlglot, werkzeug 3 each; the other eight 1–2 each. Within a
 family, no repository has more than 2.
 
 **Held out:** no model has run any of these in any phase.
@@ -63,8 +66,9 @@ family, no repository has more than 2.
 | Check | Rename | Signature, move | Delete |
 |---|---|---|---|
 | 1. Scoring | `derive_scoring_check`, re-run on today's code: reference resolves, empty does not; the done gate accepts the reference, rejects the empty | same, 16 of 16 | R4's own steps: `sanity_tasks` (R3's gate: the developer's change resolves, the start does not) and `sanity_gate_tasks` (the done gate accepts the developer's change, rejects the start) |
-| 2. Dry run, both arms, `--guards --edit-fix` | reference resolved, empty stuck: 8 of 8 | 16 of 16 | 8 of 8 (with `--all-families`) |
-| 3. Gateway check: no gateway block of a reference edit | 0 blocked, 8 of 8 | 0 blocked; **the gateway is inactive** (section 4) | 0 blocked; **inactive** |
+| 2. Dry run, both arms, `--guards --edit-fix --gateway-families` | reference resolved, empty not resolved: 8 of 8 | 16 of 16 | 8 of 8 (with `--all-families`) |
+| 3. Gateway check: the reference replay ends with no edit and no `done` blocked | 8 of 8 | 16 of 16 | 8 of 8 |
+| 3b. Gateway check, half done (new, `GATEWAY.md` section 4): `done` blocked exactly when a start place is unfinished; no false pending place | 8 of 8 | 16 of 16 | 8 of 8 |
 | 4. Turn sentence says 60 turns | 32 of 32 | | |
 
 **The reference replay's turns** (scripted, BASELINE_LSP; PRISM_GW_C needs 3 fewer):
@@ -81,6 +85,11 @@ family, no repository has more than 2.
   commit (15 in pydantic-ai, 6 in scrapy), 3 were installs failing and 2 had no related test file. pydantic-ai accounts for
   18 of the 29. Of the 14 passes, one, fastmcp `3b0660a686`, failed the gate check: the done gate
   rejected the developer's own change. The first 8 others were taken; 5 are spares.
+- **Delete, after the exclusion rule (departure 5):** bd-delete-02 excluded. The spares in the gate's order:
+  more-itertools `28f5e8f142` failed the gate check (2 tests passing at the start did not run); instructor
+  `29119abb3e` was excluded by the rule (the function replaced by an import alias of its name); marshmallow
+  `47e8e86c07` passed every step and is **bd-delete-10**. aiohttp `78d1be5d79` and sqlglot `b4a206ad57` remain spares.
+  The rule flags no other admitted task.
 
 ## 3. Departures from the design (decided while mining; for the user to accept or change before the freeze)
 
@@ -90,12 +99,18 @@ family, no repository has more than 2.
 | 2 | Order: grep precision lowest first, then dependents, across a family | **Signature and move:** `derive_tasks`' own order, repository by repository (alphabetical), precision order within one | the tool's fixed order; it stops at 8 admitted |
 | 3 | Same order for delete | **Delete:** `gate_families`' seeded draw (seed 4401) | the delete miner records no grep precision |
 | 4 | — | Derived ids renamed from `p2-…` to `bd-signature-NN`, `bd-move-NN`; deletes are `bd-delete-NN` | the tools reuse Phase 2's and the sanity runs' ids |
+| 5 | Delete: "remove a definition and its uses" | **Excluded: a commit whose reference change binds the target's name again outside the tests** (a `def` or `class` of it, `import ... as NAME`, `from ... import NAME`; `delete_tasks.redefines`). bd-delete-02 is replaced by the next passing spare, bd-delete-10 | the uses then keep the name, for another definition: a hoist or a consolidation, not a delete. Found on bd-delete-02's answer-key replay (the method hoisted into the base class `ModeHandler`) |
+| 6 | Rename prompts as built by Phase 3 | **Reworded:** "the class" for the 6 class targets, "the function" for the 2 functions (finding 2) | the prompts called classes "the method" |
 
-No departure looks at any arm's behaviour on a task.
+No departure looks at any arm's behaviour on a task: each was decided from static checks or the answer key's scripted
+replay.
 
-## 4. Findings that affect the claim (for the user's decision before the freeze)
+## 4. Findings that affected the claim: both resolved
 
-**1. PRISM's gateway is active on the 8 rename tasks only.**
+**1. Resolved: the gateway now tracks every family** (`GATEWAY.md`; the PRISM arm runs with `--gateway-families`). The
+finding as first reported:
+
+**PRISM's gateway was active on the 8 rename tasks only.**
 - On signature, move and delete it reports "not a rename task: only the syntax check applies" (`gateway.py`,
   `_start`). This is deliberate: the gateway knows what must change only for a rename.
 - So on 24 of 32 tasks, PRISM_GW_C is PRISM's tools plus the syntax check, without the done blocking or the worklist.
@@ -106,7 +121,11 @@ No departure looks at any arm's behaviour on a task.
   - (b) Keep all 32 but pre-register family as a reported stratum.
   - (c) Extend the gateway to other families. This is a code change to PRISM, which would need its own validation.
 
-**2. The rename prompts call classes "the method".**
+The user chose (c).
+
+**2. Resolved: the 8 rename prompts reworded** (departure 6) and revalidated. The finding as first reported:
+
+**The rename prompts call classes "the method".**
 - Six of the 8 rename targets are classes, for example "Rename the method `Transform`".
 - The wording comes from Phase 3's task builder, and Phase 3b's p3-hidden-15 (`SessionMiddleware`, a class) had it
   too.
@@ -129,8 +148,13 @@ python -B -m harness.experiments.r4.mine_families $S/breadth/mine_delete NAME=CL
 python -B -m harness.experiments.r4.gate_families POOL.json OUT --family delete --want 14 --max-attempts 80 \
     --per-repo 2 --seed 4401 --cache-py C --cache-js CJ NAME=CLONE ...
 python -B -m harness.experiments.r4.breadth.delete_tasks POOL.json GATE.jsonl OUT.json GOLD --cache-py C --cache-js CJ NAME=CLONE ...
+python -B -m harness.experiments.r4.breadth.delete_tasks POOL.json GATE.jsonl SPARE.json GOLD --one 47e8e86c07 bd-delete-10 \
+    --cache-py C --cache-js CJ NAME=CLONE ...                                                   # the replacement
+# v3: the renames reworded; then bd-delete-02 removed and bd-delete-10 added (by hand, the rest unchanged)
+python -B -m harness.experiments.r4.breadth.rename_wording TASKS_v1.json TASKS_v2.json NAME=CLONE ...
 # admission
 python -B -m harness.experiments.r4.derive_scoring_check TASKS.json GOLD --cache C --scratch D NAME=CLONE ...
 python -B -m harness.experiments.r4.phase2_dryrun TASKS.json GOLD OUT NAME=CLONE ... --cache C \
-    --arms BASELINE_LSP PRISM_GW_C --guards --edit-fix --empty-every-arm [--all-families]
+    --arms BASELINE_LSP PRISM_GW_C --guards --edit-fix --empty-every-arm --all-families \
+    --gateway-families --partial
 ```

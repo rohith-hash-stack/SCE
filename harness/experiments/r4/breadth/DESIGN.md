@@ -6,8 +6,9 @@
 - This is the design, not the pre-registration. The frozen amendment, with the final task list and its hash, is
   written into `AMENDMENTS.md` after the tasks are mined and admitted, and before any run of this design.
 - **Done:** step 1, the edit-fix rule (section 3), is implemented and tested.
-- **Done:** step 2, the 32 tasks are mined and admitted (`TASKS.md`), not frozen. `TASKS.md` section 4 has two
-  findings for the user's decision before the freeze, among them that PRISM's gateway is active on renames only.
+- **Done:** step 2, the 32 tasks are mined and admitted (`TASKS.md`), not frozen. Both findings of the first
+  admission are resolved: the gateway now tracks every family (`GATEWAY.md`), and the rename prompts are reworded.
+  160 of 160 dry runs pass on the final code.
 - **Not yet:** no model has run any task.
 
 ## 1. Why this study
@@ -59,7 +60,7 @@ rule.
 | Arm | Version | What it is |
 |---|---|---|
 | **Baseline** | `BASELINE_LSP` | the shared tools, jedi `find_references`, BM25 `semantic_search`, ast-grep, read-only shell; no PRISM |
-| **PRISM** | `PRISM_GW_C` | PRISM's tools, its gateway and the gateway's exact-text note after a refused edit |
+| **PRISM** | `PRISM_GW_C`, with `--gateway-families` | PRISM's tools, its gateway on every family (`GATEWAY.md`) and the gateway's exact-text note after a refused edit (renames only) |
 
 **Why `PRISM_GW_C`:** it was the best PRISM configuration in Phase 3b (16/20 resolved).
 - **This choice was made after seeing Phase 3b's data.** That is the main reason the tasks must be held out
@@ -76,10 +77,10 @@ their sha256 is frozen in the amendment. Nobody inspects PRISM's behaviour on th
 
 | Family | Source | Count | Status |
 |---|---|---|---|
-| **Hidden-dependency rename** | Phase 3's 20 validated candidates (`phase3/candidates.json`). Never run in any phase: p3-hidden-05, -07, -08, -09, -10, -11, -12, -14, -17, -18, -19, -20 (12). | 8 | ready; to be chosen by the rule below |
-| **Signature change** (a positional parameter made keyword-only) | to be mined: `derive_scout.py` and `derive_tasks.py`, Phase E's validated pipeline | 8 | **to mine** |
-| **Module move** (a function moved to a new module) | to be mined: same pipeline | 8 | **to mine** |
-| **Delete** (remove a definition and its uses) | to be mined: R4's delete miner (`mine_families.py`). `r4s-delete-01`–`10` have all been run before. | 8 | **to mine** |
+| **Hidden-dependency rename** | Phase 3's 20 validated candidates (`phase3/candidates.json`). Never run in any phase: p3-hidden-05, -07, -08, -09, -10, -11, -12, -14, -17, -18, -19, -20 (12). | 8 | admitted (`TASKS.md`) |
+| **Signature change** (a positional parameter made keyword-only) | to be mined: `derive_scout.py` and `derive_tasks.py`, Phase E's validated pipeline | 8 | admitted (`TASKS.md`) |
+| **Module move** (a function moved to a new module) | to be mined: same pipeline | 8 | admitted (`TASKS.md`) |
+| **Delete** (remove a definition and its uses) | to be mined: R4's delete miner (`mine_families.py`). `r4s-delete-01`–`10` have all been run before. | 8 | admitted (`TASKS.md`) |
 
 **The selection rule [decision]:** within each family, candidates are ordered as Phase 3 did, with grep's precision
 lowest first, then the most dependent files. They are taken in that order, at most 2 per repository per family, until
@@ -94,10 +95,12 @@ lowest first, then the most dependent files. They are taken in that order, at mo
 **Admission:** every check must pass before the freeze.
 1. The task's scoring check (`derive_scoring_check`): the reference change resolves, an empty attempt doesn't, and the
    done gate accepts the reference change and rejects the empty one.
-2. The dry run (`phase2_dryrun --guards --edit-fix --empty-every-arm`) in both arms: the reference change replayed
-   resolves, and the empty script does not.
+2. The dry run (`phase2_dryrun --guards --edit-fix --empty-every-arm --gateway-families`) in both arms: the reference
+   change replayed resolves, and the empty script does not.
 3. **The gateway check:** the reference change replayed through PRISM_GW_C ends with no gateway block of a reference
-   edit. This excludes p2-rename-04-style tasks, where the gateway refuses genuine edits as look-alikes.
+   edit and no `done` block. This excludes p2-rename-04-style tasks, where the gateway refuses genuine edits as
+   look-alikes. Added with the gateway's extension (`--partial`): replayed in the first half of its files, `done` is
+   blocked exactly when one of the gateway's start places is unfinished, and no place in a finished file is listed.
 4. The prompt's turn sentence says 60 turns.
 
 **The development set:** the tasks earlier phases studied (POC 2's five, p3-hidden-03, Phase 2's twenty).
@@ -112,7 +115,7 @@ lowest first, then the most dependent files. They are taken in that order, at mo
 | Shards | 8 shards of 24 runs (4 tasks × 2 arms × 3 seeds) |
 | Arm order | alternates within each task-and-seed block, with each arm first in half the blocks |
 | Expected cost | about 10 minutes a run, so about 32 GPU hours, plus setup of about 0.5 hours per session |
-| Pinned per shard | environment checks as in Phase 3b's cell, plus the `--edit-fix` flag in the config sha256 |
+| Pinned per shard | environment checks as in Phase 3b's cell, plus the `--edit-fix` and `--gateway-families` flags in the config sha256 |
 
 ## 7. Outcomes
 
@@ -194,6 +197,7 @@ Each range is over sd_effect from 1.0 to 0.5.
 |---|---|---|
 | 1 | `--edit-fix` for both arms, with tests | **done** (this commit) |
 | 2 | Mine and admit the held-out tasks (section 5); write `breadth/TASKS.md` | **done** (`TASKS.md`) |
+| 2b | Extend the gateway to every family; reword the rename prompts; revalidate | **done** (`GATEWAY.md`) |
 | 3 | A pilot on the development set: 6 tasks × 2 arms × 1 seed = 12 runs, with `--edit-fix`. It checks health, cost, `edit_fixes` and the variance assumptions. Results are not used for the primary claim. | needs the user's go-ahead for the Kaggle cell |
 | 4 | Write and freeze the amendment: the task list and sha256, the analysis, the thresholds, the sample size from the pilot | needs the user's approval |
 | 5 | The main study (192 runs) | needs the user's authorization |
