@@ -425,7 +425,8 @@ class Gateway:
         """`families=True` after construction (the harness's switch): a task the default gateway does not track (it
         made no place, `target` is None) is started again as its family. A rename is unchanged."""
         self.families = True
-        if self.family is not None:
+        if self.family is not None:                       # a rename: already started; its start places recorded here
+            self.start_places = [f"{f}:{ln}" for f, ln in self.pending()]
             return
         self.family, self.error, self.target, self.leaf, self.lines = family_of(prompt, True), None, None, None, {}
         self.del_own, self.del_mods, self.del_start = None, set(), {}

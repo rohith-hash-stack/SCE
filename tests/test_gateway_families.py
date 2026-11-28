@@ -93,6 +93,16 @@ def test_a_rename_is_unchanged_by_the_switch(repo):
     assert (a.lines, a.places_total, a.pending(), a.error) == (b.lines, b.places_total, b.pending(), b.error)
 
 
+def test_start_places_are_recorded_by_either_switch_in_every_family(repo):
+    # the harness builds the default gateway, then `enable_families`: a rename returns early, and must still record them
+    rename = "Rename the function `load` in `pkg/u.py` (it is defined at line 1) to `fetch`. Update every use."
+    for prompt in (rename, DELETE, SIG, MOVE):
+        a = Gateway(str(repo), prompt, _refs, families=True)
+        b = Gateway(str(repo), prompt, _refs)
+        b.enable_families(prompt)
+        assert a.start_places and a.start_places == b.start_places == [f"{f}:{ln}" for f, ln in a.pending()]
+
+
 # ------------------------------------------------------------------------------------------------------ delete
 def test_delete_tracks_every_use_and_blocks_done_until_they_are_gone(repo):
     gw = Gateway(str(repo), DELETE, _refs, families=True)
