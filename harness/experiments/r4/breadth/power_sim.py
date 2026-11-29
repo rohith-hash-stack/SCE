@@ -17,6 +17,9 @@ Power is the share of simulated studies detecting the effect. The script also re
 
 **Limits:** the inputs are assumptions, not estimates. Phase 3 gives only a rough range for `sd_task`. Correlation
 between seeds at temperature 0.2 is ignored, which makes the power optimistic.
+
+**`dup`** (the pilot's seed rule, `breadth/PILOT.md`): the share of seeds whose transcript repeats an earlier seed's in
+the same task and arm. They count once, so they lower the distinct runs per task and arm. 0 reproduces the table.
 """
 from __future__ import annotations
 
@@ -26,11 +29,18 @@ import itertools
 import numpy as np
 
 
-def study(rng, n_tasks, seeds, mu0, sd_task, delta, sd_effect, boots=1000):
+def study(rng, n_tasks, seeds, mu0, sd_task, delta, sd_effect, boots=1000, dup=0.0):
     base = rng.normal(mu0, sd_task, n_tasks)
     eff = rng.normal(delta, sd_effect, n_tasks)
     p0, p1 = 1 / (1 + np.exp(-base)), 1 / (1 + np.exp(-(base + eff)))
-    d = rng.binomial(seeds, p1) / seeds - rng.binomial(seeds, p0) / seeds
+    if dup:
+        # identical transcripts count once (`DESIGN.md` section 8): each seed after the first repeats an earlier one
+        # with probability `dup`, so a task and arm keep 1 + Binomial(seeds - 1, 1 - dup) distinct runs
+        n1 = 1 + rng.binomial(seeds - 1, 1 - dup, n_tasks)
+        n0 = 1 + rng.binomial(seeds - 1, 1 - dup, n_tasks)
+        d = rng.binomial(n1, p1) / n1 - rng.binomial(n0, p0) / n0
+    else:                                             # the design's table, drawn exactly as before
+        d = rng.binomial(seeds, p1) / seeds - rng.binomial(seeds, p0) / seeds
     idx = rng.integers(0, n_tasks, (boots, n_tasks))
     lo = np.percentile(d[idx].mean(axis=1), 2.5)
     return lo > 0, float((p1 - p0).mean())
