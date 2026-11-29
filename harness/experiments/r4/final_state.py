@@ -26,6 +26,11 @@ content hashes, so equal trees mean byte-identical files, names and modes.
     python -B -m harness.experiments.r4.final_state verify OUT_DIR NAME=CLONE ...   # every record in OUT_DIR
     python -B -m harness.experiments.r4.final_state verify OUT_DIR NAME=CLONE ... --rescore TASKS.json CACHE
 
+    python -B -m harness.experiments.r4.final_state compare OUT_WITH OUT_WITHOUT     # recording changes nothing
+
+**Comparing** (`compare`): the same runs with and without the record; score files, run summaries and transcripts
+must be equal once wall-clock times and scratch-folder names are normalised.
+
 **Re-scoring** (`rescore`, `--rescore`): the reconstructed final state's environment set up as the runner does, then
 the runner's own `score`; its result must equal the score file's `score`, and the outcome derived from it the score
 file's `outcome`.
@@ -162,8 +167,50 @@ def verify(out: str, clones: dict, tasks: dict | None = None, cache: str | None 
     return results
 
 
+# what differs between any two runs of the same script, recording or not: wall-clock times and the scratch folder's
+# random name (`tempfile.mkdtemp`)
+_TIMING = re.compile(r"(^|_)(seconds|elapsed|time|duration|wall)(_|$)")
+_SCRATCH = re.compile(r"/(?:r3run|r3gate|tmp)[\w.-]*?_[A-Za-z0-9_]{6,}(?=/)")
+
+
+def _normalise(x):
+    if isinstance(x, dict):
+        return {_SCRATCH.sub("/<scratch>", k): ("<t>" if _TIMING.search(k) and isinstance(v, (int, float))
+                                                else _normalise(v)) for k, v in x.items()}   # test ids are keys
+    if isinstance(x, list):
+        return [_normalise(v) for v in x]
+    if isinstance(x, str):
+        return _SCRATCH.sub("/<scratch>", x)
+    return x
+
+
+def compare(a: str, b: str) -> dict:
+    """Run by run, folder `a` (with the record) against folder `b` (without): the score files, run summaries and
+    transcripts, each normalised (timings, scratch names), must be equal; `a` alone may hold `final_state/`."""
+    names = sorted(n for n in set(os.listdir(a)) | set(os.listdir(b))
+                   if n.endswith((".score.json", ".jsonl")) or (n.endswith(".json") and n.count("__") == 2))
+    rows, only = [], sorted(set(os.listdir(a)) ^ set(os.listdir(b)))
+    for n in names:
+        pa, pb = os.path.join(a, n), os.path.join(b, n)
+        if not (os.path.exists(pa) and os.path.exists(pb)):
+            rows.append({"file": n, "equal": False, "why": "missing on one side"})
+            continue
+        if n.endswith(".jsonl"):
+            xa = [_normalise(json.loads(x)) for x in open(pa)]
+            xb = [_normalise(json.loads(x)) for x in open(pb)]
+        else:
+            xa, xb = _normalise(json.load(open(pa))), _normalise(json.load(open(pb)))
+        rows.append({"file": n, "equal": xa == xb, **({"lines": len(xa)} if n.endswith(".jsonl") else {})})
+    return {"files": len(rows), "equal": sum(r["equal"] for r in rows), "different": [r for r in rows if not r["equal"]],
+            "only_on_one_side": [n for n in only if n != SUBDIR]}
+
+
 def main(argv=None) -> int:
     argv = argv if argv is not None else sys.argv[1:]
+    if argv and argv[0] == "compare":                  # compare OUT_WITH OUT_WITHOUT
+        rep = compare(argv[1], argv[2])
+        print(json.dumps(rep, indent=1))
+        return 0 if not rep["different"] and not rep["only_on_one_side"] else 1
     if not argv or argv[0] != "verify":
         print(__doc__)
         return 2

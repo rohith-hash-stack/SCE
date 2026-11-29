@@ -133,3 +133,23 @@ def test_a_failed_record_is_noted_and_never_raises(repo, tmp_path):
     err = json.load(open(out / SUBDIR / "bad.error.json"))
     assert err["run"] == "bad" and "CalledProcessError" in err["error"]
     assert not (out / SUBDIR / "bad.final.json").exists()
+
+
+def test_compare_ignores_timings_and_scratch_names_but_nothing_else(tmp_path):
+    from harness.experiments.r4.final_state import compare
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir(), b.mkdir()
+    (a / SUBDIR).mkdir()
+    run = {"run": "t__BASELINE_LSP__1", "outcome": "resolved", "seconds": 12.5, "turns": 4,
+           "score": {"tests": {"/tmp/x/r3run_abc123xy/w/t.py::a": "passed"}}}
+    (a / "t__BASELINE_LSP__1.score.json").write_text(json.dumps(run))
+    (b / "t__BASELINE_LSP__1.score.json").write_text(json.dumps(
+        {**run, "seconds": 99.0, "score": {"tests": {"/tmp/x/r3run_zz9876qq/w/t.py::a": "passed"}}}))
+    (a / "t__BASELINE_LSP__1.jsonl").write_text(json.dumps({"turn": 1, "model_seconds": 1.0, "tool": "done"}) + "\n")
+    (b / "t__BASELINE_LSP__1.jsonl").write_text(json.dumps({"turn": 1, "model_seconds": 3.0, "tool": "done"}) + "\n")
+    rep = compare(str(a), str(b))
+    assert rep["files"] == 2 and rep["equal"] == 2 and not rep["only_on_one_side"]
+    (b / "t__BASELINE_LSP__1.score.json").write_text(json.dumps({**run, "outcome": "unresolved"}))
+    (b / "t__BASELINE_LSP__1.jsonl").write_text(json.dumps({"turn": 1, "model_seconds": 1.0, "tool": "edit_file"}) + "\n")
+    rep = compare(str(a), str(b))
+    assert rep["equal"] == 0 and len(rep["different"]) == 2
