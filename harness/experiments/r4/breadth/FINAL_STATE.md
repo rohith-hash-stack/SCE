@@ -276,6 +276,7 @@ record", "kept": "attempts/<run>.<n>"}`.
 | `tests/test_final_state.py` | 11 | as before, plus: `restore` reaches the recorded tree; it refuses a wrong start or a changed patch; the environment record's fields; the two records fail independently; `post_loop` kept; no partial file left |
 | `tests/test_breadth_counting.py` | 4 | completed (resolved, not), retried then resolved, `error`, died, died after its re-run, cut off, never started; primary and sensitivity rates; a resume is not an attempt; a third attempt is a listed deviation; runs across shard folders |
 
+| The full suite, on this code (`-n 4`) | 3,631 | 3,627 passed, 4 failed, 62 skipped. The 4 (index-cache consistency, the Django decorated-symbol parity, `nlq_p1`'s planned run, a Django control replay) import none of the changed code; run without workers: 3 passed, 3 expected failures (`xfail`), none failing |
 ### 9.3 End to end (`limits/resume_validation.py`; evidence `admission/final_state_validation/decisions/`)
 
 p2-signature-01 (werkzeug), the answer key replayed, PRISM_GW_C, the study's flags, through the real runner:
