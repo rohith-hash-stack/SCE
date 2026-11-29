@@ -92,16 +92,153 @@ path, so two runs of one seed can see different prompt text after a failing test
 always behaved, in both arms alike; it adds to seed-to-seed variation, and it is one reason identical transcripts are
 rare. Changing it would change what the model sees, so it is recorded here and left as is.
 
-## 6. Limits
+## 6. The four limits, assessed (2026-11-29)
 
-- **Ignored files are not recorded.** The scorer does not see them either, so the scored state is complete; a quality
-  check that needs a build artefact must rebuild it.
-- **The record is the final state only,** not the order of the edits; the transcript keeps that.
-- **A run that dies before its loop ends has no record.**
-- **Non-empty start patches are tested by the unit tests only.** No study or pilot task has a start patch or an
-  after-index patch, and the environment set-up left no untracked file in the validation's runs, so every recorded
-  start patch there is empty. The start state equals the `parent` tree in each such run (its hash is recorded and was
-  checked).
-- **Rebuilding needs the repository at `parent`** (each task's repository URL and commit are in the task file).
-- **Re-scoring needs the task's environment,** set up again from the same cache rules as the run; a test whose result
-  depends on time or the network could differ on a re-score for reasons unrelated to the record.
+Checked on the 32 study tasks and on real model runs; the scripts are in `limits/`, their outputs in
+`admission/final_state_validation/limits/`.
+
+### 6.1 Git-ignored files are not in the patches
+
+**What the survey found** (`limits/ignored_survey.py`; each of the 22 distinct repository-and-commit starts of the 32
+tasks, built as a run builds it, then one visible test file run):
+
+| Kind | Where | What makes it |
+|---|---|---|
+| Untracked files that are not ignored | **none**, after set-up or after a test run | – |
+| Install metadata | `aiohttp.egg-info/`, `sqlglot.egg-info/` | the editable install |
+| A version file | `sqlglot/_version.py` | setuptools-scm, from the git metadata, at install |
+| Compiled extensions and their builds | pendulum (`rust/target/`, one module in `src/pendulum/`); pydantic (`pydantic-core/target/`, `pydantic-core/python/`) | the install's Rust build |
+| Test caches | `.hypothesis/` (cattrs, packaging); `tests/keys/` (scrapy) | the test run |
+| The harness's virtualenv | `.r3-venv/` | the set-up (left out of the trees as a harness file) |
+
+**The primary outcome is unaffected.** Scoring runs in the run's own worktree, before it is removed, with every one of
+these files present; the tree hashes and `agent_files` leave ignored files out, and so do the patches. (Section 6's
+earlier wording, "the scorer does not see them either", was inaccurate: the scored tests run with them; only the
+file lists and trees leave them out.)
+
+**How they are regenerated:** by the same environment builder, on the rebuilt state (`final_state verify --rescore`
+does this): the editable install rewrites the metadata and the version file, builds the extensions, and the tests
+write their caches. Every target of the 32 tasks is Python source; none is in the Rust code, so a run cannot change
+what the extensions are built from.
+
+**Evidence that regeneration gives the same scored result:** 30 of 30 recorded dry runs and 40 of 40 Phase 3b runs
+re-score identically after regeneration (sections 5 and 6.4).
+
+**For the quality evaluation:** checks run on the rebuilt state after set-up; whatever a check needs that git ignores
+is rebuilt, never taken from the patch.
+
+### 6.2 The final patch does not keep the order of the edits
+
+**What the transcript keeps, per turn** (`<run>.jsonl`): the model's raw reply; the tool and its **complete
+arguments** (an edit's whole `old` and `new`); the first 300 characters of the tool's reply and a sha256 of all of
+it; its token count; `gateway_blocked` (the call never ran), `loop_refused` (it ran, its reply was replaced),
+`repeat_of_turn`; the gateway's interventions; the done gate's verdict. Only `edit_file` changes files (PRISM's tools,
+the other shared tools and the gateway never write). So the edit sequence is complete, and each edit's reply opens
+with its result: applied, refused and why, or the edit-fix rule's note.
+
+**Not kept:** the full text of long tool outputs (a test run's log past 300 characters). Their hashes are kept.
+
+**The check that transcripts and patches agree** (`limits/replay_check.py`, `limits/replay_rescore_p3b.py`): rebuild
+the start state; apply every edit the gateway did not block, in order, through the real tool with the run's flags;
+each reply must match the recorded head, and the end state must match the record.
+
+| Runs | Edits replayed | Result |
+|---|---|---|
+| The pilot's 30 dry runs (scripted) | 288 | 30 of 30 reach the recorded final tree; every reply matches |
+| Phase 3b's 40 BASELINE_LSP and PRISM_GW_C runs (devstral on Kaggle, real model behaviour) | 1,115: 638 applied, 477 refused, 276 loop-refused | 40 of 40: every reply matches; the changed files equal the score file's `agent_files` (Phase 3b recorded no tree) |
+
+**Not yet exercised by a replay:** an edit applied by the edit-fix rule (Phase 3b ran without it), an edit the gateway
+blocked (in all of Phase 3b's gateway arms it blocked only `done`), and the signature, move and delete families. The
+pilot's runs will be the first to have them; the check is designed to cover them.
+
+**How the two are combined in the quality analysis:**
+- **The final state** (the patch, rebuilt): every check on code (regressions, scope, new findings).
+- **The transcript, replayed:** the intermediate states and behaviour (edits later undone, refused and repeated edits,
+  failed attempts, edits outside the final patch, calls after the last edit, summary against changes).
+- **Intermediate against final:** lines touched by applied edits against lines in the final patch (churn); edits whose
+  effect the final patch does not hold (undone or overwritten).
+- **First, per run, the replay must reach the recorded final tree.** A run where it does not is reported as a
+  transcript-record mismatch; its code checks still use the record, and its intermediate measures are left out and
+  counted, never silently.
+
+### 6.3 Runs that stop before the loop ends have no record
+
+**The kinds of ending** (`runner.outcome`):
+
+| Ending | Score file | Final-state record | Identified by |
+|---|---|---|---|
+| resolved, unresolved, stuck, stuck_done, budget | yes | yes | the score file's `outcome` |
+| `error`: the model call failed inside the loop | yes | yes (the loop ended) | `outcome` "error", `end` "model_error…" |
+| a harness or infrastructure failure (an exception) | no | no | `<run>.error.json`, with the stage it stopped at; `pilot_runs.jsonl`'s exit code |
+| the session cut a run off mid-loop | no | no | a transcript with no summary, no score file |
+| a recording failure | yes | `final_state/<run>.error.json` | that file |
+
+**How they are counted now:** the health check counts infrastructure deaths, a missing run counting as one, and fails
+a shard above 2. **The existing cell re-runs missing runs when it is run again** (it stops with "runs are missing - run
+the cell again"): a manual retry, already part of Phase 3b's protocol, not a new one. No automatic retry exists, and none
+is added.
+
+**Two gaps found** (section 7, findings 2 and 3): a re-run overwrites the failed attempt's transcript and deletes its
+`error.json`; and a run that finished its loop but stopped before its score file was written is, on resume, scored on
+the start state.
+
+**The primary count:** `DESIGN.md` does not yet say how an `error` run or a still-missing run counts. A rule is
+proposed for the amendment (section 7, finding 4); it is the user's decision.
+
+**In the quality evaluation, proposed:**
+- the denominator is every planned run; each run is listed as recorded, record failed, or no record (with its ending
+  and stage);
+- a missing record is never a run with no defects: rates are over the recorded runs, with the number left out per
+  arm beside them;
+- for a yes/no outcome (any new regression, any new finding), the bounds as well: every missing run counted as having
+  it, and as not;
+- a difference in missing records between the arms is reported as a finding in itself.
+
+### 6.4 Re-scoring can differ: the environment and unstable tests
+
+**How the environment is built** (`r3/pybuild.py`): one virtualenv per run, through uv; with a `uv.lock`, `uv sync
+--frozen` (10 of the 22 starts); otherwise every dependency resolved as of the commit's date (`--exclude-newer`; the
+other 12).
+Python 3.12 for all 22.
+
+**Evidence:**
+- **The same start built twice here:** 22 of 22 identical package lists (`uv pip freeze` hashes).
+- **Kaggle against here:** Phase 3b's 40 runs, scored on Kaggle on 2026-11-26/27, re-scored here in a fresh
+  environment: 40 of 40 equal, test by test (29 resolved, 11 stuck).
+- **At admission,** every task's scored tests ran 3 times at the start and 3 at the reference state, and a flaky test
+  was dropped or the task rejected: deletes by `sanity_tasks.py` (R3's gate), signature and move by `derive_tasks.py`,
+  renames by `hidden_tasks.py`. Instability at a run's own final state is not covered by that.
+
+**What is not recorded per run:** the exact Python version, the uv version (the cell installs uv without a pin) and
+the installed packages. So a later difference could not be traced to an environment change from the record alone
+(section 7, finding 1).
+
+**How differences are reported, proposed:**
+- the primary result always uses the original scores; a re-score never replaces one;
+- every quality run starts with a re-score; per run, the original and re-scored status of each scored test;
+- a difference is classified by running that test file 3 more times on the rebuilt final state, the start and the
+  reference: **flaky** (its status varies), **environment** (stable here, unlike the original), or **unexplained**;
+- a quality check that uses test results (regressions) counts only tests stable across 2 runs at the start and 2 at
+  the end;
+- counts per arm of each class.
+
+## 7. Findings and proposals for the user's decision
+
+| # | Finding | Proposal | Changes outcomes? | When |
+|---|---|---|---|---|
+| 1 | No per-run record of the environment: the exact Python, uv's version, the installed packages | `final_state/<run>.env.json`: Python version, uv version, platform, the install strategy and steps, `uv pip freeze` and its sha256. Recording only, about a second per run. Optional too: pin uv's version in the cell, a configuration change for both arms alike | no | before pinning: the Kaggle environment cannot be recovered afterwards |
+| 2 | A re-run overwrites the failed attempt's transcript and deletes its `error.json` | before a run starts again, move what an earlier attempt left (transcript, summary, `error.json`, records) into `OUT/attempts/<run>.<n>/`. Recording only | no | before pinning |
+| 3 | **A run whose loop finished, but which stopped before its score file was written (a scoring crash, or the session ending while tests run), is scored on the start state when resumed:** the loop's summary is reused, the fresh worktree holds none of its edits. Not seen in the 1,892 earlier runs checked: 8 had successful edits but no changed files, and each of them started once, with same-length replacements consistent with edits later undone, not with a resume | on resume, when a summary exists without a score file: rebuild the final state from its record and score that; with no record, stop the run as an error and report it. Never score the start state | only in that failure case, from wrong to right | before pinning, so the pilot and the main study run the same code |
+| 4 | The primary count of `error` and missing runs is not pre-registered | each planned run counts once, at its last attempt; an `error` or still-missing run counts as **not resolved**, in both arms alike, with each listed; at most the existing one re-run of a run that never reached its score file; a sensitivity analysis leaving them out | defines the primary analysis | in the amendment, before the freeze |
+
+**Not changed by any of these:** the primary metric, the task list, the arms, the flags that shape what the model sees,
+and the turn and token limits.
+
+## 8. Residual risks (documented, not removable)
+
+- An environment built on Kaggle can differ from one built later (a package yanked, a wheel gone, a different
+  platform build); finding 1 records it but cannot prevent it.
+- A test can be unstable in ways three runs do not show.
+- Edit-fix and gateway-blocked edits have not yet been replayed on real runs (6.2).
+- Long tool outputs are kept only in part; their hashes show that they differed, not how.
+- The quality evaluation's findings are bounded by the tools it uses, to be designed separately.

@@ -18,6 +18,15 @@ environment and the cell; the final task file's sha256 at the freeze.
 | The pilot | 6 development tasks × 2 arms × 1 seed | `PILOT.md` |
 | **Final-state recording** | every run's final patch and tree hashes recorded, both arms, before the pilot is pinned (section 2) | `FINAL_STATE.md` |
 
+## 1b. Decisions pending (`FINAL_STATE.md` section 7)
+
+| # | Question | Proposal | Status |
+|---|---|---|---|
+| 1 | A per-run environment record | `final_state/<run>.env.json` (Python, uv, platform, install steps, `uv pip freeze`), recording only; optionally pin uv in the cell | for the user, before pinning |
+| 2 | Earlier attempts of a re-run run | kept in `OUT/attempts/<run>.<n>/`, never overwritten or deleted; recording only | for the user, before pinning |
+| 3 | A run resumed after its loop finished but before its score file | scored on its recorded final state, never on the start state; with no record, an error | for the user, before pinning |
+| 4 | How `error` and missing runs count in the primary | each planned run once, at its last attempt; `error` or missing = not resolved, both arms; at most the existing one re-run; a sensitivity analysis without them | for the user, before the freeze |
+
 ## 2. Final-state recording, for a later secondary evaluation
 
 **What:** `--record-final`, in both arms, writes each run's start patch, final patch and their tree hashes to
