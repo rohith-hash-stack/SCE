@@ -92,3 +92,95 @@ def test_runs_are_found_across_shard_folders(tmp_path):
     _score(b, "t__PRISM_GW_C__1", "unresolved", False)
     rep = count({"shards": {"1": [["t", 1, "BASELINE_LSP"]], "2": [["t", 1, "PRISM_GW_C"]]}}, [a, b])
     assert [r["state"] for r in rep["runs"]] == ["scored", "scored"]
+
+
+# ------------------------------------------------------------------ the secondary outcome (Option A, 2026-11-29)
+def _run(out, run, end, resolved, outcome=None):
+    outcome = outcome or ("error" if end.startswith("model_error") else
+                          {"done": "resolved" if resolved else "unresolved", "turn_cap": "stuck",
+                           "budget": "budget", "stuck_done": "stuck_done"}[end])
+    _score(out, run, outcome, resolved, end=end)
+
+
+def test_the_secondary_metric_in_the_four_cases_and_never_the_primary(tmp_path):
+    out = str(tmp_path)
+    B = "BASELINE_LSP"
+    _run(out, f"t__{B}__1", "done", True)            # 1. resolved, done accepted: both
+    _run(out, f"t__{B}__2", "turn_cap", True)        # 2. resolved, no accepted done: primary only
+    _run(out, f"t__{B}__3", "done", False)           # 3. not resolved, done accepted: neither
+    _run(out, f"t__{B}__4", "turn_cap", False)       # 4. not resolved, no done: neither
+    rep = count({"shards": {"1": [["t", s, B] for s in (1, 2, 3, 4)]}}, [out])
+    got = {r["seed"]: (r["resolved"], r["resolved_and_completed"], r["ending"]) for r in rep["runs"]}
+    assert got == {1: (True, True, "done_accepted"), 2: (True, False, "turn_cap"),
+                   3: (False, False, "done_accepted"), 4: (False, False, "turn_cap")}
+    assert rep["by_arm"][B] == {"planned": 4, "resolved": 2, "resolved_and_completed": 1}
+    assert rep["per_task"]["t"][B]["primary_rate"] == 0.5 and rep["per_task"]["t"][B]["secondary_rate"] == 0.25
+
+
+def test_error_and_missing_runs_are_unresolved_in_both_metrics_even_with_a_resolved_tree(tmp_path):
+    out = str(tmp_path)
+    P = "PRISM_GW_C"
+    _run(out, f"t__{P}__1", "model_error: TimeoutError", True)       # 5a. error, its tree resolved
+    _w(f"{out}/t__{P}__2.error.json", {"stage": "loop"})            # 5b. missing
+    rep = count({"shards": {"1": [["t", 1, P], ["t", 2, P]]}}, [out])
+    r = {x["seed"]: x for x in rep["runs"]}
+    assert (r[1]["state"], r[1]["ending"], r[1]["resolved"], r[1]["resolved_and_completed"], r[1]["tree_resolved"]) \
+        == ("error", "error", False, False, True)
+    assert (r[2]["state"], r[2]["ending"], r[2]["resolved"], r[2]["resolved_and_completed"]) == \
+        ("missing", "missing", False, False)
+    assert rep["by_arm_ending"][P]["error"] == {"runs": 1, "resolved": 0, "tree_resolved": 1}
+    assert rep["by_arm_ending"][P]["missing"] == {"runs": 1, "resolved": 0, "tree_resolved": 0}
+
+
+def test_retried_and_resumed_runs_count_once_in_both_metrics(tmp_path):
+    out = str(tmp_path)
+    B, P = "BASELINE_LSP", "PRISM_GW_C"
+    _attempt(out, f"t__{B}__1", 1, "rerun")                                    # 6a. retried, then done and resolved
+    _run(out, f"t__{B}__1", "done", True)
+    _attempt(out, f"t__{P}__1", 1, "resume", reason="scoring")                # 6b. resumed after its scoring stopped
+    _score(out, f"t__{P}__1", "resolved", True, end="done", resumed={"from": "final_state record"})
+    rep = count({"shards": {"1": [["t", 1, B], ["t", 1, P]]}}, [out])
+    assert len(rep["runs"]) == 2
+    for r in rep["runs"]:
+        assert (r["resolved"], r["resolved_and_completed"], r["ending"]) == (True, True, "done_accepted")
+    assert {r["arm"]: r["model_attempts"] for r in rep["runs"]} == {B: 2, P: 1}
+    assert rep["by_arm"] == {B: {"planned": 1, "resolved": 1, "resolved_and_completed": 1},
+                             P: {"planned": 1, "resolved": 1, "resolved_and_completed": 1}}
+
+
+def test_every_ending_is_named_as_the_runner_names_it(tmp_path):
+    from harness.experiments.r4.breadth.counting import ending
+    assert [ending({"end": e}) for e in ("done", "turn_cap", "budget", "stuck_done", "model_error: X", None)] == \
+        ["done_accepted", "turn_cap", "budget", "stuck_done", "error", "error"]
+    assert ending(None) == "missing"
+
+
+def test_the_pilot_report_agrees_with_the_counting_rule(tmp_path):
+    from harness.experiments.r4.breadth.pilot_report import report
+    out = str(tmp_path / "res")
+    B, P = "BASELINE_LSP", "PRISM_GW_C"
+    plan = {"design": "breadth_pilot", "tasks_sha256": "x", "seeds": [1], "arms": [B, P],
+            "tasks": [{"id": "t", "family": "rename"}, {"id": "u", "family": "delete"}],
+            "shards": {"1": [["t", 1, B], ["t", 1, P], ["u", 1, B], ["u", 1, P]]}}
+    _run(out, f"t__{B}__1", "turn_cap", True)
+    _run(out, f"t__{P}__1", "done", True)
+    _run(out, f"u__{B}__1", "done", False)
+    _run(out, f"u__{P}__1", "model_error: X", True)
+    for f in os.listdir(out):
+        if f.endswith(".score.json"):
+            d = json.load(open(f"{out}/{f}"))
+            t, a, s = f[:-len(".score.json")].split("__")
+            d.update(task=t, version=a, seed=int(s), turns=3, parse_errors=0)
+            json.dump(d, open(f"{out}/{f}", "w"))
+    p = str(tmp_path / "plan.json")
+    json.dump(plan, open(p, "w"))
+    rep = report(out, p, None, 2)
+    c = count(plan, [out])
+    for arm in (B, P):
+        assert rep["per_arm"][arm]["resolved_and_completed"] == c["by_arm"][arm]["resolved_and_completed"]
+        assert rep["per_arm"][arm]["endings"] == {e: v["runs"] for e, v in c["by_arm_ending"][arm].items()}
+    assert rep["resolution"]["by_arm"] == c["by_arm"]
+    assert rep["resolution"]["by_arm"][B] == {"planned": 2, "resolved": 1, "resolved_and_completed": 0}
+    assert rep["resolution"]["by_arm"][P] == {"planned": 2, "resolved": 1, "resolved_and_completed": 1}
+    # the pilot's own tree count is kept as before; the error run's resolved tree is the listed difference
+    assert rep["per_arm"][P]["resolved"] == 2 and rep["resolution"]["primary_differs_from_tree"] == {P: 1}

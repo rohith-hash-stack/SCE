@@ -123,9 +123,27 @@ lowest first, then the most dependent files. They are taken in that order, at mo
 
 ## 7. Outcomes
 
-**The primary outcome:** task resolution (`score.resolved`), per run.
+**The primary outcome** (Option A, accepted by the user 2026-11-29): task resolution, per run, as **`score.resolved`**,
+computed by `runner.score` on the run's final tree (the scored test files restored and the hidden patch applied). A run
+is resolved when:
+- at least one test is scored, and every fail-to-pass and pass-to-pass test passes;
+- for a deletion, the target is absent;
+- for a rename, signature-change or move task, the static completeness check passes.
+
+**An accepted `done` is not required:** a run that ends at the turn cap, the budget or `stuck_done` with a resolved
+tree counts as resolved. The exceptions are the counting rule's (section 8): an `error` run or a run still missing after
+its permitted re-run counts as not resolved. This is the definition every R4 pre-registration used (`AMENDMENTS.md`,
+Phase 2 and Phase 3; `rebaseline_report.go_no_go`).
+
+**Not the runner's `outcome` field:** its `resolved` also requires an accepted `done` (R3's convention). It is
+reported only as the secondary `resolved_and_completed` below.
 
 **Secondary outcomes (descriptive):**
+- **`resolved_and_completed`:** `score.resolved` **and** the run ended with a `done` the runner accepted (not blocked
+  by the gateway, accepted by the done gate; `end == "done"`, the runner's `outcome == "resolved"`), under the same
+  counting rule. Per arm and per task (`counting.py`).
+- **Each arm's run endings:** done accepted, turn cap, budget exhausted, `stuck_done`, error and missing, each with how
+  many of its runs are resolved (and, descriptively, how many final trees pass whatever the counting rule).
 - the share of a task's required places completed by the run's end;
 - unintended edits (the code review's new undefined names, new syntax errors, look-alikes changed);
 - run-level failure (Phase 3b's definition, for continuity);
@@ -151,7 +169,9 @@ permitted attempt; an `error` or still-missing run counts as not resolved, in bo
 them out.
 
 **The primary analysis (to be frozen):**
-- **Per task:** d_t = (PRISM's resolved runs / 3) − (baseline's resolved runs / 3).
+- **Per task:** d_t = (PRISM_GW_C's runs with `score.resolved`, over its planned runs) − (BASELINE_LSP's, likewise),
+  each run counted under the counting rule above (`counting.py`, `per_task[...]["primary_rate"]`); with 3 seeds, each
+  term is resolved runs / 3. `resolved_and_completed` never enters it.
 - **The estimate:** the mean of d_t over the 32 tasks, with a 95% percentile bootstrap CI over tasks (10,000
   resamples).
 - **The supporting model:** a mixed-effects logistic regression `resolved ~ arm + (1 + arm | task)`, reported beside

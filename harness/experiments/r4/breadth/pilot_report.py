@@ -17,6 +17,13 @@ hours projected for 192 and 320 runs at the pilot's mean.
 
 **Outcomes:** per task and arm, descriptive only.
 
+**Resolution, as the main study counts it** (`counting.py`, called here, so the two cannot disagree; user,
+2026-11-29, Option A): per arm, the primary (`score.resolved` under the counting rule: an `error` or missing run is
+not resolved), the secondary `resolved_and_completed` (resolved **and** a `done` the runner accepted), and each run's
+ending (`done_accepted`, `turn_cap`, `budget`, `stuck_done`, `error`, `missing`) with how many resolve. `per_arm`'s
+own `resolved`, the final tree's `score.resolved` as before, is kept unchanged; where it differs from the counting
+rule's (an `error` run with a resolved tree), the difference is listed.
+
 **Variance and the seed rule** (fixed here, before the pilot):
 - `dup`, the identical-transcript share: within a task and arm, the runs whose (tool, arguments) sequence repeats an
   earlier seed's (Phase 3b's definition), as a share of the runs after each group's first. Pooled over Phase 3b's runs
@@ -142,12 +149,24 @@ def report(results: str, pilot_path: str, phase3b: str | None, sims: int) -> dic
     key = [g for g in grid if g["seeds"] == RULE["seeds"] and g["delta"] == RULE["delta"] and
            g["sd_task"] == RULE["sd_task"]]
     five = any(g["power"] < RULE["min_power"] for g in key)
+    from harness.experiments.r4.breadth.counting import count
+    counted = count(doc, [results])
+    for arm in per_arm:
+        c = counted["by_arm"].get(arm, {})
+        per_arm[arm]["resolved_and_completed"] = c.get("resolved_and_completed", 0)
+        per_arm[arm]["endings"] = {e: v["runs"] for e, v in counted["by_arm_ending"].get(arm, {}).items()}
+    resolution = {"by_arm": counted["by_arm"], "by_arm_ending": counted["by_arm_ending"],
+                  "by_arm_state": counted["by_arm_state"],
+                  "primary_differs_from_tree": {a: per_arm[a]["resolved"] - counted["by_arm"][a]["resolved"]
+                                                for a in per_arm if a in counted["by_arm"]
+                                                and per_arm[a]["resolved"] != counted["by_arm"][a]["resolved"]}}
     return {"design": doc["design"], "tasks_sha256": doc["tasks_sha256"],
             "health": {"ok": ok and not (expected - got), **h, "missing": sorted(map(list, expected - got)),
                        "exited_with_error": [x["run"] for x in starts if x.get("rc") not in (0, None)]},
             "cost": {"run_hours": round(sum(allsec) / 3600, 2), "minutes_mean": round(mean / 60, 1) if mean else None,
                      "projected_run_hours": {n: round(mean * n / 3600, 1) for n in (192, 320)} if mean else None},
-            "per_arm": per_arm, "outcomes": outcomes, "tasks_same_outcome_both_arms": same,
+            "per_arm": per_arm, "resolution": resolution, "outcomes": outcomes,
+            "tasks_same_outcome_both_arms": same,
             "variance": {"dup": d, "power": grid},
             "seed_rule": {"rule": RULE, "power_at_rule": key, "seeds": 5 if five else 3}}
 
@@ -163,7 +182,7 @@ def main(argv=None) -> int:
     rep = report(a.results, a.pilot, a.phase3b, a.sims)
     if a.out:
         json.dump(rep, open(a.out, "w"), indent=1)
-    print(json.dumps({k: rep[k] for k in ("health", "cost", "seed_rule")}, indent=1))
+    print(json.dumps({k: rep[k] for k in ("health", "cost", "resolution", "seed_rule")}, indent=1))
     return 0
 
 

@@ -18,7 +18,7 @@ environment and the cell; the final task file's sha256 at the freeze.
 | The pilot | 6 development tasks × 2 arms × 1 seed | `PILOT.md` |
 | **Final-state recording** | every run's final patch and tree hashes recorded, both arms, before the pilot is pinned (section 2) | `FINAL_STATE.md` |
 
-## 1b. Decisions of 2026-11-29 on the final-state record's limits (`FINAL_STATE.md` sections 7 and 9)
+## 1b. Decisions of 2026-11-29: the final-state record's limits (`FINAL_STATE.md` sections 7 and 9) and the primary outcome
 
 | # | Decision | Implemented |
 |---|---|---|
@@ -26,6 +26,7 @@ environment and the cell; the final task file's sha256 at the freeze.
 | 2 | Accepted: earlier attempts kept in `OUT/attempts/<run>.<n>/`, never overwritten or deleted | `r3/attempts.py` |
 | 3 | Accepted: a run resumed after its loop is scored on its recorded final state, or refused; never on its start state | `r3/attempts.py`, `r3/runner.py` |
 | 4 | Accepted: the primary counting rule (section 3) | `breadth/counting.py` |
+| 5 | **Accepted (2026-11-29): Option A, test-based primary resolution.** The primary outcome is `score.resolved` on the run's final tree; an accepted `done` is not required. The secondary `resolved_and_completed` (`score.resolved` and an accepted `done`) and each arm's run endings are reported beside it, never in the primary count. Decision 4's counting rule unchanged | `breadth/DESIGN.md` sections 7–8, `breadth/counting.py`, `breadth/pilot_report.py` |
 
 ## 2. Final-state recording, for a later secondary evaluation
 
@@ -80,8 +81,30 @@ resumes and deviations; the tasks left out of the sensitivity analysis because n
 **The per-task difference** is computed as `DESIGN.md` section 8 states, from these per-run values: in the primary
 analysis over each arm's planned runs; in the sensitivity analysis over the runs left in.
 
-**For the user's decision before the freeze (not changed here):** `DESIGN.md` section 7 names the primary outcome as
-`score.resolved`; the runner's `outcome` counts a run as resolved only if it also called `done`. They differ for a
-run whose tests pass but which did not end with `done` (blocked by the gateway, or at the turn cap): one of the
-pilot's admission dry runs (r4s-delete-09's half-done script, `score.resolved` true, outcome `stuck`) is such a case.
-`counting.py` follows `DESIGN.md` as written.
+**Resolution: what counts as resolved** (decision 5, Option A, accepted by the user 2026-11-29). The question was
+open until then and is recorded here as it was settled:
+- **The primary outcome is `score.resolved`** (`DESIGN.md` section 7): the final tree passes every scored test, with the
+  target absent for a deletion and the static check complete for a rename, signature or move task. **An accepted
+  `done` is not required.** Each planned run is counted under the rule above: an `error` or still-missing run is not
+  resolved, whatever its tree.
+- **The secondary `resolved_and_completed`** is `score.resolved` **and** a `done` the runner accepted (the runner's own
+  `outcome == "resolved"`, R3's convention). Reported per arm and task beside the primary, with each arm's run endings
+  (done accepted, turn cap, budget, `stuck_done`, error, missing); it never enters the primary count or d_t.
+
+**Why the two are reported separately:**
+- **Comparability.** `score.resolved` is the definition every R4 pre-registration used (Phase 2, Phase 3, POC 1 and
+  POC 2, through `rebaseline_report.go_no_go`). Requiring `done` would have changed POC 2's PRISM_LSP verdict: 3 hidden
+  solves against BASELINE_LSP's 2, not 6.
+- **The research question** is whether PRISM raises task resolution, i.e. a correct repository. Knowing when to stop
+  is a second construct, measured by the secondary.
+- **An unintended bias against PRISM_GW_C under the other definition.** A `done` must pass the done gate in every arm,
+  and in PRISM_GW_C also the gateway, which tracks places in test files. The scorer replaces the scored test files with
+  the developer's before scoring (`restore_scored_tests`), in 27 of the 32 tasks' visible test files, while the gate
+  and the gateway see the agent's own (23 tasks have gateway places in test files). So a correct tree can have its
+  `done` refused for places the scorer never checks, more often in the arm with the extra check.
+- **How often they differ.** A resolved tree without an accepted `done`: 13 of 45 POC 2 runs (all at the turn cap),
+  178 of 800 in Phase 2, 1 of 80 in Phase 3b. An accepted `done` on a tree that is not resolved: 26 of 700 in the
+  re-baseline, none since Phase 2.
+
+**What did not change:** `runner.score` and `runner.outcome`; the counting rule (decision 4); the tasks, the arms, the
+model settings, the flags and the limits.

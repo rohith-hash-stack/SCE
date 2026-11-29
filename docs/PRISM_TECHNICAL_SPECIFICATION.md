@@ -841,8 +841,8 @@ at the snapshot's construction). The deletion-time evaluation (9.3) runs for eve
 
 | Measure | Where | Status |
 |---|---|---|
-| **Task resolution** (the primary outcome): the hidden patch applied to the final tree; every fail-to-pass and pass-to-pass test passes; for a deletion, the target absent | `runner.score` → `score.resolved` | [Implemented] |
-| **Outcome:** `resolved` (done called and resolved), `unresolved`, `stuck` (turn cap), `budget`, `stuck_done` (3 gate rejections in a row), `error` (the model call failed) | `runner.outcome` | [Implemented] |
+| **Task resolution** (the primary outcome in R4 and the breadth study): `score.resolved`, on the final tree, with the scored test files restored and the hidden patch applied: at least one test scored and every fail-to-pass and pass-to-pass test passing; for a deletion, the target absent; for a rename, signature or move task, the static completeness check passing. **An accepted `done` is not required** | `runner.score` → `score.resolved` | [Implemented] |
+| **The runner's completion outcome:** `resolved` (an accepted `done` and `score.resolved`), `unresolved` (an accepted `done`, not resolved), `stuck` (turn cap), `budget`, `stuck_done` (3 gate rejections in a row), `error` (the model call failed). R3's convention; in the breadth study it is the secondary `resolved_and_completed`, never the primary | `runner.outcome` | [Implemented] |
 | Changed files and functions, F1 against the developer's change | `score.agent_files`, `file_f1`, `function_f1` | [Implemented] |
 | Places left (derived tasks): the static check | `score.derived_check` (`r4/derived_checks.py`) | [Implemented] |
 | Descriptive review: new undefined names, new syntax errors, helper reuse, escaping kept, API match | `r4/code_review.py` → `review` | [Implemented], descriptive |
@@ -863,6 +863,10 @@ at the snapshot's construction). The deletion-time evaluation (9.3) runs for eve
 - **The counting rule** (the breadth study): every planned run once, at its last permitted attempt; `error` or
   missing counts as not resolved, in both arms, with a sensitivity analysis without them (`r4/breadth/counting.py`,
   `breadth/AMENDMENT_DRAFT.md` section 3).
+- **Why two resolution measures:** a correct tree need not end with an accepted `done` (the agent stops at the turn
+  cap, or the done gate or the gateway refuses it over test-file places the scorer replaces with the developer's). The
+  primary counts the tree; the secondary `resolved_and_completed` and each arm's run endings show completion
+  (`breadth/DESIGN.md` section 7; decision of 2026-11-29).
 - **Pre-registered analyses** per phase (`AMENDMENTS.md`).
 
 ### 10.3 PRISM's own telemetry
@@ -911,7 +915,7 @@ document does not reinterpret them.
 | 3 | Edition 1, §2.1 (packages) | `impact`, `deps`, `summaries`, `serializers`, `debug`, `gateway`, `history`, `git_files`, `language_tiers`, `references`, `nlq` missing; added |
 | 4 | `HARNESS_ENGINE_REVIEW.md` | its phase 1 (a supported snapshot API, revision IDs on answers, `RunConfig`) and phase 2 (the evidence ledger) were not built; the private-cache injection it calls "the tightest coupling" remains. Compaction's stale-read rule (`r3/compaction.py`) covers part of the ledger's purpose for reads |
 | 5 | `PHASE3_ARCHITECTURE.md` "nothing is intercepted" | true for the arms without a gateway; the gateway arms intercept by design (the same document, POC 2) |
-| 6 | `DESIGN.md` (breadth) vs `runner.outcome` | the primary outcome is `score.resolved`; `outcome` counts a run as resolved only if it also called `done`. Raised for the user's decision before the breadth study's freeze (`AMENDMENT_DRAFT.md` section 3) |
+| 6 | `DESIGN.md` (breadth) vs `runner.outcome` | the primary outcome is `score.resolved`; `outcome` counts a run as resolved only if it also called `done`. **Resolved 2026-11-29 (Option A):** `score.resolved` is the primary; `outcome`'s `resolved` is the secondary `resolved_and_completed` ([section 10.1](#101-what-the-harness-measures-per-run)) |
 
 **Gaps in the architecture:**
 - **Agent tools outside PRISM's package.** Six agent-facing PRISM tools live only in the harness (`r3/tools.py`), with
