@@ -70,6 +70,7 @@ All 30 passed their admission checks both times.
 | Check | Result | File |
 |---|---|---|
 | Unit tests | 7 of 7 pass | `tests/test_final_state.py` |
+| The full suite, on this code (`-n 4`) | 3,556 passed, 8 failed, 6 import errors. Every failure and error was outside the changed code (none of those test files imports the runner, `pilot_run`, the dry run, `final_state` or the gateway): 6 import errors and 1 failure from `pandas` and `pyarrow` missing in the fresh container, and tests documented to fail only under 4 workers. Installed, and run without workers, all 53 tests in those files pass (2 skipped) | – |
 | Records written | 30 of 30, no `error.json`; 268 KB in all; final patches 0–24,152 bytes (median 1,452) | `records.json` |
 | `final_files` equals the score file's `agent_files` | 30 of 30 | `records.json` |
 | Score files, with and without the record | 30 of 30 identical | `compare_with_without.json` |
