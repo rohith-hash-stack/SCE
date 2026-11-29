@@ -179,7 +179,8 @@ them out.
 - **Identical transcripts** within a task and arm (temperature 0.2) count once, and n is reported before and after,
   as in Phase 3b.
 
-**The decision rule for Phase 4** (proposed; the user sets the thresholds before the freeze):
+**The decision rule for Phase 4** (accepted by the user, 2026-11-29; `AMENDMENT_DRAFT.md` section 1, "Thresholds"),
+applied to the primary estimate above (the mean of d_t and its 95% bootstrap CI):
 
 | Result | Verdict |
 |---|---|
