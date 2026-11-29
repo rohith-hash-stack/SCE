@@ -9,7 +9,15 @@
 - **Done:** step 2, the 32 tasks are mined and admitted (`TASKS.md`), not frozen. Both findings of the first
   admission are resolved: the gateway now tracks every family (`GATEWAY.md`), and the rename prompts are reworded.
   160 of 160 dry runs pass on the final code.
-- **Not yet:** no model has run any task.
+- **Decided by the user since (2026-11-29;** `AMENDMENT_DRAFT.md` **sections 1 and 1b):** the GO/NO-GO thresholds (section 8);
+  departures 5 and 6 (`TASKS.md` section 3); the gateway's narrower tracking on some tasks, to be reported as it is; the
+  60-turn cap in both arms; final-state and environment recording, earlier attempts kept, and the resume rule
+  (`FINAL_STATE.md`); the counting rule; and the primary outcome, `score.resolved`, with `resolved_and_completed` as a
+  secondary (section 7).
+- **Pending the user's decision:** departures 1–4 (`TASKS.md` section 3).
+- **The pilot** (step 3): preparation approved, the cell prepared and its admission dry runs passed (`PILOT.md`); **not
+  pinned, not run.** Pinning and execution each need the user's separate approval.
+- **No model has run any task of this design.**
 
 ## 1. Why this study
 
@@ -210,8 +218,12 @@ Each range is over sd_effect from 1.0 to 0.5.
 **The assumptions behind them:**
 - sd_task 1.5 matches the spread of resolution across Phase 3's tasks (from 0/15 to 15/15) only roughly.
 - Correlation between seeds at temperature 0.2 is ignored, so the figures are optimistic.
-- **The pilot's job:** to estimate these before the freeze. If they are worse, the amendment raises the seeds to 5 (an
-  extra 128 runs) or narrows the claim.
+- **The pilot's role, fixed before it runs** (`PILOT.md` section 4): sd_task and sd_effect cannot be estimated from 6
+  tasks with one run per arm, and stay the assumptions above. The independence of seeds can be tested: the share of
+  identical transcripts (Phase 3b's, in these two arms) goes into this power model, and **if the power of 32 tasks × 3
+  seeds at delta 1.2 falls below 0.80 for either sd_effect, the study moves to 5 seeds (an extra 128 runs); otherwise it
+  stays at 3.** No other change follows from the pilot automatically; the pilot's health, cost and floor/ceiling
+  observations are reported for the user's decision.
 
 ## 9. Threats to validity
 
@@ -232,7 +244,7 @@ Each range is over sd_effect from 1.0 to 0.5.
 | 1 | `--edit-fix` for both arms, with tests | **done** (this commit) |
 | 2 | Mine and admit the held-out tasks (section 5); write `breadth/TASKS.md` | **done** (`TASKS.md`) |
 | 2b | Extend the gateway to every family; reword the rename prompts; revalidate | **done** (`GATEWAY.md`) |
-| 3 | A pilot on the development set: 6 tasks × 2 arms × 1 seed = 12 runs, with `--edit-fix`. It checks health, cost, `edit_fixes` and the variance assumptions. Results are not used for the primary claim. | needs the user's go-ahead for the Kaggle cell |
+| 3 | A pilot on the development set: 6 tasks × 2 arms × 1 seed = 12 runs, with the study's flags. It checks health, cost, `edit_fixes` and the seed rule (`PILOT.md` section 4). Results are not used for the primary claim. | **preparation approved** (2026-11-29): tasks, admission dry runs and the cell prepared (`PILOT.md`, `kaggle/r4_breadth_pilot_cell.py`). **Pinning the cell and running it each await the user's separate approval** |
 | 4 | Write and freeze the amendment: the task list and sha256, the analysis, the thresholds, the sample size from the pilot | needs the user's approval |
 | 5 | The main study (192 runs) | needs the user's authorization |
 | 6 | The frozen analysis, the report, an independent audit | – |
