@@ -6,9 +6,10 @@ pass-to-pass counts, the scored tests that did not run, the static check (`deriv
 **A2, wider regression:** test files beyond the scored ones, run in the task's own environment (`make_env`, as the
 runner builds it), at START twice and at FINAL twice, the tree as the agent left it (its own test files included).
 A test is a **regression** only if it passed in both START runs and failed in both FINAL runs; a test whose two runs
-at one state differ is **flaky** and judged at neither. A test file whose tests all ran at START and none at FINAL
-**fails to run** (an import or collection error). A test passing at START and absent at FINAL from a file that still
-runs was **removed or renamed**. The reference change (GOLD) is run once on the same files, as a control: a regression
+at one state differ is **flaky** and judged at neither. A test file none of whose START tests exists at FINAL
+**fails to run** (an import or collection error: pytest then records one error entry for the file, under another
+name), or was removed. Tests passing at START and absent at FINAL from a file that still runs were **removed or
+renamed** (one finding per file). The reference change (GOLD) is run once on the same files, as a control: a regression
 that GOLD also has is a consequence of the task itself, labelled so.
 
 The files: the task's `tests_run` and `visible_tests`, then the test files that import a module the run or the
@@ -79,15 +80,22 @@ def classify(start: list[dict], final: list[dict], gold: dict | None) -> tuple[d
         f1, f2 = final[0].get(f, {}).get("tests", {}), final[1].get(f, {}).get("tests", {})
         g = (gold or {}).get(f, {}).get("tests", {}) if gold else None
         absent = final[0].get(f, {}).get("absent")
-        if s1 and not f1 and not f2:
+        common = (set(s1) | set(s2)) & (set(f1) | set(f2))
+        if s1 and not common:
+            # no START test exists at FINAL: the file no longer imports or collects (pytest records one error entry
+            # for the file, under another name), or it was removed
             counts["files_failing_to_run"] += 1
+            errs = sorted(set(f1) | set(f2))[:2]
             findings.append({"check": "test_file_fails_to_run", "rule": "removed_test_file" if absent else
                              "collection_error", "severity": "high", "file": f, "line": None, "status": "new",
                              "evidence": "the file was removed" if absent else
-                             f"{len(s1)} tests ran at START, none at FINAL (rc {final[0][f].get('rc')}): "
+                             f"{len(s1)} tests ran at START; none of them at FINAL (rc {final[0][f].get('rc')}"
+                             + (f"; recorded instead: {', '.join(errs)}" if errs else "") + "): "
                              + final[0][f].get("tail", "")[-300:],
-                             "gold": None if g is None else ("also fails to run" if not g else f"{len(g)} tests ran")})
+                             "gold": None if g is None else
+                             ("also fails to run" if not (set(s1) & set(g)) else f"{len(set(s1) & set(g))} ran")})
             continue
+        removed = []
         for t in sorted(set(s1) | set(s2)):
             a, b = s1.get(t), s2.get(t)
             if a != b:
@@ -98,10 +106,7 @@ def classify(start: list[dict], final: list[dict], gold: dict | None) -> tuple[d
             if a == "passed":
                 if c is None and d is None:
                     counts["removed_or_renamed"] += 1
-                    findings.append({"check": "test_removed_or_renamed", "rule": "test_removed", "severity": "low",
-                                     "file": f, "line": None, "status": "new",
-                                     "evidence": f"{t} passed at START and does not exist at FINAL",
-                                     "gold": None if g is None else ("absent too" if t not in g else g[t])})
+                    removed.append(t)
                 elif c != d:
                     counts["flaky_final"] += 1
                 elif c == "failed":
@@ -112,6 +117,15 @@ def classify(start: list[dict], final: list[dict], gold: dict | None) -> tuple[d
                                      "gold": None if g is None else g.get(t, "absent")})
             elif a == "failed" and c == d == "passed":
                 counts["fixed"] += 1
+        if removed:
+            findings.append({"check": "tests_removed_or_renamed", "rule": "test_removed", "severity": "low",
+                             "file": f, "line": None, "status": "new",
+                             "evidence": f"{len(removed)} tests passing at START do not exist at FINAL: "
+                                         + ", ".join(removed[:5]) + (" ..." if len(removed) > 5 else ""),
+                             "tests": removed,
+                             "gold": None if g is None else
+                             f"{sum(1 for t in removed if t not in g)} of {len(removed)} absent with the reference "
+                             "too"})
     return counts, findings
 
 
