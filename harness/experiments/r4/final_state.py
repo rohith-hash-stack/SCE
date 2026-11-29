@@ -167,9 +167,9 @@ def verify(out: str, clones: dict, tasks: dict | None = None, cache: str | None 
     return results
 
 
-# what differs between any two runs of the same script, recording or not: wall-clock times and the scratch folder's
-# random name (`tempfile.mkdtemp`)
-_TIMING = re.compile(r"(^|_)(seconds|elapsed|time|duration|wall)(_|$)")
+# what differs between any two runs of the same script, recording or not: wall-clock times, process memory and the
+# scratch folder's random name (`tempfile.mkdtemp`). Hashes are never normalised: a differing hash is reported.
+_TIMING = re.compile(r"(^|_)(seconds|elapsed|time|duration|wall|s|ms|rss_mb)$|^rss_mb$")
 _SCRATCH = re.compile(r"/(?:r3run|r3gate|tmp)[\w.-]*?_[A-Za-z0-9_]{6,}(?=/)")
 
 
@@ -184,9 +184,23 @@ def _normalise(x):
     return x
 
 
+def _diff_paths(x, y, path="") -> set[str]:
+    """The fields where `x` and `y` differ, list positions written `[]`."""
+    if type(x) is not type(y):
+        return {path}
+    if isinstance(x, dict):
+        return set().union(*(_diff_paths(x.get(k), y.get(k), f"{path}.{k}") for k in set(x) | set(y))) if x or y \
+            else set()
+    if isinstance(x, list):
+        out = {path + " (length)"} if len(x) != len(y) else set()
+        return out.union(*(_diff_paths(p, q, path + "[]") for p, q in zip(x, y)))
+    return set() if x == y else {path}
+
+
 def compare(a: str, b: str) -> dict:
     """Run by run, folder `a` (with the record) against folder `b` (without): the score files, run summaries and
-    transcripts, each normalised (timings, scratch names), must be equal; `a` alone may hold `final_state/`."""
+    transcripts, each normalised (timings, memory, scratch names); each differing file is listed with its differing
+    fields. `a` alone may hold `final_state/`."""
     names = sorted(n for n in set(os.listdir(a)) | set(os.listdir(b))
                    if n.endswith((".score.json", ".jsonl")) or (n.endswith(".json") and n.count("__") == 2))
     rows, only = [], sorted(set(os.listdir(a)) ^ set(os.listdir(b)))
@@ -200,7 +214,8 @@ def compare(a: str, b: str) -> dict:
             xb = [_normalise(json.loads(x)) for x in open(pb)]
         else:
             xa, xb = _normalise(json.load(open(pa))), _normalise(json.load(open(pb)))
-        rows.append({"file": n, "equal": xa == xb, **({"lines": len(xa)} if n.endswith(".jsonl") else {})})
+        rows.append({"file": n, "equal": xa == xb, **({"lines": len(xa)} if n.endswith(".jsonl") else {}),
+                     **({"fields": sorted(_diff_paths(xa, xb))} if xa != xb else {})})
     return {"files": len(rows), "equal": sum(r["equal"] for r in rows), "different": [r for r in rows if not r["equal"]],
             "only_on_one_side": [n for n in only if n != SUBDIR]}
 
