@@ -30,8 +30,9 @@ score file's own name.
 |---|---|
 | `<run>.start.patch` | `git diff --binary --full-index --no-renames` from the task's `parent` tree to the start state: the start patch, the environment set-up's files that are not ignored, the after-index patch |
 | `<run>.final.patch` | the same diff from the start state to the final state: everything the run changed |
-| `<run>.final.json` | `format` (1); `run`, `task`, `version`, `seed`; `parent` and `parent_tree`; `start_tree` and `final_tree`; each patch's file name, sha256 and bytes; `final_files`, the files the final patch changes |
-| `<run>.error.json` | only if recording failed: the error. The run is then scored as always (recording is never fatal) |
+| `<run>.final.json` | `format` (1); `run`, `task`, `version`, `seed`; `parent` and `parent_tree`; `start_tree` and `final_tree`; each patch's file name, sha256 and bytes; `final_files`, the files the final patch changes; `post_loop`, the fields the runner adds to the loop's summary (`edit_fixes`, PRISM's `history` record, `injected`), for a resume. Written last, whole (a temporary file renamed) |
+| `<run>.env.json` | (section 9) the environment the run was built in: Python (`sys.version`, the version asked for and the project's spec), **uv's version**, the platform (system, release, machine, libc), the install strategy and steps (name, exit code), `uv pip freeze` and its sha256 |
+| `<run>.error.json` | only if recording failed: `{"run", "errors": [{"part": "environment" or "final_state", "error"}]}`; the two records fail independently. The run is then scored as always (recording is never fatal) |
 
 **The trees** are made as the scorer makes them (`runner.snapshot_tree`): tracked and untracked files through a
 temporary git index; ignored files and the harness's `.r3-*` files left out. So `final_files` equals the score file's
@@ -222,7 +223,7 @@ the installed packages. So a later difference could not be traced to an environm
   the end;
 - counts per arm of each class.
 
-## 7. Findings and proposals for the user's decision
+## 7. Findings and proposals (all four accepted by the user, 2026-11-29; implemented in section 9)
 
 | # | Finding | Proposal | Changes outcomes? | When |
 |---|---|---|---|---|
@@ -242,3 +243,48 @@ and the turn and token limits.
 - Edit-fix and gateway-blocked edits have not yet been replayed on real runs (6.2).
 - Long tool outputs are kept only in part; their hashes show that they differed, not how.
 - The quality evaluation's findings are bounded by the tools it uses, to be designed separately.
+
+## 9. The accepted proposals, implemented (2026-11-29)
+
+**Authorized by the user, 2026-11-29:** proposals 1–4 accepted; uv's version recorded, not pinned. Not authorized:
+pinning or launching the pilot, freezing the amendment, any run of the main study.
+
+**Unchanged:** the task list, the arms, the model and its settings, every flag that shapes what the model sees, the
+turn and token limits, and the pilot cell (its flags already include `--record-final`).
+
+### 9.1 What changed
+
+| Proposal | Where | What |
+|---|---|---|
+| 1 Environment record (uv's version included) | `r4/final_state.py` (`environment`, `record_or_note`); `r3/runner.py` passes the run's environment | `final_state/<run>.env.json`, with `--record-final`, after the loop |
+| 2 Earlier attempts kept | `r3/attempts.py` (`prepare`, `keep`); called first in `runner.run_task` | before a run starts again, what an earlier attempt left is moved (a re-run) or copied (a resume) into `OUT/attempts/<run>.<n>/`, with `attempt.json`; nothing overwritten or deleted |
+| 3 The resume defect | `r3/attempts.py`; `runner.run_task`'s `resume` branch; `final_state.restore` | a run whose loop summary exists without a score file is **resumed**: its start state built as before, its recorded final patch applied, both tree hashes checked, then scored, with the loop's summary and `post_loop` fields; the score file is marked `resumed`. **Without a record it is refused** (`ResumeError`, `error.json` at stage `resume`, no score file). The start state is never scored as a run's result |
+| 4 The counting rule | `breadth/counting.py`; `AMENDMENT_DRAFT.md` section 3 | every planned run once, at its last permitted attempt; `error` or missing = not resolved; the sensitivity analysis without them |
+
+**The runner's order after the loop, now:** `edit_fixes`; PRISM's `history` record (before: after the record, both
+after the loop); the records; then the review and scoring as before. A resume skips the loop and the objects built
+for it (the tools, the gateway, the snapshot); the start state and its environment are built exactly as for a run.
+
+**A resumed run's score file** holds the same fields as an uninterrupted one, plus `"resumed": {"from": "final_state
+record", "kept": "attempts/<run>.<n>"}`.
+
+### 9.2 Tests
+
+| File | Tests | What |
+|---|---|---|
+| `tests/test_attempts.py` | 8 | fresh start; a died attempt moved, with its stage; a cut-off attempt named so; numbering never overwrites; a finished loop with its record resumed, files copied; without its record (or with a failed record) refused; **`run_task` refuses before it builds anything, and writes no score file** |
+| `tests/test_final_state.py` | 11 | as before, plus: `restore` reaches the recorded tree; it refuses a wrong start or a changed patch; the environment record's fields; the two records fail independently; `post_loop` kept; no partial file left |
+| `tests/test_breadth_counting.py` | 4 | completed (resolved, not), retried then resolved, `error`, died, died after its re-run, cut off, never started; primary and sensitivity rates; a resume is not an attempt; a third attempt is a listed deviation; runs across shard folders |
+
+### 9.3 End to end (`limits/resume_validation.py`; evidence `admission/final_state_validation/decisions/`)
+
+p2-signature-01 (werkzeug), the answer key replayed, PRISM_GW_C, the study's flags, through the real runner:
+
+| Scenario | Result |
+|---|---|
+| A normal completion | resolved; final-state and environment records (Python 3.12.3, uv 0.11.32, `uv.lock`); no `attempts/` |
+| B scoring crash, then a new start | first attempt: summary and record, `error.json` at `scoring`, no score file. Second: resumed, the model never called, `attempts/<run>.1` (`resume`), **score equal to A's** |
+| C scoring crash without a record, then a new start | **refused** (`ResumeError`, stage `resume`), no score file |
+| D interrupted mid-loop (an exception the runner does not catch) | the 3-turn partial transcript moved to `attempts/<run>.1` (`rerun`, "cut off"); the re-run's **score equal to A's** |
+| E killed (SIGKILL) during scoring | summary and record, no score file; resumed; **score equal to A's** |
+| C on the code before the fix (`d4172d40`) | **the defect reproduced:** a score file written, `unresolved`, no changed files, although the loop had replayed the answer key |

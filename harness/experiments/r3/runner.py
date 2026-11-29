@@ -262,6 +262,16 @@ def run_task(task: dict, version: str, seed: int, clone: str, out: str, cache: s
     final = os.path.join(out, run_id + ".score.json")
     if os.path.exists(final):
         return json.load(open(final))
+    # the breadth study (r3/attempts.py): an earlier attempt's files are kept in OUT/attempts/; a run whose loop
+    # finished is resumed from its final-state record, and refused without one: never scored on its start state
+    from harness.experiments.r3.attempts import ResumeError, prepare
+    try:
+        start = prepare(out, run_id)
+    except ResumeError as exc:
+        with open(os.path.join(out, run_id + ".error.json"), "w") as fh:
+            json.dump({"run": run_id, "task": task["id"], "version": version, "seed": seed, "stage": "resume",
+                       "error": str(exc)[:2000]}, fh, indent=1)
+        raise
     scratch = tempfile.mkdtemp(prefix="r3run_", dir=os.path.join(cache, "runs") if os.path.isdir(os.path.join(cache, "runs")) else None)
     work, shadow = os.path.join(scratch, "work"), os.path.join(scratch, "shadow")
     _git("-C", clone, "worktree", "add", "-q", "--detach", work, task["parent"])
@@ -276,68 +286,78 @@ def run_task(task: dict, version: str, seed: int, clone: str, out: str, cache: s
         wi = WorkingIndex(work, shadow)
         apply_patch(work, task.get("after_index_patch"))
         start_tree = snapshot_tree(work)      # the start state, after setup: what the agent changes is diffed from it
-        layer = ToolLayer(wi, TOKENIZER)
-        shared = SharedTools(work, env, task.get("visible_tests", []), TOKENIZER,
-                             explicit=bool(task.get("explicit_tools")),      # R4-SANITY-3
-                             expected=_expected_tests(task),                 # R4-SANITY-4 (bug 3)
-                             feedback=feedback,                              # Phase 2 C1-C2, every arm
-                             guards=guards,                                  # POC 2, every arm
-                             edit_fix=edit_fix)                              # the breadth study, every arm
-        layer.shared = shared                             # Phase 2 D: prism_search / prism_read read the working files
-        injected = None
-        if version == "INJECTED":                         # the 3-arm re-baseline's Arm 3 (r4/inject.py)
-            stage = "injection"
-            from harness.experiments.r4.inject import injected_context
-            block, injected = injected_context(task, layer)
-            injected["tokens"] = len(Tokenizer.from_file(TOKENIZER).encode(block).ids) if TOKENIZER and \
-                os.path.exists(TOKENIZER) else len(block) // 4
-        stage = "loop"
-        gate = _gate(task, work, env, start_tree)
-        progress = None
-        if ledger:                                        # R4-SANITY-4: the per-turn progress summary
-            from harness.experiments.r4.progress_ledger import ProgressLedger
-            progress = ProgressLedger(turn_cap, gate, task, shared)
-        agent_task = {**task, "prompt": block + task["prompt"]} if injected is not None else task
-        # POC 2 amendment 1: PRISM's historical snapshot of the start index, on deletion tasks, constructed only in the
-        # PRISM arms (`prism_find_references`' fallback). BASELINE_LSP never constructs or holds one; the gateway never
-        # reads it.
-        snapshot = None
-        if task.get("family") == "delete" and version in HISTORY_ARMS:
-            stage = "snapshot"
-            from prism.history import HistoricalGraph
-            snapshot = HistoricalGraph(wi.builder, wi.shadow)
-            layer.history = snapshot
-        gateway = None
-        if version in GW_ARMS:                            # POC 2: PRISM's gateway, built on the start state
-            stage = "gateway"
-            from prism.gateway import Gateway
-            if version == "PRISM_GW":                     # arm A: exactly POC 2's call
-                gateway = Gateway(work, task["prompt"], layer.reference_places)
-            else:                                         # Phase 3b: one switch on (arm C or arm E), never both
-                gateway = Gateway(work, task["prompt"], layer.reference_places,
-                                  exact_fix=version == "PRISM_GW_C", keep_indent=version == "PRISM_GW_E")
-            if gateway_families:                          # the breadth study: delete, signature, move places too
-                gateway.enable_families(task["prompt"])
+        if start["kind"] == "resume":                     # the loop finished in an earlier attempt (r3/attempts.py)
+            stage = "resume"
+            from harness.experiments.r4.final_state import restore
+            restore(work, out, start["record"], start_tree)   # the recorded final state, checked, or an error
+            result = {**json.load(open(os.path.join(out, run_id + ".json"))),
+                      **(start["record"].get("post_loop") or {}),
+                      "resumed": {"from": "final_state record", "kept": os.path.relpath(start["kept"], out)}}
+        else:
+            layer = ToolLayer(wi, TOKENIZER)
+            shared = SharedTools(work, env, task.get("visible_tests", []), TOKENIZER,
+                                 explicit=bool(task.get("explicit_tools")),      # R4-SANITY-3
+                                 expected=_expected_tests(task),                 # R4-SANITY-4 (bug 3)
+                                 feedback=feedback,                              # Phase 2 C1-C2, every arm
+                                 guards=guards,                                  # POC 2, every arm
+                                 edit_fix=edit_fix)                              # the breadth study, every arm
+            layer.shared = shared                             # Phase 2 D: prism_search / prism_read read the working files
+            injected = None
+            if version == "INJECTED":                         # the 3-arm re-baseline's Arm 3 (r4/inject.py)
+                stage = "injection"
+                from harness.experiments.r4.inject import injected_context
+                block, injected = injected_context(task, layer)
+                injected["tokens"] = len(Tokenizer.from_file(TOKENIZER).encode(block).ids) if TOKENIZER and \
+                    os.path.exists(TOKENIZER) else len(block) // 4
             stage = "loop"
-        layer.keep_indent = version == "PRISM_GW_E"       # Phase 3b arm E: PRISM's printed lines keep their indentation
-        summary = AgentRun(agent_task, version, seed, model, shared, layer, TOKENIZER, turn_cap, plan=plan,
-                           gate=gate, ledger=progress, record_full=record_full, hygiene=hygiene,
-                           compact=compact, feedback=feedback, guards=guards, gateway=gateway).run(out)
-        result = {**summary, **({"injected": injected} if injected is not None else {})}
-        if edit_fix:                                      # the breadth study: how often the edit-fix rule applied
-            result["edit_fixes"] = shared.edit_fixes
-        if record_final:                                  # the breadth study: the final state, recording only
-            # after the loop, before the review and scoring change the worktree; written to OUT/final_state/, never
-            # into the score file (r4/final_state.py)
-            # never fatal: a failure is written to final_state/<run>.error.json, and the run is scored as always
-            from harness.experiments.r4.final_state import record_or_note
-            record_or_note(work, out, run_id, task, version, seed, start_tree)
+            gate = _gate(task, work, env, start_tree)
+            progress = None
+            if ledger:                                        # R4-SANITY-4: the per-turn progress summary
+                from harness.experiments.r4.progress_ledger import ProgressLedger
+                progress = ProgressLedger(turn_cap, gate, task, shared)
+            agent_task = {**task, "prompt": block + task["prompt"]} if injected is not None else task
+            # POC 2 amendment 1: PRISM's historical snapshot of the start index, on deletion tasks, constructed only in the
+            # PRISM arms (`prism_find_references`' fallback). BASELINE_LSP never constructs or holds one; the gateway never
+            # reads it.
+            snapshot = None
+            if task.get("family") == "delete" and version in HISTORY_ARMS:
+                stage = "snapshot"
+                from prism.history import HistoricalGraph
+                snapshot = HistoricalGraph(wi.builder, wi.shadow)
+                layer.history = snapshot
+            gateway = None
+            if version in GW_ARMS:                            # POC 2: PRISM's gateway, built on the start state
+                stage = "gateway"
+                from prism.gateway import Gateway
+                if version == "PRISM_GW":                     # arm A: exactly POC 2's call
+                    gateway = Gateway(work, task["prompt"], layer.reference_places)
+                else:                                         # Phase 3b: one switch on (arm C or arm E), never both
+                    gateway = Gateway(work, task["prompt"], layer.reference_places,
+                                      exact_fix=version == "PRISM_GW_C", keep_indent=version == "PRISM_GW_E")
+                if gateway_families:                          # the breadth study: delete, signature, move places too
+                    gateway.enable_families(task["prompt"])
+                stage = "loop"
+            layer.keep_indent = version == "PRISM_GW_E"       # Phase 3b arm E: PRISM's printed lines keep their indentation
+            summary = AgentRun(agent_task, version, seed, model, shared, layer, TOKENIZER, turn_cap, plan=plan,
+                               gate=gate, ledger=progress, record_full=record_full, hygiene=hygiene,
+                               compact=compact, feedback=feedback, guards=guards, gateway=gateway).run(out)
+            result = {**summary, **({"injected": injected} if injected is not None else {})}
+            if edit_fix:                                      # the breadth study: how often the edit-fix rule applied
+                result["edit_fixes"] = shared.edit_fixes
+            if snapshot is not None:
+                result["history"] = history_record(snapshot)
+                layer.history = snapshot = None               # released: the agent's run is over
+            if record_final:                                  # the breadth study: the final state, recording only
+                # after the loop, before the review and scoring change the worktree; written to OUT/final_state/, never
+                # into the score file (r4/final_state.py). With it: the environment (<run>.env.json), and the fields the
+                # runner adds to the loop's summary, for a resume. Never fatal: a failure is written to
+                # final_state/<run>.error.json, and the run is scored as always
+                from harness.experiments.r4.final_state import record_or_note
+                record_or_note(work, out, run_id, task, version, seed, start_tree, env=env,
+                               post_loop={k: result[k] for k in ("injected", "edit_fixes", "history") if k in result})
         final_tree = None
         if task.get("family") == "delete" and version in HISTORY_MEASURED:
             final_tree = snapshot_tree(work)              # the agent's tree as the run ended, before review and scoring
-        if snapshot is not None:
-            result["history"] = history_record(snapshot)
-            layer.history = snapshot = None               # released: the agent's run is over
         if score_run:
             stage = "review"
             # the code-review score (`r4/code_review.py`, descriptive): before `score`, which applies the hidden tests

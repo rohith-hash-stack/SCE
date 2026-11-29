@@ -18,14 +18,14 @@ environment and the cell; the final task file's sha256 at the freeze.
 | The pilot | 6 development tasks × 2 arms × 1 seed | `PILOT.md` |
 | **Final-state recording** | every run's final patch and tree hashes recorded, both arms, before the pilot is pinned (section 2) | `FINAL_STATE.md` |
 
-## 1b. Decisions pending (`FINAL_STATE.md` section 7)
+## 1b. Decisions of 2026-11-29 on the final-state record's limits (`FINAL_STATE.md` sections 7 and 9)
 
-| # | Question | Proposal | Status |
-|---|---|---|---|
-| 1 | A per-run environment record | `final_state/<run>.env.json` (Python, uv, platform, install steps, `uv pip freeze`), recording only; optionally pin uv in the cell | for the user, before pinning |
-| 2 | Earlier attempts of a re-run run | kept in `OUT/attempts/<run>.<n>/`, never overwritten or deleted; recording only | for the user, before pinning |
-| 3 | A run resumed after its loop finished but before its score file | scored on its recorded final state, never on the start state; with no record, an error | for the user, before pinning |
-| 4 | How `error` and missing runs count in the primary | each planned run once, at its last attempt; `error` or missing = not resolved, both arms; at most the existing one re-run; a sensitivity analysis without them | for the user, before the freeze |
+| # | Decision | Implemented |
+|---|---|---|
+| 1 | Accepted: a per-run environment record, `final_state/<run>.env.json` (Python, **uv's version**, platform, install steps, `uv pip freeze`). uv is **not pinned**; its version is recorded | `r4/final_state.py` |
+| 2 | Accepted: earlier attempts kept in `OUT/attempts/<run>.<n>/`, never overwritten or deleted | `r3/attempts.py` |
+| 3 | Accepted: a run resumed after its loop is scored on its recorded final state, or refused; never on its start state | `r3/attempts.py`, `r3/runner.py` |
+| 4 | Accepted: the primary counting rule (section 3) | `breadth/counting.py` |
 
 ## 2. Final-state recording, for a later secondary evaluation
 
@@ -52,3 +52,36 @@ to its recorded score.
 with exactly the same criteria for both arms, measuring newly introduced problems only, with no combined score, as a
 secondary evaluation; built and validated on development data; and frozen before the main study's results are
 unblinded. No quality result is ever shown to either arm during a run.
+
+## 3. Counting runs in the primary analysis (accepted by the user, 2026-11-29)
+
+**The unit:** the planned runs, the task file's `shards` (task, seed, arm): 192 in the main study. **Each counts exactly
+once,** at its last permitted attempt (`breadth/counting.py`).
+
+| A planned run | Primary (resolved?) | Sensitivity analysis |
+|---|---|---|
+| has a score file, outcome not `error` | the score's `resolved` | the same |
+| outcome `error` (the model call failed inside the loop) | **not resolved** | left out |
+| no score file after the permitted re-run: an infrastructure death, a session cut, a refused resume, never started | **not resolved** | left out |
+
+The same rule in both arms.
+
+**Attempts and retries:**
+- **The permitted attempts:** the first, and one re-run: the cell's existing re-run of a run without a score file when
+  the cell is run again. **No automatic retry exists or is added.**
+- A re-run's earlier attempt is kept in `attempts/<run>.<n>/` (`rerun`); a third model attempt is listed as a protocol
+  deviation, and its result still counts.
+- A **resume** (a run whose loop finished, scored from its recorded final state after its scoring stopped) is not a
+  new attempt: the loop is not run again. Resumed runs are listed (`resumed` in the score file).
+
+**Reported with the primary result:** per arm, the runs scored, `error` and missing, each with its reason; the re-runs,
+resumes and deviations; the tasks left out of the sensitivity analysis because no run of an arm remained.
+
+**The per-task difference** is computed as `DESIGN.md` section 8 states, from these per-run values: in the primary
+analysis over each arm's planned runs; in the sensitivity analysis over the runs left in.
+
+**For the user's decision before the freeze (not changed here):** `DESIGN.md` section 7 names the primary outcome as
+`score.resolved`; the runner's `outcome` counts a run as resolved only if it also called `done`. They differ for a
+run whose tests pass but which did not end with `done` (blocked by the gateway, or at the turn cap): one of the
+pilot's admission dry runs (r4s-delete-09's half-done script, `score.resolved` true, outcome `stuck`) is such a case.
+`counting.py` follows `DESIGN.md` as written.

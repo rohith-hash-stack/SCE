@@ -6,7 +6,7 @@ import subprocess
 import pytest
 
 from harness.experiments.r3.runner import snapshot_tree
-from harness.experiments.r4.final_state import SUBDIR, reconstruct, record, record_or_note, verify
+from harness.experiments.r4.final_state import SUBDIR, environment, reconstruct, record, record_or_note, restore, verify
 
 
 def _git(cwd, *args):
@@ -131,7 +131,8 @@ def test_a_failed_record_is_noted_and_never_raises(repo, tmp_path):
     out = tmp_path / "out"
     record_or_note(str(work), str(out), "bad", {"id": "t", "parent": "0" * 40}, "BASELINE_LSP", 1, start)
     err = json.load(open(out / SUBDIR / "bad.error.json"))
-    assert err["run"] == "bad" and "CalledProcessError" in err["error"]
+    assert err["run"] == "bad" and [e["part"] for e in err["errors"]] == ["final_state"]
+    assert "CalledProcessError" in err["errors"][0]["error"]
     assert not (out / SUBDIR / "bad.final.json").exists()
 
 
@@ -153,3 +154,67 @@ def test_compare_ignores_timings_and_scratch_names_but_nothing_else(tmp_path):
     (b / "t__BASELINE_LSP__1.jsonl").write_text(json.dumps({"turn": 1, "model_seconds": 1.0, "tool": "edit_file"}) + "\n")
     rep = compare(str(a), str(b))
     assert rep["equal"] == 0 and len(rep["different"]) == 2
+
+
+def test_restore_makes_a_fresh_start_the_recorded_final_state(repo, tmp_path):
+    parent = _git(repo, "rev-parse", "HEAD")
+    work = _worktree(repo, tmp_path / "w", parent)
+    start = _start(work)
+    _agent(work)
+    out = tmp_path / "out"
+    rec = record(str(work), str(out), "r", {"id": "t", "parent": parent}, "PRISM_GW_C", 1, start,
+                 post_loop={"edit_fixes": 2, "history": {"answers": 3}})
+    assert json.load(open(out / SUBDIR / "r.final.json"))["post_loop"] == {"edit_fixes": 2, "history": {"answers": 3}}
+    assert not list((out / SUBDIR).glob("*.tmp"))                # written whole
+    fresh = _worktree(repo, tmp_path / "fresh", parent)
+    assert _start(fresh) == start
+    restore(str(fresh), str(out), rec, start)
+    assert snapshot_tree(str(fresh)) == rec["final_tree"]
+
+
+def test_restore_refuses_a_wrong_start_or_a_changed_patch(repo, tmp_path):
+    parent = _git(repo, "rev-parse", "HEAD")
+    work = _worktree(repo, tmp_path / "w", parent)
+    start = _start(work)
+    (work / "a.py").write_text("def h():\n    return 3\n")
+    out = tmp_path / "out"
+    rec = record(str(work), str(out), "r", {"id": "t", "parent": parent}, "BASELINE_LSP", 1, start)
+    fresh = _worktree(repo, tmp_path / "fresh", parent)            # the start patch not applied: a wrong start
+    with pytest.raises(RuntimeError, match="start tree"):
+        restore(str(fresh), str(out), rec, snapshot_tree(str(fresh)))
+    p = out / SUBDIR / "r.final.patch"
+    p.write_text(p.read_text().replace("return 3", "return 4"))
+    fresh2 = _worktree(repo, tmp_path / "fresh2", parent)
+    with pytest.raises(RuntimeError, match="final patch"):
+        restore(str(fresh2), str(out), rec, _start(fresh2))
+
+
+def test_the_environment_record(tmp_path):
+    import sys
+
+    class Env:
+        py, python_version, strategy = sys.executable, "3.11", "uv.lock"
+        d = {"python_spec": ">=3.10"}
+        log = [{"step": "venv 3.11", "rc": 0, "seconds": 1.0, "tail": "x" * 50}]
+    e = environment(Env(), str(tmp_path))
+    assert e["python_executable_version"] == ".".join(map(str, sys.version_info[:3]))
+    assert e["uv"] and e["uv"].startswith("uv ")
+    assert e["install_strategy"] == "uv.lock" and e["install_steps"] == [{"step": "venv 3.11", "rc": 0}]
+    assert e["python_requested"] == "3.11" and e["python_spec"] == ">=3.10" and e["platform"]["machine"]
+    assert e["freeze_sha256"] is None or len(e["freeze_sha256"]) == 64
+
+
+def test_the_environment_and_final_state_records_fail_independently(repo, tmp_path):
+    parent = _git(repo, "rev-parse", "HEAD")
+    work = _worktree(repo, tmp_path / "w", parent)
+    start = _start(work)
+    out = tmp_path / "out"
+
+    class Broken:
+        @property
+        def py(self):
+            raise OSError("no python")
+    record_or_note(str(work), str(out), "x", {"id": "t", "parent": parent}, "BASELINE_LSP", 1, start, env=Broken())
+    assert (out / SUBDIR / "x.final.json").exists()                # the final state recorded all the same
+    err = json.load(open(out / SUBDIR / "x.error.json"))
+    assert [e["part"] for e in err["errors"]] == ["environment"]

@@ -59,8 +59,20 @@ def _diff(work: str, a: str, b: str) -> bytes:
                            b], cwd=work, capture_output=True, check=True).stdout
 
 
-def record(work: str, out: str, run_id: str, task: dict, version: str, seed: int, start_tree: str) -> dict:
-    """Write the run's start and final patches and their record into `OUT/final_state/`; return the record."""
+def _write_json(path: str, obj) -> None:
+    """Written whole or not at all (a temporary file, then a rename): a resume trusts that `final.json` exists only
+    once both patches are complete."""
+    tmp = path + ".tmp"
+    with open(tmp, "w") as fh:
+        json.dump(obj, fh, indent=1)
+    os.replace(tmp, path)
+
+
+def record(work: str, out: str, run_id: str, task: dict, version: str, seed: int, start_tree: str,
+           post_loop: dict | None = None) -> dict:
+    """Write the run's start and final patches and their record into `OUT/final_state/`; return the record.
+    `post_loop`: what the runner computes from the run's live objects after the loop (`edit_fixes`, PRISM's `history`
+    record), kept so that a resumed run's score file holds them as the original attempt's would."""
     from harness.experiments.r3.runner import snapshot_tree
     final_tree = snapshot_tree(work)
     parent_tree = _git("rev-parse", f"{task['parent']}^{{tree}}", cwd=work).stdout.strip()
@@ -76,21 +88,78 @@ def record(work: str, out: str, run_id: str, task: dict, version: str, seed: int
                                 "bytes": len(data)}
     rec["final_files"] = sorted(set(re.findall(rb"^diff --git a/(\S+) b/", final_patch, re.M)))
     rec["final_files"] = [f.decode("utf8", "surrogateescape") for f in rec["final_files"]]
-    with open(os.path.join(d, f"{run_id}.final.json"), "w") as fh:
-        json.dump(rec, fh, indent=1)
+    rec["post_loop"] = post_loop or {}
+    _write_json(os.path.join(d, f"{run_id}.final.json"), rec)       # last: the record exists only when complete
     return rec
 
 
-def record_or_note(work: str, out: str, run_id: str, task: dict, version: str, seed: int, start_tree: str) -> None:
-    """`record`, never fatal to the run: a failure is written to `OUT/final_state/<run>.error.json` instead, and the
-    run goes on to be scored as it would without the record."""
+def environment(env, work: str) -> dict:
+    """The run's environment, as built for it (`r3/pybuild.py`): Python, uv, the platform, the install steps and
+    the installed packages. Read after the loop; the install is never changed by a run (its editable install is the
+    checkout itself)."""
+    import platform
+
+    def out(cmd):
+        try:
+            r = subprocess.run(cmd, cwd=work, capture_output=True, text=True, timeout=120)
+            return r.stdout.strip() if r.returncode == 0 else None
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+    py = getattr(env, "py", None)
+    freeze = out(["uv", "pip", "freeze", "-p", py]) if py else None
+    return {"format": FORMAT,
+            "python": out([py, "-c", "import sys; print(sys.version)"]) if py else None,
+            "python_executable_version": out([py, "-c", "import platform; print(platform.python_version())"])
+            if py else None,
+            "python_requested": getattr(env, "python_version", None),
+            "python_spec": (getattr(env, "d", None) or {}).get("python_spec"),
+            "uv": out(["uv", "--version"]),
+            "platform": {"system": platform.system(), "release": platform.release(), "machine": platform.machine(),
+                         "libc": " ".join(platform.libc_ver()).strip() or None, "platform": platform.platform()},
+            "install_strategy": getattr(env, "strategy", None),
+            "install_steps": [{"step": x.get("step"), "rc": x.get("rc")} for x in getattr(env, "log", [])],
+            "freeze": freeze,
+            "freeze_sha256": hashlib.sha256(freeze.encode()).hexdigest() if freeze is not None else None}
+
+
+def restore(work: str, out: str, rec: dict, start_tree: str) -> None:
+    """Make `work`, a fresh start state, the run's recorded final state (a resume); raise unless both trees are the
+    recorded ones, so a resumed run is scored on its final state or not at all."""
+    from harness.experiments.r3.runner import snapshot_tree
+    if start_tree != rec["start_tree"]:
+        raise RuntimeError(f"resume: the rebuilt start tree {start_tree} is not the recorded {rec['start_tree']}")
+    d = os.path.join(out, SUBDIR)
+    data = open(os.path.join(d, rec["final_patch"]["file"]), "rb").read()
+    if hashlib.sha256(data).hexdigest() != rec["final_patch"]["sha256"]:
+        raise RuntimeError("resume: the final patch is not the recorded one")
+    if data:
+        subprocess.run(["git", "apply", "--binary", "--whitespace=nowarn", "-"], cwd=work, input=data,
+                       capture_output=True, check=True)
+    got = snapshot_tree(work)
+    if got != rec["final_tree"]:
+        raise RuntimeError(f"resume: the restored tree {got} is not the recorded final tree {rec['final_tree']}")
+
+
+def record_or_note(work: str, out: str, run_id: str, task: dict, version: str, seed: int, start_tree: str,
+                   post_loop: dict | None = None, env=None) -> None:
+    """`record` and the environment record (`<run>.env.json`), each never fatal to the run, and independent of each
+    other: a failure is written to `OUT/final_state/<run>.error.json` (`{"run", "errors": [{"part", "error"}]}`), and
+    the run goes on to be scored as it would without the record."""
+    d = os.path.join(out, SUBDIR)
+    os.makedirs(d, exist_ok=True)
+    errors = []
+    if env is not None:
+        try:
+            _write_json(os.path.join(d, f"{run_id}.env.json"), {"run": run_id, **environment(env, work)})
+        except Exception as exc:
+            errors.append({"part": "environment", "error": f"{type(exc).__name__}: {exc}"[:2000]})
     try:
-        record(work, out, run_id, task, version, seed, start_tree)
+        record(work, out, run_id, task, version, seed, start_tree, post_loop)
     except Exception as exc:
-        d = os.path.join(out, SUBDIR)
-        os.makedirs(d, exist_ok=True)
+        errors.append({"part": "final_state", "error": f"{type(exc).__name__}: {exc}"[:2000]})
+    if errors:
         with open(os.path.join(d, f"{run_id}.error.json"), "w") as fh:
-            json.dump({"run": run_id, "error": f"{type(exc).__name__}: {exc}"[:2000]}, fh, indent=1)
+            json.dump({"run": run_id, "errors": errors}, fh, indent=1)
 
 
 def reconstruct(clone: str, out: str, rec: dict, work: str) -> dict:

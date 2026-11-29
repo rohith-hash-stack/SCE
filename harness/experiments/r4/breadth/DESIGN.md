@@ -146,6 +146,10 @@ outcome.
 
 ## 8. Analysis, power and the decision rule
 
+**Counting runs** (accepted 2026-11-29; `AMENDMENT_DRAFT.md` section 3): every planned run counts once, at its last
+permitted attempt; an `error` or still-missing run counts as not resolved, in both arms; a sensitivity analysis leaves
+them out.
+
 **The primary analysis (to be frozen):**
 - **Per task:** d_t = (PRISM's resolved runs / 3) − (baseline's resolved runs / 3).
 - **The estimate:** the mean of d_t over the 32 tasks, with a 95% percentile bootstrap CI over tasks (10,000
