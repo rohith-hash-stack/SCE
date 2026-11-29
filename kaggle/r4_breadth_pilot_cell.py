@@ -6,6 +6,8 @@
 # Tasks (breadth/pilot.json): p3-hidden-15, p3-hidden-03 (rename), p2-signature-01, p2-move-01, r4s-delete-08,
 # r4s-delete-09 - development tasks only; none of the 32 held-out tasks. Seed 400 (the main study uses 401-403).
 # Every arm: --ledger --phase1 --raw-tools --feedback --guards --edit-fix, turn cap 60, budget 1,000,000 tokens.
+# --record-final (every arm, recording only): each run's start and final patches and tree hashes are saved to
+# reports/r4/breadth_pilot/final_state/ for the offline quality evaluation (breadth/FINAL_STATE.md).
 #
 # Results go to reports/r4/breadth_pilot. A session stopped by its limit continues when the cell is run again
 # (finished runs are kept and never repeated). Expect about 2-3 hours, plus about 30 minutes of set-up.
@@ -42,7 +44,7 @@ STAGE = "breadth_pilot"
 ARMS = ("BASELINE_LSP", "PRISM_GW_C")
 SUMMARIZER = "devstral-small-2:24b-instruct-2512-q4_K_M"
 MODEL_FLAGS = ["--model", SUMMARIZER, "--ledger", "--phase1", "--raw-tools", "--feedback", "--guards", "--edit-fix",
-               "--gateway-families"]
+               "--gateway-families", "--record-final"]
 OLLAMA_VERSION = "0.34.0"
 # the registry's manifest for SUMMARIZER, fetched 2026-11-26 (AMENDMENTS "Phase 3b note 1")
 MODEL_LAYERS = {"model": "sha256:c580819bed79c92d01a42227bd6d8fd66b9ec60d5329f5eb73f812f156af7807",

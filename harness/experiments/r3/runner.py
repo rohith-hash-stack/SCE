@@ -252,7 +252,7 @@ def history_record(snapshot) -> dict:
 def run_task(task: dict, version: str, seed: int, clone: str, out: str, cache: str, model, turn_cap: int,
              score_run: bool = True, plan: bool = False, ledger: bool = False, record_full: bool = False,
              hygiene: bool = False, compact: bool = False, feedback: bool = False, guards: bool = False,
-             edit_fix: bool = False, gateway_families: bool = False) -> dict:
+             edit_fix: bool = False, gateway_families: bool = False, record_final: bool = False) -> dict:
     from harness.experiments.r3.loop import GW_ARMS, AgentRun
     from harness.experiments.r3.shared_tools import SharedTools, make_env
     from harness.experiments.r3.tools import ToolLayer
@@ -326,6 +326,12 @@ def run_task(task: dict, version: str, seed: int, clone: str, out: str, cache: s
         result = {**summary, **({"injected": injected} if injected is not None else {})}
         if edit_fix:                                      # the breadth study: how often the edit-fix rule applied
             result["edit_fixes"] = shared.edit_fixes
+        if record_final:                                  # the breadth study: the final state, recording only
+            # after the loop, before the review and scoring change the worktree; written to OUT/final_state/, never
+            # into the score file (r4/final_state.py)
+            # never fatal: a failure is written to final_state/<run>.error.json, and the run is scored as always
+            from harness.experiments.r4.final_state import record_or_note
+            record_or_note(work, out, run_id, task, version, seed, start_tree)
         final_tree = None
         if task.get("family") == "delete" and version in HISTORY_MEASURED:
             final_tree = snapshot_tree(work)              # the agent's tree as the run ended, before review and scoring
@@ -415,6 +421,9 @@ def main(argv=None) -> int:
     p.add_argument("--gateway-families", action="store_true",
                    help="the breadth study, the gateway arms: PRISM's gateway tracks delete, signature and move tasks' "
                         "places too (prism.gateway, families=True)")
+    p.add_argument("--record-final", action="store_true",
+                   help="the breadth study, every arm: save the run's start and final patches and tree hashes to "
+                        "OUT/final_state/ after the loop (r4/final_state.py; recording only)")
     a = p.parse_args(argv)
     if a.guards:
         a.feedback = True
@@ -440,7 +449,7 @@ def main(argv=None) -> int:
                           **({"timeout": a.timeout} if a.timeout else {}))
     res = run_task(task, a.version, a.seed, os.path.abspath(a.clone), a.out, a.cache, chat, a.turn_cap, plan=a.plan,
                    ledger=a.ledger, hygiene=a.phase1, compact=a.phase1, feedback=a.feedback, guards=a.guards,
-                   edit_fix=a.edit_fix, gateway_families=a.gateway_families)
+                   edit_fix=a.edit_fix, gateway_families=a.gateway_families, record_final=a.record_final)
     print(json.dumps({k: res.get(k) for k in ("run", "turns", "end", "used_tokens")}, default=str))
     return 0
 

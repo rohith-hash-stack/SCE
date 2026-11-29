@@ -30,7 +30,7 @@ It checks, before the freeze:
 | The selection rule | fixed before any run (`pilot_tasks.py`): Phase 3b's two renames, the only development tasks with several seeds in both arms at 60 turns; then the first Python task of each other family in `phase2/tasks.json`, and the second delete. A task failing admission is replaced by the next in that order |
 | Preparation | as the held-out tasks: the 60-turn sentence; the target named by its kind (p3-hidden-15's `SessionMiddleware` is "the class"); the delete exclusion rule (neither delete is excluded) |
 | Arms | BASELINE_LSP and PRISM_GW_C, as in the main study |
-| Flags | `--ledger --phase1 --raw-tools --feedback --guards --edit-fix` in both; `--gateway-families` too, which acts in the gateway arm only |
+| Flags | `--ledger --phase1 --raw-tools --feedback --guards --edit-fix` in both; `--gateway-families` too, which acts in the gateway arm only; `--record-final` in both (recording only: each run's final patch, `FINAL_STATE.md`) |
 | Limits | turn cap 60 and budget 1,000,000 tokens, both arms |
 | Seed | 400 (the main study uses 401–403) |
 | Order | 6 blocks of one task, both arms; the arms' order alternates, so each runs first in 3 blocks |

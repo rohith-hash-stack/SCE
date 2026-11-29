@@ -95,6 +95,8 @@ def main(argv=None) -> int:
     p.add_argument("--edit-fix", action="store_true", help="the breadth study: the edit-fix rule, every arm")
     p.add_argument("--gateway-families", action="store_true",
                    help="the breadth study: the gateway tracks delete, signature and move places too")
+    p.add_argument("--record-final", action="store_true",
+                   help="the breadth study: save each run's start and final patches (r4/final_state.py)")
     p.add_argument("--empty-every-arm", action="store_true",
                    help="Phase 3b: the empty script in every arm (default: one baseline arm only)")
     p.add_argument("--partial", action="store_true",
@@ -128,7 +130,7 @@ def main(argv=None) -> int:
             model = Script(calls)
             res = run_task(t, arm, seed, clone, a.out, a.cache, model, a.turn_cap, ledger=True, feedback=True,
                            guards=a.guards, edit_fix=a.edit_fix,
-                           gateway_families=a.gateway_families)
+                           gateway_families=a.gateway_families, record_final=a.record_final)
             # the empty script must not resolve: the done gate rejects it (`stuck_done`), or, in an arm with PRISM's
             # gateway (Phase 3b, every arm), the gateway blocks `done` until the turn cap (`stuck`)
             empty_ok = ("unresolved", "stuck_done", "stuck") if a.empty_every_arm else ("unresolved", "stuck_done")
