@@ -52,6 +52,10 @@ raise an agent's task-resolution rate over an IDE-style baseline (BASELINE_LSP)?
 | Switched off | Byte-identical to the current tool: tested, plus 2 Phase 3b transcripts replayed with 120 of 120 answers matching Kaggle's hashes. |
 | Recorded | Each run's score file records `edit_fixes`, the number of times the rule applied. |
 
+**Plus `--record-final`, in both arms (new; recording only):** each run's start and final patches and tree hashes are
+saved to `OUT/final_state/` after the loop, for a later offline quality evaluation (`FINAL_STATE.md`). Nothing the
+model sees changes; the score files do not change.
+
 **The system prompt is unchanged** [decision]. The tool's answer says what it did; the prompt does not announce the
 rule.
 
@@ -129,6 +133,11 @@ lowest first, then the most dependent files. They are taken in that order, at mo
 - `edit_fixes` per run, by arm;
 - the gateway's interventions;
 - every outcome per family.
+
+**Code and execution quality (a separate secondary evaluation, not yet designed):** the recorded final states
+(`FINAL_STATE.md`) make an offline evaluation possible, with the same criteria for both arms, measuring newly
+introduced problems only, with no combined score. It is designed and approved separately and never changes the primary
+outcome.
 
 **Units:**
 - **A run** is an observation.

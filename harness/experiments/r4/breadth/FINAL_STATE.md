@@ -60,9 +60,36 @@ equal trees mean byte-identical files, names and modes.
 | Rebuild | each record: a fresh worktree at `parent`; the start patch applied, its tree equal to `start_tree`; the final patch applied, its tree equal to `final_tree`; both patches' sha256 as recorded | `final_state verify OUT NAME=CLONE ...` |
 | Same score | the rebuilt final state's environment set up as the runner does, then the runner's own `score`: equal to the score file's `score`, whole; the outcome derived from it equal to the score file's `outcome` | `final_state verify OUT NAME=CLONE ... --rescore TASKS.json CACHE` |
 
-## 5. Evidence
+## 5. Evidence (`admission/final_state_validation/`)
 
-Section 5 is filled in from the validation run (below).
+**The run:** the pilot's admission dry run (`PILOT.md`): 6 tasks (rename ×2, signature, move, delete ×2), both arms,
+the answer key, the empty and the half-done scripts: 30 runs through the real runner with the study's flags, once with
+`--record-final` and once without. Outcomes: 12 resolved, 6 stuck at the done gate, 12 stuck (blocked by the gateway).
+All 30 passed their admission checks both times.
+
+| Check | Result | File |
+|---|---|---|
+| Unit tests | 7 of 7 pass | `tests/test_final_state.py` |
+| Records written | 30 of 30, no `error.json`; 268 KB in all; final patches 0–24,152 bytes (median 1,452) | `records.json` |
+| `final_files` equals the score file's `agent_files` | 30 of 30 | `records.json` |
+| Score files, with and without the record | 30 of 30 identical | `compare_with_without.json` |
+| Run summaries | 30 of 30 identical | same |
+| Transcripts | 26 of 30 identical. The other 4 (below) differ only in `output_sha`, `prompt_sha` and once `output_tokens`; every tool, argument, output excerpt and outcome is the same | same |
+| The 4 transcripts, explained | the half-done scripts (seed 44) of 4 tasks. Their mid-run `run_tests` call has failing tests, and a failing run's output includes the end of pytest's log: its run time and paths inside the run's randomly named scratch folder. The text, so its hash and every later prompt's hash, differs between any two runs. **A control, the same run twice without the record, shows the same difference** (same turn, 56 of 60 prompt hashes) | `compare_control_without_without.json` |
+| Rebuild | 30 of 30: both patches' sha256 as recorded, the start tree and the final tree equal to the recorded hashes | `verify_rescore.jsonl` |
+| Same score | 30 of 30: the runner's `score` on the rebuilt state equal to the score file's `score`, whole, and the outcome equal (13 with `resolved` true: the 12 resolved runs and one half-done run whose tests pass while the gateway still blocks `done`) | same |
+
+**The normalisation** (`final_state compare`): numeric fields whose names end in a timing word (`seconds`, `_s`, `_ms`,
+`elapsed` …) or are the process memory (`rss_mb`), and the scratch folder's random name in text and keys. Hashes,
+token counts and every other field are compared as they are. Without it, 918 memory readings and 70 timings differed.
+
+**An example** (`example/`): `p2-signature-01__PRISM_GW_C__42`, the answer key's replay in the PRISM arm: 4 files
+changed, a 2,712-byte final patch, an empty start patch.
+
+**A side finding, not changed:** in every arm, a failing `run_tests` output carries pytest's run time and the scratch
+path, so two runs of one seed can see different prompt text after a failing test run. This is how the harness has
+always behaved, in both arms alike; it adds to seed-to-seed variation, and it is one reason identical transcripts are
+rare. Changing it would change what the model sees, so it is recorded here and left as is.
 
 ## 6. Limits
 
@@ -70,6 +97,10 @@ Section 5 is filled in from the validation run (below).
   check that needs a build artefact must rebuild it.
 - **The record is the final state only,** not the order of the edits; the transcript keeps that.
 - **A run that dies before its loop ends has no record.**
+- **Non-empty start patches are tested by the unit tests only.** No study or pilot task has a start patch or an
+  after-index patch, and the environment set-up left no untracked file in the validation's runs, so every recorded
+  start patch there is empty. The start state equals the `parent` tree in each such run (its hash is recorded and was
+  checked).
 - **Rebuilding needs the repository at `parent`** (each task's repository URL and commit are in the task file).
 - **Re-scoring needs the task's environment,** set up again from the same cache rules as the run; a test whose result
   depends on time or the network could differ on a re-score for reasons unrelated to the record.
