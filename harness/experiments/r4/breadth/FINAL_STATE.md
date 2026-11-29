@@ -288,3 +288,34 @@ p2-signature-01 (werkzeug), the answer key replayed, PRISM_GW_C, the study's fla
 | D interrupted mid-loop (an exception the runner does not catch) | the 3-turn partial transcript moved to `attempts/<run>.1` (`rerun`, "cut off"); the re-run's **score equal to A's** |
 | E killed (SIGKILL) during scoring | summary and record, no score file; resumed; **score equal to A's** |
 | C on the code before the fix (`d4172d40`) | **the defect reproduced:** a score file written, `unresolved`, no changed files, although the loop had replayed the answer key |
+
+### 9.4 The new code on the pilot's 30 dry runs (`decisions/`)
+
+The same 30 runs as section 5, on the new code with `--record-final`, against section 5's runs of the old code
+without it:
+
+| Check | Result |
+|---|---|
+| Admission checks | 30 of 30 pass |
+| Score files and run summaries | 30 of 30 identical (`compare_newcode_with_record_vs_oldcode_without.json`) |
+| Transcripts | 26 of 30 identical; the 4 half-done transcripts differ only in `output_sha`, `prompt_sha` and `output_tokens`, the failing-test text of section 5, reproduced by its no-record control |
+| Rebuild and re-score | 30 of 30 (`verify_rescore_newcode.jsonl`) |
+| Replay | 30 of 30 reach the recorded tree, every edit reply matching (`replay_newcode.jsonl`) |
+| Environment records | 30 of 30; no recording error; no `attempts/` (no attempt failed) |
+
+**Fixed during this validation:** the first version hashed `uv pip freeze` whole, and its editable line is the run's
+own checkout at its random scratch path, so the 30 runs had 30 hashes. Now the editable entry is kept apart, its path
+written `<worktree>`, and the hash covers the installed packages alone: the 5 runs of p2-signature-01 have one hash
+(`example.env.json`; test `test_the_freeze_hash_leaves_out_the_runs_own_checkout`).
+
+### 9.5 Limits that remain
+
+- **A refused resume cannot be recovered by the harness.** A run whose loop finished without a record (a recording
+  failure, or the flag off) is refused on every new start; it counts as missing, so not resolved (section 3 of the
+  amendment draft). With `--record-final` on, as in the pilot's cell, this needs the record itself to have failed.
+- **A resume rebuilds the environment.** Its scored tests run in a new environment of the same start; section 6.4's
+  evidence says it is the same (22 of 22 builds, 40 of 40 Kaggle re-scores), not that it must be.
+- **PRISM's `history` record and `edit_fixes`** come from the record's `post_loop` on a resume, not from live objects;
+  they are what the first attempt computed.
+- **The environment record describes the machine the run was built on,** read after the loop; it is not a guarantee
+  that the same environment can be built again later.

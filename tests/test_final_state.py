@@ -202,6 +202,31 @@ def test_the_environment_record(tmp_path):
     assert e["install_strategy"] == "uv.lock" and e["install_steps"] == [{"step": "venv 3.11", "rc": 0}]
     assert e["python_requested"] == "3.11" and e["python_spec"] == ">=3.10" and e["platform"]["machine"]
     assert e["freeze_sha256"] is None or len(e["freeze_sha256"]) == 64
+    assert not any(ln.startswith("-e ") for ln in (e["freeze"] or "").splitlines())
+
+
+def test_the_freeze_hash_leaves_out_the_runs_own_checkout(tmp_path, monkeypatch):
+    """Two runs from one start differ only in their scratch path: their hash must be the same."""
+    import subprocess as sp
+    from harness.experiments.r4 import final_state
+
+    def fake(work):
+        def run(cmd, **kw):
+            text = f"-e file://{work}\nattrs==23.2.0\npytest==8.3.3\n" if cmd[:3] == ["uv", "pip", "freeze"] else "x"
+            return sp.CompletedProcess(cmd, 0, stdout=text, stderr="")
+        return run
+
+    class Env:
+        py, log = "/bin/python", []
+    shas = []
+    for name in ("r3run_aaaa1111", "r3run_bbbb2222"):
+        work = str(tmp_path / name / "work")
+        os.makedirs(work)
+        monkeypatch.setattr(final_state.subprocess, "run", fake(work))
+        e = environment(Env(), work)
+        assert e["editable"] == ["-e file://<worktree>"] and e["freeze"] == "attrs==23.2.0\npytest==8.3.3"
+        shas.append(e["freeze_sha256"])
+    assert shas[0] == shas[1]
 
 
 def test_the_environment_and_final_state_records_fail_independently(repo, tmp_path):

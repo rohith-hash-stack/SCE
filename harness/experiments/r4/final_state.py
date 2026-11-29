@@ -106,7 +106,14 @@ def environment(env, work: str) -> dict:
         except (OSError, subprocess.TimeoutExpired):
             return None
     py = getattr(env, "py", None)
-    freeze = out(["uv", "pip", "freeze", "-p", py]) if py else None
+    raw = out(["uv", "pip", "freeze", "-p", py]) if py else None
+    # the editable install is the run's own checkout, at its random scratch path: kept apart, the path normalised, so
+    # the hash identifies the installed packages alone (equal for every run built from the same start)
+    lines = (raw or "").splitlines()
+    here = "file://" + os.path.realpath(work)
+    editable = [ln.replace(here, "file://<worktree>").replace("file://" + work, "file://<worktree>")
+                for ln in lines if ln.startswith("-e ")]
+    freeze = "\n".join(ln for ln in lines if not ln.startswith("-e ")) if raw is not None else None
     return {"format": FORMAT,
             "python": out([py, "-c", "import sys; print(sys.version)"]) if py else None,
             "python_executable_version": out([py, "-c", "import platform; print(platform.python_version())"])
@@ -118,7 +125,7 @@ def environment(env, work: str) -> dict:
                          "libc": " ".join(platform.libc_ver()).strip() or None, "platform": platform.platform()},
             "install_strategy": getattr(env, "strategy", None),
             "install_steps": [{"step": x.get("step"), "rc": x.get("rc")} for x in getattr(env, "log", [])],
-            "freeze": freeze,
+            "freeze": freeze, "editable": editable,
             "freeze_sha256": hashlib.sha256(freeze.encode()).hexdigest() if freeze is not None else None}
 
 
