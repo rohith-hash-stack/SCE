@@ -32,9 +32,9 @@ import urllib.request
 
 # ---------- Config (pinned) ----------
 BRANCH = "feature/option3-contract-axis"
-CODE_COMMIT = "@@COMMIT@@"
-CODE_TREES = {"src": "@@SRC@@",
-              "harness": "@@HARNESS@@"}
+CODE_COMMIT = "562e977b79bd1ae53f0e496eeb804112d895ff18"
+CODE_TREES = {"src": "2467f0e97ba9d40a55785e91d8467fc8b0256110",
+              "harness": "b67d906ef73f2c20776d293acf269b79c82e046b"}
 REPO_URL = "https://github.com/rohith-hash-stack/SCE.git"
 EXPECTED_GITHUB_USER = "rohith-hash-stack"
 SHARD_ID = 1
@@ -55,7 +55,7 @@ GPU_GROUP = "0,1"
 TOKENIZER_URL = "https://registry.npmjs.org/@lenml/tokenizer-qwen2_5/-/tokenizer-qwen2_5-3.7.2.tgz"
 TOKENIZER_SHA = "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539"
 TASKS = "harness/experiments/r4/breadth/pilot.json"
-TASKS_SHA = "@@TASKSHA@@"
+TASKS_SHA = "ce607ad061a7c8d1d0ec784e7c7fd74acce92ea0bdfe8131fdfa7a2d11732a0e"
 TURN_CAP = 60
 BUDGET_TOKENS = "1000000"
 SESSION_HOURS = 11.5
