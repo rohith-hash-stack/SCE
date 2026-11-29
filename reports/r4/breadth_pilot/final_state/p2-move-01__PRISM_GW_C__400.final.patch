@@ -1,0 +1,92 @@
+diff --git a/scrapy/commands/runspider.py b/scrapy/commands/runspider.py
+index 09d268f1e7704234c30c57be875437545ce044b5..fcc81ce059c836ba5f06f483c3f77bb4437118f0 100644
+--- a/scrapy/commands/runspider.py
++++ b/scrapy/commands/runspider.py
+@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
+ from scrapy.commands import BaseRunSpiderCommand
+ from scrapy.exceptions import UsageError
+ from scrapy.spiderloader import DummySpiderLoader
+-from scrapy.utils.spider import iter_spider_classes
++from scrapy.utils.spider_iter_spider_classes import iter_spider_classes
+ 
+ if TYPE_CHECKING:
+     import argparse
+diff --git a/scrapy/spiderloader.py b/scrapy/spiderloader.py
+index 244b7338fce6766f8497156045740ca4ef854706..942093d5b26287720798df43d6728edb8a9953d3 100644
+--- a/scrapy/spiderloader.py
++++ b/scrapy/spiderloader.py
+@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Protocol, cast
+ # working around https://github.com/sphinx-doc/sphinx/issues/10400
+ from scrapy import Request, Spider  # noqa: TC001
+ from scrapy.utils.misc import load_object, walk_modules_iter
+-from scrapy.utils.spider import iter_spider_classes
++from scrapy.utils.spider_iter_spider_classes import iter_spider_classes
+ 
+ if TYPE_CHECKING:
+     from types import ModuleType
+diff --git a/scrapy/utils/spider.py b/scrapy/utils/spider.py
+index 9f43df1ce573d7292c8a21dd8b22fdade0a94bec..dfb28fcebd598d3358d72c34aa70d9768a47692e 100644
+--- a/scrapy/utils/spider.py
++++ b/scrapy/utils/spider.py
+@@ -47,18 +47,7 @@ def iterate_spider_output(
+     return arg_to_iter(d)
+ 
+ 
+-def iter_spider_classes(module: ModuleType) -> Iterable[type[Spider]]:
+-    """Return an iterator over all spider classes defined in the given module
+-    that can be instantiated (i.e. which have name)
+-    """
+-    for obj in vars(module).values():
+-        if (
+-            inspect.isclass(obj)
+-            and issubclass(obj, Spider)
+-            and obj.__module__ == module.__name__
+-            and getattr(obj, "name", None)
+-        ):
+-            yield obj
++
+ 
+ 
+ @overload
+diff --git a/scrapy/utils/spider_iter_spider_classes.py b/scrapy/utils/spider_iter_spider_classes.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..0ed87e8712efb36a319bc0098d048fed8c593ebe
+--- /dev/null
++++ b/scrapy/utils/spider_iter_spider_classes.py
+@@ -0,0 +1,19 @@
++import inspect
++from types import ModuleType
++from typing import Iterable
++
++from scrapy.spiders import Spider
++
++
++def iter_spider_classes(module: ModuleType) -> Iterable[type[Spider]]:
++    """Return an iterator over all spider classes defined in the given module
++    that can be instantiated (i.e. which have name)
++    """
++    for obj in vars(module).values():
++        if (
++            inspect.isclass(obj)
++            and issubclass(obj, Spider)
++            and obj.__module__ == module.__name__
++            and getattr(obj, "name", None)
++        ):
++            yield obj
+\ No newline at end of file
+diff --git a/tests/test_utils_spider.py b/tests/test_utils_spider.py
+index 6caa1f6a3680519498c3d560143015fcd88f52bf..2b907a1505a318e9aab7f13c6c0588a4594bc2f9 100644
+--- a/tests/test_utils_spider.py
++++ b/tests/test_utils_spider.py
+@@ -11,10 +11,10 @@ from scrapy.item import Item
+ from scrapy.settings import Settings
+ from scrapy.spiderloader import get_spider_loader
+ from scrapy.utils.spider import (
+-    iter_spider_classes,
+     iterate_spider_output,
+     spidercls_for_request,
+ )
++from scrapy.utils.spider_iter_spider_classes import iter_spider_classes
+ 
+ if TYPE_CHECKING:
+     from scrapy.spiderloader import SpiderLoaderProtocol
