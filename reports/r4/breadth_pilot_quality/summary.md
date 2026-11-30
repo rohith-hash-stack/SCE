@@ -1,6 +1,6 @@
 # Quality evaluation: breadth_pilot
 
-Runs planned: 12. Seconds: 1698.1. Inputs unchanged: True (101 files).
+Runs planned: 12. Seconds: 2420.9. Inputs unchanged: True (101 files).
 
 ## Findings per arm (runs evaluated, runs with findings, high/medium/low/info)
 
