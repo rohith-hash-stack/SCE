@@ -17,6 +17,10 @@
 # For a main-study shard: STAGE = that shard's results folder, TASKS = the frozen main task file, GOLD = breadth/gold,
 # SHARD = the shard's key in the task file's `shards` (QUALITY.md section 8).
 # A failure of this cell (or of any check) leaves the experiment's results untouched; it is reported in its folder.
+# Python (protocol note, 2026-11-30): every interpreter uv selects here -- the quality tools' environment and each
+# task environment A2 rebuilds through r3/pybuild.py -- is the main study's uv-managed CPython 3.12.13
+# (r4/pyruntime.py), checked before the evaluation; on any mismatch the cell stops before evaluating anything and
+# pushes only a STOPPED note. The evaluator itself (harness/experiments/r4/quality) is unchanged.
 # ============================================================
 
 import json
@@ -37,12 +41,15 @@ GOLD = "harness/experiments/r4/breadth/pilot_gold"
 SHARD = None                          # None: every planned run of TASKS; else one key of its `shards`
 FREEZE_RECORD = "harness/experiments/r4/breadth/QUALITY_FREEZE.json"
 LOCK = "harness/experiments/r4/quality/requirements.lock"
-TOOL_PYTHON = "3.12"
+TOOL_PYTHON = "3.12"                  # the frozen request (QUALITY_FREEZE.json tool_python); resolves to PYTHON_PINNED only
+PYTHON_PINNED = "3.12.13"             # as the main study's task environments (r4/pyruntime.py)
+UV_PINNED = "0.13.10"
 DEADLINE_H = 3.0                      # checks not started by then are recorded as skipped
 WORK = "/kaggle/working"
 SCE_DIR = f"{WORK}/SCE"
 PUSH_WT = f"{WORK}/SCE_quality_push"
 BIG = "/tmp/r4q"
+PY_DIR = f"{BIG}/python"              # the managed interpreter's own install directory
 INPUTS = f"{BIG}/inputs/{STAGE}"      # a read-only copy of the results folder, outside the checkout
 OUT = f"{BIG}/out/{STAGE}_quality"
 OUT_PATH = f"reports/r4/{STAGE}_quality"
@@ -112,22 +119,62 @@ run(f"mkdir -p {BIG}/gold && git archive origin/{BRANCH} {GOLD} | tar -x -C {BIG
     cwd=SCE_DIR)
 
 print("[setup] the harness (for its environment builder and tree snapshot) and uv", flush=True)
-run([sys.executable, "-m", "pip", "install", "-q", "-e", ".", "uv", "packaging"], cwd=SCE_DIR)
+run([sys.executable, "-m", "pip", "install", "-q", "-e", ".", f"uv=={UV_PINNED}", "packaging"], cwd=SCE_DIR)
 env = dict(os.environ, PYTHONPATH=os.pathsep.join([SCE_DIR, os.path.join(SCE_DIR, "src")]),
            PYTHONDONTWRITEBYTECODE="1",
            PATH=os.pathsep.join([os.path.dirname(sys.executable), os.path.expanduser("~/.local/bin"),
                                  os.environ.get("PATH", "")]))
 env.pop("GITHUB_TOKEN", None)
 
-print("[setup] the quality tools, pinned, in their own environment", flush=True)
+
+def stop_runtime(problems):
+    """The interpreter is not the pinned one: push only a STOPPED note (no evaluation) and stop."""
+    os.makedirs(OUT, exist_ok=True)
+    note = {"stopped": "the Python runtime check failed; nothing was evaluated", "expected_python": PYTHON_PINNED,
+            "expected_uv": UV_PINNED, "install_dir": PY_DIR, "problems": problems, "eval_commit": EVAL_COMMIT,
+            "stage": STAGE, "shard": SHARD}
+    json.dump(note, open(f"{OUT}/STOPPED.json", "w"), indent=1)
+    PENDING_STOP.append(note)
+
+
+PENDING_STOP = []
+print(f"[setup] the Python interpreter: uv-managed CPython {PYTHON_PINNED} only, checked before the evaluation",
+      flush=True)
+if not os.path.exists(os.path.join(SCE_DIR, "harness/experiments/r4/pyruntime.py")):
+    abort(f"EVAL_COMMIT {EVAL_COMMIT[:8]} has no harness/experiments/r4/pyruntime.py (the Python pin)")
+sys.path.insert(0, SCE_DIR)
+from harness.experiments.r4 import pyruntime  # noqa: E402
+if (pyruntime.PYTHON, pyruntime.UV) != (PYTHON_PINNED, UV_PINNED):
+    abort(f"pyruntime pins Python {pyruntime.PYTHON} / uv {pyruntime.UV}, the cell {PYTHON_PINNED} / {UV_PINNED}")
+shutil.rmtree(OUT, ignore_errors=True)
+try:
+    PY_RUNTIME = pyruntime.prepare(PY_DIR, env)
+except Exception as exc:
+    PY_RUNTIME = {"ok": False, "problems": [f"{type(exc).__name__}: {exc}"]}
+if not PY_RUNTIME.get("ok"):
+    stop_runtime(PY_RUNTIME["problems"])
+else:
+    env = pyruntime.child_env(PY_DIR, env)        # uv (tools venv, pybuild's rebuilds) selects only that interpreter
+    print(f"[ok] Python {PY_RUNTIME['python_version']} at {PY_RUNTIME['python_executable']} "
+          f"(sha256 {PY_RUNTIME['python_executable_sha256'][:12]}), {PY_RUNTIME['uv']}; "
+          f"refused: {', '.join(PY_RUNTIME['refused'])}", flush=True)
+
 TOOL_VENV = f"{BIG}/toolvenv"
-run(["uv", "venv", "-q", "-p", TOOL_PYTHON, TOOL_VENV], env=env)
-run(["uv", "pip", "install", "-q", "-p", f"{TOOL_VENV}/bin/python", "--require-hashes", "-r",
-     os.path.join(SCE_DIR, LOCK)], env=env)
-for k, v in TOOLS.items():
-    got = run([f"{TOOL_VENV}/bin/python", "-m", k, "--version"], capture=True, check=False).stdout
-    if v not in (got or ""):
-        abort(f"{k}: expected {v}, got {got!r}")
+if not PENDING_STOP:
+    print("[setup] the quality tools, pinned, in their own environment", flush=True)
+    shutil.rmtree(TOOL_VENV, ignore_errors=True)
+    run(["uv", "venv", "-q", "-p", TOOL_PYTHON, TOOL_VENV], env=env)
+    run(["uv", "pip", "install", "-q", "-p", f"{TOOL_VENV}/bin/python", "--require-hashes", "-r",
+         os.path.join(SCE_DIR, LOCK)], env=env)
+    for k, v in TOOLS.items():
+        got = run([f"{TOOL_VENV}/bin/python", "-m", k, "--version"], capture=True, check=False).stdout
+        if v not in (got or ""):
+            abort(f"{k}: expected {v}, got {got!r}")
+    probe = run([f"{TOOL_VENV}/bin/python", "-c", pyruntime.PROBE], capture=True, check=False).stdout
+    got = json.loads(probe) if probe else {}
+    if got.get("version") != PYTHON_PINNED or got.get("base") != PY_RUNTIME["python_executable"]:
+        stop_runtime([f"the tools' environment: Python {got.get('version')!r} at {got.get('base')!r}, expected "
+                      f"{PYTHON_PINNED} at {PY_RUNTIME['python_executable']}"])
 
 print("[setup] the task repositories", flush=True)
 doc = json.load(open(f"{BIG}/tasks.json"))
@@ -138,23 +185,52 @@ for name in sorted({t["repo"] for t in doc["tasks"]}):
         run(["git", "clone", "-q", doc["repo_urls"][name], path], env=GIT_ENV)
     clones.append(f"{name}={path}")
 
-print("[run] the evaluation", flush=True)
-shutil.rmtree(OUT, ignore_errors=True)
-os.makedirs(OUT, exist_ok=True)
 t = time.time()
+rc = "not run"
+if PENDING_STOP:
+    print(f"[STOPPED] expected uv-managed CPython {PYTHON_PINNED} (uv {UV_PINNED}); nothing evaluated: "
+          + "; ".join(PENDING_STOP[0]["problems"]), file=sys.stderr, flush=True)
+    OUT_PATH = f"{OUT_PATH}_STOPPED"
+else:
+    print("[run] the evaluation", flush=True)
+    shutil.rmtree(OUT, ignore_errors=True)
+    os.makedirs(OUT, exist_ok=True)
 cmd = [sys.executable, "-B", "-m", "harness.experiments.r4.quality.evaluate", INPUTS, f"{BIG}/tasks.json", OUT,
        *clones, "--cache", f"{BIG}/cache", "--gold", f"{BIG}/gold", "--tool-python", f"{TOOL_VENV}/bin/python",
        "--max-files", str(MAX_FILES), "--deadline", str(int(DEADLINE_H * 3600)), *(["--mypy"] if MYPY else []),
        *(["--shard", str(SHARD)] if SHARD is not None else []),
        "--freeze-record", os.path.join(SCE_DIR, FREEZE_RECORD)]
-try:
-    r = subprocess.run(cmd, cwd=SCE_DIR, env=env, timeout=int(DEADLINE_H * 3600) + 1800)
-    rc = r.returncode
-except subprocess.TimeoutExpired:
-    rc = "timeout"
+if not PENDING_STOP:
+    try:
+        r = subprocess.run(cmd, cwd=SCE_DIR, env=env, timeout=int(DEADLINE_H * 3600) + 1800)
+        rc = r.returncode
+    except subprocess.TimeoutExpired:
+        rc = "timeout"
+    # after: the install still holds only the pinned interpreter, and the evaluator saw it as the tools' Python
+    try:
+        after = pyruntime.verify(PY_DIR, env)
+        problems = [] if after["python_executable_sha256"] == PY_RUNTIME["python_executable_sha256"] else \
+            ["the interpreter's binary changed during the evaluation"]
+    except Exception as exc:
+        problems = [f"{type(exc).__name__}: {exc}"]
+    if os.path.exists(f"{OUT}/quality.json"):      # absent when the evaluator failed (evaluator_error.txt)
+        try:
+            tpv = json.load(open(f"{OUT}/quality.json"))["versions"].get("tool_python_version")
+        except (OSError, ValueError, KeyError) as exc:
+            tpv = f"unreadable: {exc}"
+        if tpv != PYTHON_PINNED:
+            problems.append(f"quality.json tool_python_version {tpv!r}, expected {PYTHON_PINNED}")
+    PY_RUNTIME_AFTER = {"ok": not problems, "problems": problems}
+    if problems:
+        print(f"[RUNTIME MISMATCH] {problems}: this evaluation is not valid for the main study", file=sys.stderr,
+              flush=True)
+        json.dump(dict(PY_RUNTIME_AFTER, expected_python=PYTHON_PINNED), open(f"{OUT}/RUNTIME_MISMATCH.json", "w"),
+                  indent=1)
+os.makedirs(OUT, exist_ok=True)
 json.dump({"eval_commit": EVAL_COMMIT, "quality_tree": quality_tree, "results_commit": results_commit,
            "stage": STAGE, "shard": SHARD, "tools": TOOLS, "tool_python": TOOL_PYTHON, "max_files": MAX_FILES,
-           "mypy": MYPY,
+           "mypy": MYPY, "python_runtime": PY_RUNTIME,
+           "python_runtime_after": None if PENDING_STOP else PY_RUNTIME_AFTER,
            "rc": rc, "seconds": round(time.time() - t, 1), "cell_seconds": round(time.time() - T0, 1)},
           open(f"{OUT}/cell_run.json", "w"), indent=1)
 print(f"[run] rc {rc} in {time.time() - t:.0f}s", flush=True)

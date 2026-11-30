@@ -139,6 +139,15 @@ def push_results(message, max_attempts=10):
     return False
 
 
+def stop(msg):
+    """A check failed after the results folder exists: write and push a STOPPED note, then abort."""
+    with open(os.path.join(OUT, "STOPPED.json"), "w") as fh:
+        json.dump({"shard": SHARD_ID, "stopped": msg, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                   "runs_done": sum(f.endswith(".score.json") for f in os.listdir(OUT))}, fh, indent=1)
+    push_results(f"r4 {STAGE}: STOPPED: {msg[:120]} @ {CODE_COMMIT[:8]}")
+    abort(msg)
+
+
 print("\n[setup] GitHub token", flush=True)
 github_token = os.environ.get("GITHUB_TOKEN")
 if not github_token:
@@ -221,29 +230,29 @@ if not os.path.exists(TOKENIZER):
     with tarfile.open(tgz) as tar:
         tar.extract("package/models/tokenizer.json", TOK_DIR)
 if hashlib.sha256(open(TOKENIZER, "rb").read()).hexdigest() != TOKENIZER_SHA:
-    abort("the tokenizer is not the reviewed one")
+    stop("the tokenizer is not the reviewed one")
 child_env["R3_TOKENIZER"] = TOKENIZER
 print(f"[ok] tokenizer {TOKENIZER_SHA[:12]}", flush=True)
 
 print("\n[tasks] The frozen task file and this shard's runs", flush=True)
 file_sha = hashlib.sha256(open(os.path.join(SCE_DIR, TASKS), "rb").read()).hexdigest()
 if file_sha != TASKS_FILE_SHA:
-    abort(f"the task file is not the frozen one: {file_sha}")
+    stop(f"the task file is not the frozen one: {file_sha}")
 doc = json.load(open(os.path.join(SCE_DIR, TASKS)))
 got_sha = hashlib.sha256(json.dumps(doc["tasks"], sort_keys=True).encode()).hexdigest()
 if got_sha != TASKS_SHA or doc.get("tasks_sha256") != TASKS_SHA:
-    abort(f"the task list is not the frozen one: {got_sha}")
+    stop(f"the task list is not the frozen one: {got_sha}")
 if (doc.get("design") != "breadth_main" or tuple(doc.get("arms", ())) != ARMS or doc.get("seeds") != SEEDS_FROZEN
         or doc.get("expected_runs") != TOTAL_RUNS or sorted(doc.get("shards", {})) != [str(k) for k in
                                                                                        range(1, N_SHARDS + 1)]):
-    abort("the task file is not the breadth main study's (2 arms, seeds 401-403, 192 runs, 8 shards)")
+    stop("the task file is not the breadth main study's (2 arms, seeds 401-403, 192 runs, 8 shards)")
 TASK_BY_ID = {t["id"]: t for t in doc["tasks"]}
 ALL = [tuple(x) for v in doc["shards"].values() for x in v]
 if len(ALL) != TOTAL_RUNS or set(ALL) != {(t, s, a) for t in TASK_BY_ID for s in SEEDS_FROZEN for a in ARMS}:
-    abort("the shard plan is not every task x seed x arm exactly once")
+    stop("the shard plan is not every task x seed x arm exactly once")
 SHARD = [tuple(x) for x in doc["shards"][str(SHARD_ID)]]
 if len(SHARD) != RUNS_PER_SHARD or len(set(SHARD)) != RUNS_PER_SHARD or any(x[0] not in TASK_BY_ID for x in SHARD):
-    abort(f"shard {SHARD_ID} is not {RUNS_PER_SHARD} distinct runs of the task list's tasks")
+    stop(f"shard {SHARD_ID} is not {RUNS_PER_SHARD} distinct runs of the task list's tasks")
 BLOCKS = []                           # (task, seed, arms in this block's order), in the shard's order
 for tid, seed, arm in SHARD:
     if BLOCKS and BLOCKS[-1][:2] == (tid, seed):
@@ -251,7 +260,7 @@ for tid, seed, arm in SHARD:
     else:
         BLOCKS.append((tid, seed, [arm]))
 if any(sorted(b[2]) != sorted(ARMS) for b in BLOCKS):
-    abort("a task-and-seed block does not run every arm once")
+    stop("a task-and-seed block does not run every arm once")
 SEEDS = sorted({s for _, s, _ in SHARD})
 REPOS = doc["repo_urls"]
 N_RUNS = len(SHARD)
@@ -304,7 +313,7 @@ def fetch(name):
         run(["git", "-C", path, "fetch", "-q", "origin"], check=True, env=GIT_ENV)
     missing = [c for c in need if run(["git", "-C", path, "cat-file", "-e", c + "^{commit}"], check=False).returncode]
     if missing:
-        abort(f"{name}: commits not found after fetching: {missing}")
+        stop(f"{name}: commits not found after fetching: {missing}")
     return path
 
 
@@ -336,7 +345,7 @@ for _ in range(30):
     except Exception:
         time.sleep(2)
 else:
-    abort(f"ollama on port {PORT} not responding (see {WORK}/ollama_{PORT}.log)")
+    stop(f"ollama on port {PORT} not responding (see {WORK}/ollama_{PORT}.log)")
 first = dict(os.environ, OLLAMA_HOST=f"127.0.0.1:{PORT}")
 for attempt in range(8):
     if SUMMARIZER in (run(["ollama", "list"], capture=True, env=first).stdout or ""):
@@ -347,7 +356,7 @@ for attempt in range(8):
     print(f"[retry] pull failed (attempt {attempt + 1}/8), waiting {wait}s", flush=True)
     time.sleep(wait)
 else:
-    abort(f"could not pull {SUMMARIZER} after 8 attempts")
+    stop(f"could not pull {SUMMARIZER} after 8 attempts")
 
 print("\n[env] The pinned environment (as Phase 3b: AMENDMENTS 'Phase 3b' section 8 and note 1)", flush=True)
 name, tag = SUMMARIZER.split(":")
