@@ -43,6 +43,9 @@ from harness.experiments.r4.quality import functional, static, transcript
 FORMAT = 1
 DIMENSIONS = ("A_functional", "A_scope", "B_static", "B_security", "C_behaviour", "D_response")
 SEVERITIES = ("high", "medium", "low", "info")
+#: the harness modules the evaluator runs: the runner's tree snapshot and environment builders (A2 builds each task's
+#: environment exactly as the runner does); part of the freeze
+DEPENDENCIES = ("runner.py", "shared_tools.py", "pybuild.py", "jsbuild.py")
 
 
 def _sha(path: str) -> str:
@@ -73,10 +76,14 @@ def _out(cmd, cwd=None) -> str | None:
 def versions(tool_py: str) -> dict:
     here = os.path.dirname(os.path.abspath(__file__))
     src = {os.path.basename(p): _sha(p) for p in sorted(glob.glob(os.path.join(here, "*.py")))}
+    r3 = os.path.join(os.path.dirname(os.path.dirname(here)), "r3")
+    deps = {f"r3/{n}": _sha(os.path.join(r3, n)) for n in DEPENDENCIES if os.path.exists(os.path.join(r3, n))}
+    lock = os.path.join(here, "requirements.lock")
     return {"evaluator_format": FORMAT,
             "evaluator_commit": _out(["git", "rev-parse", "HEAD"], cwd=here),
             "evaluator_tree": _out(["git", "rev-parse", "HEAD:harness/experiments/r4/quality"], cwd=here),
-            "evaluator_sources_sha256": src,
+            "evaluator_sources_sha256": src, "harness_dependencies_sha256": deps,
+            "requirements_lock_sha256": _sha(lock) if os.path.exists(lock) else None,
             "python": sys.version.split()[0], "tool_python": tool_py,
             "tool_python_version": _out([tool_py, "-c", "import sys; print(sys.version.split()[0])"]),
             "ruff": _out([tool_py, "-m", "ruff", "--version"]), "bandit": _out([tool_py, "-m", "bandit", "--version"]),
@@ -565,6 +572,11 @@ def freeze_check(vers: dict, record_path: str) -> dict:
     diffs = []
     if rec.get("sources_sha256") != vers["evaluator_sources_sha256"]:
         diffs.append("evaluator sources")
+    if "harness_dependencies_sha256" in rec and \
+            rec["harness_dependencies_sha256"] != vers["harness_dependencies_sha256"]:
+        diffs.append("harness dependencies (r3 runner, environment builders)")
+    if "requirements_lock_sha256" in rec and rec["requirements_lock_sha256"] != vers["requirements_lock_sha256"]:
+        diffs.append("requirements.lock")
     for tool, want in (rec.get("tools") or {}).items():
         if want not in str(vers.get(tool) or ""):
             diffs.append(f"{tool}: {vers.get(tool)!r}, frozen {want}")

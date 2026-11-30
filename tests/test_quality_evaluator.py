@@ -257,5 +257,9 @@ def test_freeze_check_reports_a_deviation(tmp_path):
     (tmp_path / "f.json").write_text(json.dumps(rec))
     assert evaluate.freeze_check(v, str(tmp_path / "f.json"))["status"] == "match"
     rec["sources_sha256"] = {"evaluate.py": "0"}
+    rec["harness_dependencies_sha256"] = {}
     (tmp_path / "f.json").write_text(json.dumps(rec))
-    assert evaluate.freeze_check(v, str(tmp_path / "f.json"))["status"] == "DEVIATION"
+    got = evaluate.freeze_check(v, str(tmp_path / "f.json"))
+    assert got["status"] == "DEVIATION" and len(got["differences"]) == 2
+    assert set(v["harness_dependencies_sha256"]) == {"r3/runner.py", "r3/shared_tools.py", "r3/pybuild.py",
+                                                     "r3/jsbuild.py"}
