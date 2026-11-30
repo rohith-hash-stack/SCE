@@ -62,6 +62,8 @@ TASKS = "harness/experiments/r4/breadth/tasks.json"
 TASKS_SHA = "ccd9641d46a05977c5997c41deb2faeb098680d319c780589ab8c9b45d9e4b93"        # the task list (frozen)
 TASKS_FILE_SHA = "b4e4f4f4be8e50d870ee2f499a48402bffb8c15d94f459fd35950c746d583fe4"   # the file, with its shard plan
 TURN_CAP = 60
+PYTHON_PINNED = "3.12.13"             # every task's environment: uv-managed CPython 3.12.13 only (r4/pyruntime.py)
+UV_PINNED = "0.13.10"                 # the uv the pilot ran; it fixes the interpreter build uv downloads
 BUDGET_TOKENS = "1000000"
 SESSION_HOURS = 11.5
 STOP_MARGIN_MIN = 30                  # no run starts later than this before the session limit
@@ -75,11 +77,13 @@ PUSH_WT = f"{WORK}/SCE_results"
 RESULTS_PATH = f"reports/r4/{STAGE}"
 BIG = "/tmp/r4bm"
 CACHE = f"{BIG}/cache"
+PY_DIR = f"{BIG}/python"              # the managed interpreter's own install directory (never cleared)
 GIT_ENV = dict(os.environ, GIT_TERMINAL_PROMPT="0")
 CONFIG = {"code": CODE_COMMIT, "trees": CODE_TREES, "tasks": TASKS, "tasks_sha256": TASKS_SHA,
           "tasks_file_sha256": TASKS_FILE_SHA, "seeds": SEEDS_FROZEN, "arms": ARMS,
           "model": SUMMARIZER, "model_flags": MODEL_FLAGS, "turn_cap": TURN_CAP, "budget_tokens": BUDGET_TOKENS,
           "ollama": OLLAMA_VERSION, "model_layers": MODEL_LAYERS,
+          "python": PYTHON_PINNED, "uv": UV_PINNED,
           "ollama_env": {"OLLAMA_NUM_PARALLEL": "1", "OLLAMA_FLASH_ATTENTION": "1", "OLLAMA_KV_CACHE_TYPE": "q8_0",
                          "OLLAMA_MAX_LOADED_MODELS": "1", "OLLAMA_CONTEXT_LENGTH": "20480"}}
 CONFIG_SHA = hashlib.sha256(json.dumps(CONFIG, sort_keys=True).encode()).hexdigest()
@@ -173,7 +177,7 @@ if run(["git", "cat-file", "-e", f"origin/{BRANCH}:{RESULTS_PATH}"], cwd=SCE_DIR
     print(f"[resume] restored {len(os.listdir(OUT))} files", flush=True)
 
 print("\n[setup] Install prism, the tokenizer library and uv", flush=True)
-run([sys.executable, "-m", "pip", "install", "-q", "-e", ".", "tokenizers", "uv", "packaging",
+run([sys.executable, "-m", "pip", "install", "-q", "-e", ".", "tokenizers", f"uv=={UV_PINNED}", "packaging",
      "pyflakes==3.2.0", "jedi==0.19.2", "ast-grep-cli==0.39.6"], cwd=SCE_DIR, check=True)
 child_env = dict(os.environ, R3_BUDGET_TOKENS=BUDGET_TOKENS,
                  PYTHONPATH=os.pathsep.join([SCE_DIR, os.path.join(SCE_DIR, "src")]), PYTHONDONTWRITEBYTECODE="1",
@@ -182,6 +186,28 @@ child_env = dict(os.environ, R3_BUDGET_TOKENS=BUDGET_TOKENS,
 if shutil.which("uv", path=child_env["PATH"]) is None:
     abort("uv is not on PATH after installing it")
 child_env.pop("GITHUB_TOKEN", None)
+
+print(f"\n[setup] The Python interpreter: uv-managed CPython {PYTHON_PINNED} only, checked before any run", flush=True)
+sys.path.insert(0, SCE_DIR)
+from harness.experiments.r4 import pyruntime  # noqa: E402
+
+if (pyruntime.PYTHON, pyruntime.UV) != (PYTHON_PINNED, UV_PINNED):
+    abort(f"pyruntime pins Python {pyruntime.PYTHON} / uv {pyruntime.UV}, the cell {PYTHON_PINNED} / {UV_PINNED}")
+try:
+    PY_RUNTIME = pyruntime.prepare(PY_DIR, child_env)
+except RuntimeError as exc:
+    PY_RUNTIME = {"ok": False, "problems": [str(exc)]}
+with open(os.path.join(OUT, "python_runtime.jsonl"), "a") as fh:      # one line per session of this shard
+    fh.write(json.dumps(dict(PY_RUNTIME, shard=SHARD_ID, checked_at=time.strftime("%Y-%m-%dT%H:%M:%SZ",
+                                                                                  time.gmtime()))) + "\n")
+if not PY_RUNTIME.get("ok"):
+    push_results(f"r4 {STAGE}: STOPPED by the Python runtime check @ {CODE_COMMIT[:8]}")
+    abort(f"no run started. Expected uv-managed CPython {PYTHON_PINNED} (uv {UV_PINNED}) in {PY_DIR}; "
+          + "; ".join(PY_RUNTIME["problems"]))
+child_env = pyruntime.child_env(PY_DIR, child_env)    # every run inherits it: uv selects nothing but that interpreter
+print(f"[ok] Python {PY_RUNTIME['python_version']} at {PY_RUNTIME['python_executable']} "
+      f"(sha256 {PY_RUNTIME['python_executable_sha256'][:12]}), {PY_RUNTIME['uv']}; "
+      f"refused: {', '.join(PY_RUNTIME['refused'])}", flush=True)
 os.makedirs(CACHE, exist_ok=True)
 
 print("\n[setup] The Qwen2.5 tokenizer (npm registry tarball, sha256-checked)", flush=True)
@@ -245,6 +271,17 @@ def is_done(tid, seed, arm):
 
 def n_done():
     return sum(is_done(*x) for x in SHARD)
+
+
+def check_python(runs, when):
+    """Each finished run's environment record must show the verified interpreter; else push and stop the shard."""
+    finished = [r for r in runs if os.path.exists(os.path.join(OUT, r + ".score.json"))]
+    bad = {r: p for r, p in pyruntime.check_records(OUT, PY_RUNTIME, finished).items() if p}
+    if bad:
+        with open(os.path.join(OUT, "python_runtime.jsonl"), "a") as fh:
+            fh.write(json.dumps({"ok": False, "when": when, "mismatches": bad}) + "\n")
+        push_results(f"r4 {STAGE}: STOPPED, a run's Python is not the pinned one @ {CODE_COMMIT[:8]}")
+        abort(f"{when}: expected CPython {PYTHON_PINNED} at {PY_RUNTIME['python_executable']}; " + json.dumps(bad))
 
 
 def free_gb():
@@ -382,6 +419,7 @@ def module(args, label, name, push_while=False):
 
 deadline = CELL_START + SESSION_HOURS * 3600 - STOP_MARGIN_MIN * 60
 print(f"\n[runs] {n_done()}/{N_RUNS} runs done", flush=True)
+check_python([run_id(*x) for x in SHARD], "the runs restored from earlier sessions")
 rc, failed = 0, False
 for i, (tid, seed, arms) in enumerate(BLOCKS, 1):
     todo = [a for a in arms if not is_done(tid, seed, a)]
@@ -406,6 +444,7 @@ for i, (tid, seed, arms) in enumerate(BLOCKS, 1):
                 "--deadline", str(deadline), "--versions", *arms, *MODEL_FLAGS, f"{task['repo']}={clone}"],
                f"runs_block{i}", "harness.experiments.r3.pilot_run", push_while=True)
     os.remove(part)
+    check_python([run_id(tid, seed, a) for a in todo], f"block {i}")
     if r == 3:
         rc = 3
         break

@@ -118,6 +118,9 @@ def environment(env, work: str) -> dict:
             "python": out([py, "-c", "import sys; print(sys.version)"]) if py else None,
             "python_executable_version": out([py, "-c", "import platform; print(platform.python_version())"])
             if py else None,
+            # the interpreter the run's venv was made from (r4/pyruntime.py: the managed CPython 3.12.13), for audit
+            "python_base_executable": out([py, "-c", "import os, sys; print(os.path.realpath(sys._base_executable))"])
+            if py else None,
             "python_requested": getattr(env, "python_version", None),
             "python_spec": (getattr(env, "d", None) or {}).get("python_spec"),
             "uv": out(["uv", "--version"]),
