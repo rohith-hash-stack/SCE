@@ -10,8 +10,9 @@ Starts no agent, no model and no task environment. It checks, and exits 1 on any
    arms, the arms' order alternating by block (BASELINE_LSP first in odd blocks: 6 of 12 per shard, 48 of 96).
 2. **The main cell** (`kaggle/r4_breadth_main_cell.py`): its configuration section executed as written; its values
    against the freeze package and `pyruntime` (model, flags, turn cap, token budget, arms, seeds, task hashes, Python
-   3.12.13, uv 0.13.10); its configuration sha256 (with the commit and trees still `SET_AT_PIN`, and without them);
-   still unpinned; then **its own task-and-shard section executed for each SHARD_ID 1-8**, and the blocks it builds
+   3.12.13, uv 0.13.10); its configuration sha256, with the commit and trees set to `SET_AT_PIN` and without them,
+   equal to the frozen package's; when pinned, the commit and its trees, and the commit's copy of the cell differing
+   from this one only by the pin; then **its own task-and-shard section executed for each SHARD_ID 1-8**, and the blocks it builds
    compared with the plan.
 3. **The cell's order of operations**, from its source: the runtime check (`pyruntime.prepare`) and the switch to the
    pinned environment come before the first run, the preflight and the model; the per-run check (`check_python`) runs
@@ -30,6 +31,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 
@@ -126,18 +128,55 @@ def check_cell_config(g: dict, pkg: dict) -> tuple[list[str], dict]:
             "SEEDS_FROZEN": [401, 402, 403], "ARMS": ("BASELINE_LSP", "PRISM_GW_C"), "SUMMARIZER": MODEL,
             "MODEL_FLAGS": FLAGS, "TURN_CAP": 60, "BUDGET_TOKENS": "1000000", "N_SHARDS": 8, "RUNS_PER_SHARD": 24,
             "TOTAL_RUNS": 192, "PYTHON_PINNED": pyruntime.PYTHON, "UV_PINNED": pyruntime.UV,
-            "TASKS": "harness/experiments/r4/breadth/tasks.json", "SHARD_ID": None,
-            "CODE_COMMIT": "SET_AT_PIN", "CODE_TREES": {"src": "SET_AT_PIN", "harness": "SET_AT_PIN"}}
+            "TASKS": "harness/experiments/r4/breadth/tasks.json", "SHARD_ID": None}
     for k, v in want.items():
         if g.get(k) != v:
             p.append(f"cell {k} = {g.get(k)!r}, expected {v!r}")
     if pkg.get("design", {}).get("model") != MODEL:
         p.append("the package's model differs")
     rest = {k: v for k, v in g["CONFIG"].items() if k not in ("code", "trees")}
-    info = {"config_sha256_unpinned": g["CONFIG_SHA"],
+    unpinned = dict(g["CONFIG"], code="SET_AT_PIN", trees={"src": "SET_AT_PIN", "harness": "SET_AT_PIN"})
+    info = {"pinned": g["CODE_COMMIT"] != "SET_AT_PIN", "config_sha256": g["CONFIG_SHA"],
+            "config_sha256_unpinned": hashlib.sha256(json.dumps(unpinned, sort_keys=True).encode()).hexdigest(),
             "config_sha256_without_code": hashlib.sha256(json.dumps(rest, sort_keys=True).encode()).hexdigest(),
             "config": g["CONFIG"]}
+    if "main_cell" in pkg:          # the configuration frozen in the package; pinning may set only the code and trees
+        for k in ("config_sha256_unpinned", "config_sha256_without_code"):
+            if info[k] != pkg["main_cell"][k]:
+                p.append(f"{k} {info[k]}, frozen {pkg['main_cell'][k]}")
+    if info["pinned"]:
+        p += check_pin(g)
+    elif g["CODE_TREES"] != {"src": "SET_AT_PIN", "harness": "SET_AT_PIN"}:
+        p.append(f"CODE_TREES set without CODE_COMMIT: {g['CODE_TREES']}")
     return p, info
+
+
+def _git(*args) -> str:
+    return subprocess.run(["git", *args], cwd=ROOT, capture_output=True, text=True).stdout.strip()
+
+
+def check_pin(g: dict) -> list[str]:
+    """A pinned cell: the commit exists, its trees are CODE_TREES, the commit's own copy of the cell differs from this
+    one only by the pin (CODE_COMMIT, CODE_TREES, the status comment), and the files the cell checks are the same at
+    the commit as in this checkout (the task file, the Python pin, the shard rule)."""
+    p, c = [], g["CODE_COMMIT"]
+    if not re.fullmatch(r"[0-9a-f]{40}", c) or _git("cat-file", "-t", c) != "commit":
+        return [f"CODE_COMMIT {c!r} is not a full commit hash of this repository"]
+    trees = {k: _git("rev-parse", f"{c}:{k}") for k in g["CODE_TREES"]}
+    if trees != g["CODE_TREES"]:
+        p.append(f"CODE_TREES {g['CODE_TREES']}, the commit's {trees}")
+
+    def unpin(text):
+        text = re.sub(r'^CODE_COMMIT = .*$', 'CODE_COMMIT = ""', text, flags=re.M)
+        text = re.sub(r'^CODE_TREES = .*$', 'CODE_TREES = ""', text, flags=re.M)
+        return re.sub(r"^# Status: .*?(?=^# Settings:)", "", text, flags=re.M | re.S)
+    if unpin(_git("show", f"{c}:kaggle/r4_breadth_main_cell.py")).strip() != unpin(open(CELL).read()).strip():
+        p.append("the cell differs from the commit's copy by more than the pin")
+    for f in ("harness/experiments/r4/breadth/tasks.json", "harness/experiments/r4/pyruntime.py",
+              "harness/experiments/r4/breadth/main_shards.py", "harness/experiments/r4/final_state.py"):
+        if _git("rev-parse", f"{c}:{f}") != _git("hash-object", os.path.join(ROOT, f)):
+            p.append(f"{f} differs between the pinned commit and this checkout")
+    return p
 
 
 def run_cell_shards(src: str, g: dict, doc: dict) -> tuple[list[str], dict]:
@@ -349,6 +388,7 @@ def main(argv=None) -> int:
     if a.out:
         open(a.out, "w").write(text + "\n")
     print(json.dumps({"ok": report["ok"], "problems": problems, "cell_sha256": report["cell_sha256"],
+                      "pinned": report["cell_config"]["pinned"], "config_sha256": report["cell_config"]["config_sha256"],
                       "config_sha256_unpinned": report["cell_config"]["config_sha256_unpinned"]}, indent=1))
     return 0 if report["ok"] else 1
 

@@ -18,8 +18,8 @@
 # any difference; then the raw-template pre-flight. After the runs, the health check.
 # The quality evaluation is NOT done here: run the separate CPU-only kaggle/r4_quality_eval_cell.py afterwards.
 #
-# Status: PREPARED FOR REVIEW, NOT PINNED. CODE_COMMIT and CODE_TREES are set at pinning; the cell refuses to run until
-# they are.
+# Status: PINNED 2026-11-30 on the user's approval to the frozen commit 394b44f3 (CODE_COMMIT, CODE_TREES); nothing else
+# changed by pinning. Approved so far: shard 1 only; each further shard needs the user's separate approval.
 # Settings: Accelerator GPU T4 x2, Internet ON, secret GITHUB_TOKEN. Paste this whole file into ONE notebook cell.
 # ============================================================
 
@@ -35,8 +35,8 @@ import urllib.request
 
 # ---------- Config (pinned) ----------
 BRANCH = "feature/option3-contract-axis"
-CODE_COMMIT = "SET_AT_PIN"            # set when the user approves pinning
-CODE_TREES = {"src": "SET_AT_PIN", "harness": "SET_AT_PIN"}
+CODE_COMMIT = "394b44f39ad291c37b35affcb9de7396954092dc"   # pinned 2026-11-30 (the user's approval; the frozen commit)
+CODE_TREES = {"src": "2467f0e97ba9d40a55785e91d8467fc8b0256110", "harness": "dc853d16b2b6cc0052ff191743bf4f88b8a78651"}
 REPO_URL = "https://github.com/rohith-hash-stack/SCE.git"
 EXPECTED_GITHUB_USER = "rohith-hash-stack"
 SHARD_ID = None                       # SET THIS: 1, 2, ..., 8 (one Kaggle session per shard)

@@ -2568,3 +2568,19 @@ a cut-off and resumed shard with no run started twice).
 The exact code commit and its `src` and `harness` trees are recorded when the user approves pinning the main cell;
 pinning sets only `CODE_COMMIT` and `CODE_TREES`. **The main cell is not pinned, and none of the 192 runs has been
 launched;** each needs the user's separate approval.
+
+### 15. The pin (2026-11-30)
+
+**On the user's approval** ("I approve pinning the formal main-study Kaggle cell and executing Shard 1 only"): the
+main cell is pinned to the frozen commit. Pinning set only `CODE_COMMIT` and `CODE_TREES` (and the cell's status
+comment); every frozen value is unchanged (`breadth/main_preflight.py`: the commit's own copy of the cell differs
+from the pinned one by the pin only; the task file, the Python pin, the shard rule and the final-state recorder are
+byte-identical at the commit).
+
+| Item | Value |
+|---|---|
+| `CODE_COMMIT` | `394b44f39ad291c37b35affcb9de7396954092dc` |
+| `CODE_TREES` | `src` `2467f0e97ba9d40a55785e91d8467fc8b0256110`; `harness` `dc853d16b2b6cc0052ff191743bf4f88b8a78651` |
+| Configuration sha256, pinned | `a874099875733b998c694bd9fe0852242929687c46c342b5ea9e618dd014d105` |
+| Configuration sha256 without the code (frozen, section 14) | `8ef151d3e343dfcede2db9eb9debccf6dab905744444c634848edbb9f4f63113`, unchanged |
+| Approved to run | **shard 1 only** (24 runs); shards 2–8 each need the user's separate approval, after the review of shard 1 |

@@ -20,11 +20,21 @@ def test_task_file_and_shards():
     assert all(s["ok"] and s["runs"] == 24 for s in info["shards"].values()) and len(info["shards"]) == 8
 
 
-def test_cell_configuration_matches_the_package_and_is_unpinned():
+def test_cell_configuration_matches_the_package():
     g = mp.cell_config(SRC)
     p, info = mp.check_cell_config(g, PKG)
-    assert p == [] and g["CODE_COMMIT"] == "SET_AT_PIN"
+    assert p == []
     assert info["config_sha256_unpinned"] == PKG["main_cell"]["config_sha256_unpinned"]
+    assert info["config_sha256_without_code"] == PKG["main_cell"]["config_sha256_without_code"]
+    if info["pinned"]:
+        assert info["config_sha256"] == PKG["main_cell"]["config_sha256_pinned"]
+
+
+def test_a_pin_that_changes_more_than_the_pin_is_refused():
+    g = mp.cell_config(SRC.replace('TURN_CAP = 60', 'TURN_CAP = 61'))
+    assert any("TURN_CAP" in x for x in mp.check_cell_config(g, PKG)[0])
+    bad = dict(mp.cell_config(SRC), CODE_COMMIT="0" * 40)
+    assert mp.check_pin(bad)
 
 
 def test_the_cell_builds_every_shard_as_planned():
