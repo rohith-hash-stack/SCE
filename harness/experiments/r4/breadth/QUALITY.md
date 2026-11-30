@@ -3,7 +3,8 @@
 **Status:** built and validated on the 12 pilot runs (`QUALITY_PILOT_REPORT.md`). **Frozen** for the main study
 (user's decision 2, 2026-11-30): the frozen commit, trees, file hashes, tools and settings are in
 `QUALITY_FREEZE.md` and `QUALITY_FREEZE.json`; after the freeze, any change is a protocol deviation (section 10).
-The freeze is of the quality evaluation only: the main experiment is not frozen, and no main-study cell exists.
+The freeze is of the quality evaluation only. (Since then, 2026-11-30: the main experiment is frozen separately,
+`AMENDMENTS.md`, the breadth study's section; its cell exists and is not pinned.)
 
 **The user's decision 1 (2026-11-30, option B):** the repository's own test suite after a run (section 3, A2) is a
 **separate descriptive quality finding, reported per arm**. It is not an outcome: the primary `score.resolved` and
@@ -154,3 +155,12 @@ settings, and this methodology are fixed for the main study (`QUALITY_FREEZE.md`
 afterwards is made only as a **protocol deviation**: recorded with its reason, the commit, what it changes and its
 assessed impact on the findings, before any quality result of the main study is interpreted; the frozen evaluator's
 results are kept and reported beside the corrected ones.
+
+**Protocol note, 2026-11-30 (the user's instruction; the evaluator unchanged):** the quality cell
+(`kaggle/r4_quality_eval_cell.py`) uses the main study's Python pin (`r4/pyruntime.py`): the tools' environment and
+every task environment A2 rebuilds get uv-managed CPython 3.12.13 only (uv 0.13.10), checked before the evaluation
+(on a failure nothing is evaluated and `<STAGE>_quality_STOPPED/STOPPED.json` is pushed) and after it
+(`RUNTIME_MISMATCH.json` on a difference). The freeze record's `tool_python` "3.12" is kept; the freeze validation ran
+the tools on 3.12.3. Under the pin, on the 12 pilot runs: `freeze_check` `match`, 96 of 96 checks `ok`, the same 111
+findings, `coverage.json` equal (`quality_pinned_python_validation.json`; `AMENDMENTS.md`, the breadth study's
+section 8). No frozen file, hash or setting changed, so this is not a protocol deviation of the evaluator.

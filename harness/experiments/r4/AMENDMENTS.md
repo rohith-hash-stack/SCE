@@ -2276,3 +2276,295 @@ A separate note on how the cell carries out section 8 and its shards; the amendm
 
 **No per-shard outcome report:** the cell runs no outcome analysis, so results stay blinded until all 80 runs are in.
 The frozen analysis (`phase3b_analysis.py`) is run once, on all shards merged.
+
+
+## The breadth study: 32 held-out tasks, BASELINE_LSP against PRISM_GW_C (frozen 2026-11-30, before any run of this design)
+
+**Status:**
+- **Frozen on the user's approval (2026-11-30):** "I explicitly approve the main-study freeze", with the four
+  resolutions of `breadth/MAIN_FREEZE_PACKAGE.md` section 3; the Python pin (section 5a, "Option 1"); and the
+  authorization to complete the preparation and record the formal freeze once every validation succeeds within the
+  approved design. Recorded after all of them passed (section 14). Written from `breadth/AMENDMENT_DRAFT.md` (decisions,
+  counting, the pilot) and `breadth/DESIGN.md` (the design), which remain the working documents; where they and this
+  section differ, this section is the frozen one.
+- **Not authorized by the freeze:** pinning the main-study cell, and launching any of the 192 runs. Each needs the
+  user's separate approval. The cell (`kaggle/r4_breadth_main_cell.py`) is prepared for review, not pinned.
+- **No model has run any of the 32 tasks.**
+
+### 1. Question and primary hypothesis
+
+Does PRISM (its tools and its gateway, `PRISM_GW_C`) raise task resolution against an IDE-agent baseline
+(`BASELINE_LSP`) across task families and repositories it was not tuned on (`breadth/DESIGN.md` sections 1–2)?
+
+### 2. The task manifest (frozen)
+
+| Item | Frozen value |
+|---|---|
+| File | `harness/experiments/r4/breadth/tasks.json` |
+| **Task list sha256** (`tasks_sha256`: sha256 of `json.dumps(tasks, sort_keys=True)`) | `ccd9641d46a05977c5997c41deb2faeb098680d319c780589ab8c9b45d9e4b93` (unchanged since `0bc6c7e6`) |
+| **File sha256** (the bytes of the file, with the run plan of section 4) | `b4e4f4f4be8e50d870ee2f499a48402bffb8c15d94f459fd35950c746d583fe4` |
+| Tasks | 32: rename (`rename_hidden`) 8, signature 8, move 8, delete 8; 14 repositories (aiohttp, arrow, cattrs, fastmcp, instructor, marshmallow, packaging, pendulum, pydantic, pydantic-ai, rich, scrapy, sqlglot, werkzeug); at most 2 per repository per family |
+| Prompts | each task's `prompt` in the file (every one states 60 turns; renames name the target by its kind); the system prompt and tools are the code's (section 5), unchanged |
+| Held out | none run by any model in any phase; no overlap with the pilot's development tasks |
+| Selection | `DESIGN.md` section 5's rule with departures 1–6 (section 9), all accepted by the user |
+
+### 3. The answer keys (frozen)
+
+**Algorithm:** sha256 of each file's bytes. **Files:** `harness/experiments/r4/breadth/gold/<id>.patch`, one per
+task, 32 in all (git tree `4f732d6c4f66fcc0fc82a075805ff88f0e19c7e6`); used only by the admission dry runs, never
+given to a run. The manifest's own `gold_patch_sha` field (24 tasks; absent for the 8 deletes) is left as it is; this
+table is the reference for all 32.
+
+| # | Task | Family | Repository | Answer key (`gold/<id>.patch`) sha256 |
+|---|---|---|---|---|
+| 1 | p3-hidden-05 | rename | fastmcp | `49130df3e1ca5beebee4c5b510ca859b16db5ef00fb5338d505534ab78c4658e` |
+| 2 | p3-hidden-07 | rename | scrapy | `21adcaea1a75c9aefef455532da3ac53630ed2f3bac8979f95b22ab50192dd89` |
+| 3 | p3-hidden-08 | rename | instructor | `9260050a9d4c2e9703ba70fc0d25e3674908ff12f7c8e24c077a5ab8ad0b29f5` |
+| 4 | p3-hidden-09 | rename | pydantic-ai | `1c53ce390274aff5486d8b4ada639f3259c6ca7506ac0348c30de307457db380` |
+| 5 | p3-hidden-10 | rename | werkzeug | `180d488d6a39011b08c2569f411dadffbdabb0cf74100a64aec18052609418e5` |
+| 6 | p3-hidden-11 | rename | aiohttp | `b37430347ba3bfc394ec57f1dfb2f3862ea57134dad42b037a5e019431fbb259` |
+| 7 | p3-hidden-12 | rename | aiohttp | `a2ffc2ca322d0ab72b1853fd4efbf9092570784ddf77a446f36c454a7222838a` |
+| 8 | p3-hidden-14 | rename | pydantic-ai | `2253e342b9394b342567575673d594e89f8c2b837ad17979f56c71d897b125ef` |
+| 9 | bd-signature-01 | signature | aiohttp | `3e76888f26c1340a3e77097ff4b6c4d2405967ecaf4a11fe13cbc3c51bf15f91` |
+| 10 | bd-signature-02 | signature | arrow | `1e67e2a590dba141892b12d18e96e2365c950d067553a8bc7abec79365036e4b` |
+| 11 | bd-signature-03 | signature | arrow | `a9ada454c545168f6e53c002e11d4c0a2f0af1f97904551cdef61ca985ce7450` |
+| 12 | bd-signature-04 | signature | cattrs | `54d6cdbc883c239e5f15567c965b6eaa6fc272c37c4a6cb096be0fb7ca4d4c66` |
+| 13 | bd-signature-05 | signature | cattrs | `620dc8db5e1369cc4a2e1a2ea0dd0bf70b76122caf9e7f07ea28ccb535db3581` |
+| 14 | bd-move-01 | move | cattrs | `3851752a7e6faa6da84ee418658674cb591bbf886653a0d6c9c784b11abc2ff1` |
+| 15 | bd-move-02 | move | cattrs | `e9ff8c326b5d36f309341cdc465185dc0a855b63b6b43e88fd57a214a5f4ded1` |
+| 16 | bd-signature-06 | signature | marshmallow | `6baa64a8311786e7a3038ba994228c80518301a72509e94ad00a1c043e75f448` |
+| 17 | bd-signature-07 | signature | packaging | `9ed0a260e32168a51042b99a45b515e9e80c6097e17893c7b3d017d86d37776c` |
+| 18 | bd-signature-08 | signature | packaging | `43267d3ad94e5e3472457ae362ae9a85f95390869f1ea9d1d8191dbd356b4325` |
+| 19 | bd-move-03 | move | pendulum | `e9e81e3b97af40462ecefcefabc119ff5e143873f9f9c3d843c0eb9732d7e613` |
+| 20 | bd-move-04 | move | pendulum | `b02d3b5ed51cca5f265a469942759473274ebdba64f8df39ad5ae5e1508d4d83` |
+| 21 | bd-move-05 | move | rich | `2f9f7f1d5d5892612717d7f1a6c60174272e5702e8022c076aa61dccf2b72508` |
+| 22 | bd-move-06 | move | rich | `bb2e66de794e1acb509586edb8eabc01fd4d349f76eb2b4f794f6ee0468e338f` |
+| 23 | bd-move-07 | move | sqlglot | `aacff9030758b637acb4862f650a7980f1c2d0c0f7309ce5b24152de5a0077ba` |
+| 24 | bd-move-08 | move | sqlglot | `0d3e66a3f92ff2ae7a48f6d60dbc8dc4c28ab7d594c9fcce98d72a574110d297` |
+| 25 | bd-delete-01 | delete | pydantic | `4d17bcced44b49039055d2c5036379417b7ff6fb5261b78b0133b8315e284998` |
+| 26 | bd-delete-03 | delete | fastmcp | `9538f5e08188ff4d41b0ddbd48c5d74623e6e1b7699a9e61b890497edfd0e053` |
+| 27 | bd-delete-04 | delete | marshmallow | `d48e16b7025400cdcc34043e16847ef9642bb4fb59c032d7f32e08abaca189d8` |
+| 28 | bd-delete-05 | delete | packaging | `2ffaa01656c212f0ffec2795138a749684a816f07ff085f00c8c6bb79d357fdc` |
+| 29 | bd-delete-06 | delete | werkzeug | `da2e27638035a677d7ad308a8e4da331eabcdf3f33d8fb4def54056f00ac0a12` |
+| 30 | bd-delete-07 | delete | sqlglot | `803c915fc7ea7f5b18990a6a948c49c4e2ed155d27c5077be154fd38997c637f` |
+| 31 | bd-delete-08 | delete | werkzeug | `c0122b5db96b0a7587fde9cdc68ba9b02c5b18a055d1241f05ee77ec89f30683` |
+| 32 | bd-delete-10 | delete | marshmallow | `4fd564d08b552f0bc6856c7e1ab9e292178d0fa696a6d8fc79af9187d2346667` |
+**Verification:** `sha256sum harness/experiments/r4/breadth/gold/*.patch` against this table (or
+`breadth/MAIN_FREEZE_PACKAGE.json` `answer_keys`); the 24 manifest `gold_patch_sha` values equal theirs. Checked at
+the freeze: 32 of 32 equal.
+
+### 4. The run plan (frozen)
+
+**32 tasks × 2 arms × 3 seeds (401, 402, 403) = 192 runs; 8 shards of 24.** Written into the task file by
+`breadth/main_shards.py` (committed; `--check` re-derives it and compares; a re-run gives the same bytes):
+- shard k (1–8) takes the k-th task of each family, families in the order rename, signature, move, delete, each
+  family's tasks in the task list's order;
+- within a shard, 12 blocks (each task with seed 401, 402, 403 in turn), each block running both arms once;
+- the first arm alternates by block (BASELINE_LSP in blocks 1, 3, …, 11; PRISM_GW_C in 2, 4, …, 12): each arm first in
+  6 of a shard's blocks, 48 of the study's 96.
+
+| Shard | Rename | Signature | Move | Delete | Runs |
+|---|---|---|---|---|---|
+| 1 | p3-hidden-05 (fastmcp) | bd-signature-01 (aiohttp) | bd-move-01 (cattrs) | bd-delete-01 (pydantic) | 24 |
+| 2 | p3-hidden-07 (scrapy) | bd-signature-02 (arrow) | bd-move-02 (cattrs) | bd-delete-03 (fastmcp) | 24 |
+| 3 | p3-hidden-08 (instructor) | bd-signature-03 (arrow) | bd-move-03 (pendulum) | bd-delete-04 (marshmallow) | 24 |
+| 4 | p3-hidden-09 (pydantic-ai) | bd-signature-04 (cattrs) | bd-move-04 (pendulum) | bd-delete-05 (packaging) | 24 |
+| 5 | p3-hidden-10 (werkzeug) | bd-signature-05 (cattrs) | bd-move-05 (rich) | bd-delete-06 (werkzeug) | 24 |
+| 6 | p3-hidden-11 (aiohttp) | bd-signature-06 (marshmallow) | bd-move-06 (rich) | bd-delete-07 (sqlglot) | 24 |
+| 7 | p3-hidden-12 (aiohttp) | bd-signature-07 (packaging) | bd-move-07 (sqlglot) | bd-delete-08 (werkzeug) | 24 |
+| 8 | p3-hidden-14 (pydantic-ai) | bd-signature-08 (packaging) | bd-move-08 (sqlglot) | bd-delete-10 (marshmallow) | 24 |
+Each shard's results go to their own folder, `reports/r4/breadth_shard<k>/`.
+
+### 5. Arms, model and execution (frozen)
+
+| Item | Frozen value |
+|---|---|
+| Arms | `BASELINE_LSP`: the shared tools, jedi `find_references`, BM25 `semantic_search`, ast-grep, read-only shell, no PRISM. `PRISM_GW_C`: PRISM's tools, its gateway on every family, the gateway's exact-text note after a refused edit (renames) |
+| Model | `devstral-small-2:24b-instruct-2512-q4_K_M`; layers model `sha256:c580819b…af7807`, template `sha256:580f051b…26b026`, params `sha256:e0daf17f…22ddb` (full digests in the cell); temperature 0.2 |
+| Runtime | Ollama 0.34.0; 2 × T4; `OLLAMA_NUM_PARALLEL=1`, `OLLAMA_FLASH_ATTENTION=1`, `OLLAMA_KV_CACHE_TYPE=q8_0`, `OLLAMA_MAX_LOADED_MODELS=1`, `OLLAMA_CONTEXT_LENGTH=20480`; the raw-template pre-flight before any run |
+| Flags, both arms | `--ledger --phase1 --raw-tools --feedback --guards --edit-fix --gateway-families --record-final` (`--gateway-families` acts in PRISM_GW_C only; `--record-final` records only) |
+| Limits, both arms | turn cap 60; budget 1,000,000 tokens |
+| Task environments' Python | **exactly uv-managed CPython 3.12.13** (uv 0.13.10), fail-closed, both arms (section 5a) |
+| Tokenizer | `@lenml/tokenizer-qwen2_5` 3.7.2, sha256 `c0382117…ce87539` |
+| Code | the agent, tools, runner and scorer as run in the pilot: `src` tree `2467f0e97ba9d40a55785e91d8467fc8b0256110` and `harness/experiments/r3` tree `42bfebf80be9387ffbb772be3b342d520a436281`, both unchanged since the pilot's pinned commit `562e977b`; the exact commit and its `src` and `harness` trees are recorded when the cell is pinned |
+| Recording | each run's start and final patches and trees, its environment record (`final_state/`); earlier attempts kept (`attempts/`); a resumed run scored on its recorded final state or refused (`FINAL_STATE.md`) |
+| Health | per shard: more than 2 infrastructure deaths, or parse errors at 2% of turns or more, fail |
+
+### 5a. The task environments' Python (the user's Option 1, 2026-11-30)
+
+**Why:** the environment builder (`r3/pybuild.py`) asks uv for `-p 3.12`, and uv takes the first 3.12 it finds: the
+system 3.12.3 on Kaggle (the pilot's records) and in the admission container, or a uv-managed 3.12 once one is present.
+The same task could then run on different interpreters, and `bd-signature-01`'s answer key passes on one and fails on
+the other (section 11).
+
+**What:** `harness/experiments/r4/pyruntime.py` installs CPython 3.12.13 with uv 0.13.10 into a directory of the
+study's own and restricts uv's discovery for every process a run starts (`UV_PYTHON_INSTALL_DIR` that directory,
+`UV_MANAGED_PYTHON=1`, `UV_PYTHON_DOWNLOADS=never`; `UV_PYTHON`, `UV_SYSTEM_PYTHON`, `UV_NO_MANAGED_PYTHON`,
+`UV_PYTHON_PREFERENCE` removed). pybuild's `-p 3.12` then resolves to 3.12.13 only; 3.12.3, 3.11, 3.13 and 3.10 are
+refused, so an environment that would need another Python fails rather than falls back. **`pybuild.py` is not
+changed** (it is a dependency of the frozen quality evaluator).
+
+**Checked, fail-closed:** before any run of a shard (the main cell): uv's version; the install holding only
+3.12.13; `uv python find 3.12` inside it; a probe environment on 3.12.13 whose interpreter is inside it (its binary's
+sha256 recorded: `021044895e95be79dc2f110367607e684119afbc8ce75f6f0eec94844e0acec7`, build "3.12.13 (main, Aug 7 2026,
+02:25:39) [Clang 22.1.3]"); every other version refused. Any failure: a `STOPPED` push and no run. After every block,
+and for runs restored from an earlier session: each finished run's environment record (`final_state/<run>.env.json`,
+which now also records `python_base_executable`) must show that interpreter; otherwise the shard stops.
+`python_runtime.jsonl` in each shard's folder records every check.
+
+**Not pinned by it:** the harness process itself (Kaggle's own Python); the pilot ran on 3.12.3 (a difference between
+the pilot and the main study, recorded here).
+
+### 6. Outcomes (frozen)
+
+- **Primary: `score.resolved`** on the run's final tree (every scored test passes; the target absent for a delete;
+  the static check complete for a rename, signature or move). An accepted `done` is not required.
+- **Counting:** every planned run counts exactly once, at its last permitted attempt (the first, and the cell's one
+  re-run of a run without a score file); an `error` or still-missing run is **not resolved**; the sensitivity analysis
+  leaves those out (`breadth/counting.py`; `AMENDMENT_DRAFT.md` section 3).
+- **Secondary: `resolved_and_completed`**: `score.resolved` and a `done` the runner accepted; reported with each
+  arm's run endings (done accepted, turn cap, budget, `stuck_done`, error, missing); never in the primary or in d_t.
+
+### 7. Analysis and decision rule (frozen)
+
+- Per task: d_t = PRISM_GW_C's resolved runs / its planned runs − BASELINE_LSP's, likewise (resolved / 3 each).
+- **The estimate:** the mean of d_t over the 32 tasks, with a 95% percentile bootstrap CI over tasks (10,000
+  resamples). Beside it: a mixed-effects logistic regression `resolved ~ arm + (1 + arm | task)` (odds ratio, 95% CI).
+  Identical transcripts within a task and arm count once; n reported before and after.
+- **GO:** mean d ≥ +0.10 and the 95% CI's lower bound > 0. **NO-GO:** the CI's upper bound < +0.10. **Inconclusive:**
+  anything else (the report states the number of tasks a decisive test would need).
+- Reported beside it, never in it: per family; the secondary; the run endings; `edit_fixes` per arm; the gateway's
+  interventions; the share of tasks with the same outcome in both arms.
+
+### 8. The quality evaluation (frozen separately; descriptive)
+
+The frozen evaluator: commit `e5d7c02155aaedb352c7b4f5ddff3dc51910c01d`, tree
+`25c461f23c386ffe14f9a15c238ed2b9de70bbaf` (`breadth/QUALITY_FREEZE.md`, `.json`), run per shard by the separate,
+CPU-only `kaggle/r4_quality_eval_cell.py` on the pushed results; it never changes a run, a score or a classification.
+**Repository test breakage** (test files that no longer load, regressions) is a **separate descriptive quality
+finding, per arm**, not an outcome. Quality results are not read until the primary analysis is complete.
+
+**Protocol note (2026-11-30, the user's instruction; not a change to the evaluator):** the quality cell uses the same
+Python pin as the runs (section 5a): the tools' environment and every task environment A2 rebuilds through
+`r3/pybuild.py` get uv-managed CPython 3.12.13 only; the cell checks the runtime before the evaluation (on a failure it
+evaluates nothing and pushes only `<STAGE>_quality_STOPPED/STOPPED.json`), and after it (the interpreter unchanged;
+`quality.json`'s `tool_python_version` 3.12.13; otherwise `RUNTIME_MISMATCH.json`). The frozen evaluator's code, lock,
+tools, rules and settings are unchanged, and `freeze_check` still matches. The freeze record's `tool_python` is "3.12";
+the evaluator's freeze validation ran its tools on 3.12.3. **Validated under the pin (2026-11-30;** `breadth/quality_pinned_python_validation.json`**):** the frozen evaluator
+on the 12 pilot runs, its tools and A2's rebuilds on 3.12.13: `freeze_check` `match`; 12 of 12 runs, 96 of 96 checks
+`ok`; inputs unchanged (101 files); every task environment built, its package freeze hash equal to the Kaggle freeze
+validation's; the same 111 findings (by run, check, rule, file, line, severity), `coverage.json` equal,
+`findings.jsonl` equal after replacing pytest's durations; the only differences, in 3 A2 checks, are the evidence
+text's window around pytest's duration (`QUALITY_FREEZE.md` section 6). The evaluator's 20 unit tests pass. The
+cell's runtime gate itself, executed as written (`breadth/quality_cell_check.py`): passes with the pinned install
+(the tools' environment on 3.12.13), stops with a 3.12.3 beside it (nothing built, `STOPPED.json`). Not a protocol
+deviation of the evaluator: its sources, dependencies, lock, tools, rules and settings are the frozen ones.
+
+### 9. The decisions (all accepted by the user)
+
+| # | Decision | Date |
+|---|---|---|
+| Departure 1 | signature and move exclude the six Phase 2 repositories (werkzeug, litestar, fastmcp, pydantic-ai, instructor, scrapy) | 2026-11-30 |
+| Departure 2 | signature and move in `derive_tasks`' fixed order: repositories alphabetically, grep precision within each | 2026-11-30 |
+| Departure 3 | delete by `gate_families`' seeded draw, seed 4401 | 2026-11-30 |
+| Departure 4 | ids `bd-signature-NN`, `bd-move-NN`, `bd-delete-NN` (renames keep Phase 3's `p3-hidden-NN`) | 2026-11-30 |
+| Departure 5 | a delete whose reference change binds the target's name again is excluded; bd-delete-02 replaced by bd-delete-10 | 2026-11-29 |
+| Departure 6 | rename prompts name the target by its kind (6 classes, 2 functions) | 2026-11-29 |
+| Thresholds | GO / NO-GO / inconclusive as section 7 | 2026-11-29 |
+| Turn cap | 60, both arms; every limit identical | 2026-11-29 |
+| Gateway coverage | the gateway's narrower tracking on some tasks accepted, reported as it is | 2026-11-29 |
+| 1 | the per-run environment record (uv's version recorded, not pinned; since Option 1, uv 0.13.10 and Python 3.12.13 are pinned in the cell, section 5a) | 2026-11-29 |
+| 2 | earlier attempts kept in `attempts/` | 2026-11-29 |
+| 3 | a resumed run scored on its recorded final state, or refused | 2026-11-29 |
+| 4 | the counting rule (section 6) | 2026-11-29 |
+| 5 | Option A: the primary is `score.resolved`; `resolved_and_completed` secondary | 2026-11-29 |
+| 6 | repository test breakage: a separate descriptive quality finding per arm (option B) | 2026-11-30 |
+| 7 | the quality evaluator frozen before any main-study result is unblinded | 2026-11-30 |
+| 8 | the pilot's ceiling effect: a pilot limitation; the 32 tasks kept | 2026-11-30 |
+| 9 | 3 seeds (401–403), 192 runs, 8 shards of 24, by the pre-registered seed rule | 2026-11-30 |
+| Option 1 | the task environments' Python pinned to uv-managed CPython 3.12.13, fail-closed, in the main cell and (protocol note) the quality cell (sections 5a, 8) | 2026-11-30 |
+| Freeze resolutions | the shard rule (section 4); the 160 admission dry runs re-run on the current code (section 11); the 32 answer-key sha256 recorded here (section 3); the shard plan written into the task file by a committed script, the task list's sha256 kept | 2026-11-30 |
+
+### 10. Evidence: the pilot and the quality evaluation
+
+- **The pilot** (`breadth/PILOT.md`; `reports/r4/breadth_pilot/`, code `562e977b`, cell pinned `0c108cf6`): 6
+  development tasks × 2 arms × seed 400, 12 of 12; health passed; 6.1 minutes a run. Primary 5/6 (BASELINE_LSP), 6/6
+  (PRISM_GW_C); secondary 4/6, 5/6. 5 of 6 tasks the same in both arms (the ceiling effect, decision 8). The seed
+  rule: `dup` 0.056, power 0.885 and 0.806 at delta 1.2: 3 seeds (decision 9). Report:
+  `reports/r4/breadth_pilot_report.json`. Development tasks: never in the primary result.
+- **The quality evaluation of the pilot** (`breadth/QUALITY_PILOT_REPORT.md`): the frozen evaluator, locally twice
+  (`c03b698d`) and on Kaggle (`a9055d34`): 12 of 12 runs complete, 96 of 96 checks, `freeze_check` match, inputs
+  unchanged, the same 111 findings. Descriptive only: one resolved run per arm (r4s-delete-09) left repository test
+  files broken.
+
+### 11. Admission dry runs, re-run at the freeze
+
+**Re-run on the code to be pinned, with the Python pin (section 5a), 2026-11-30: 160 of 160 pass, identical to
+28 November.** The same 160 dry runs as `admission/dry_runs.json` (32 tasks: each arm's answer key, BASELINE_LSP and
+PRISM_GW_C with an empty script, PRISM_GW_C with a partial script; no model), on the uv-managed CPython 3.12.13:
+
+| Check | Result |
+|---|---|
+| Combinations | 160 expected, 160 run; none missing, extra or duplicated |
+| Pass | 160 of 160 `ok` |
+| Against 28 November (`admission/dry_runs.json`) | outcome, `ok` and turns equal for all 160 (0 differences); the answer key resolves for all 32 tasks in both arms |
+| Interpreter | every run's environment record: Python 3.12.13, the managed build's `sys.version`, its executable in the pinned install (`pyruntime check-records`: 160 checked, 0 mismatches); the same in both arms (64 BASELINE_LSP, 96 PRISM_GW_C records) |
+| Evidence | `breadth/admission/dry_runs_pinned_python.json` (the runtime record, the comparison, every run) |
+
+**An earlier re-run, before the pin (2026-11-30), is the reason for it:** 158 of 160 identical; `bd-signature-01`'s
+answer key failed in both arms (`stuck_done`, 16 and 13 turns instead of resolved at 14 and 11), because its
+pass-to-pass test `test_body_part_reader_payload_write` fails on the system CPython 3.12.3 that uv chose and passes
+on 3.12.13 (a `unittest.mock` difference; dependency versions ruled out). No task definition, answer key or admission
+decision was changed; the environment was (section 5a, the user's Option 1).
+
+### 12. Known limitations and exclusions
+
+- Python only; one model (devstral-small-2); temperature 0.2, so seeds can repeat a transcript (counted once).
+- The PRISM arm was chosen from Phase 3b's data: the reason the tasks are held out.
+- The power analysis assumes sd_task 1.5 and sd_effect 0.5–1.0 and ignores correlation between seeds; 0.806 is about
+  one simulation standard error above 0.80; the study is sized for a large mean gain (about +0.2); a small one may come
+  out inconclusive.
+- The pilot's ceiling effect (decision 8) may or may not recur on the held-out tasks.
+- `score.resolved` does not see damage to test files the scorer restores (decision 6): reported as quality, not
+  outcome.
+- The gateway tracks fewer places on some tasks than the static check (accepted; reported per task).
+- The quality evaluator's limits (`QUALITY_FREEZE.md` section 6); validated on 3 of the 14 repositories.
+- The Python pin: the managed 3.12.13 build is the one in uv 0.13.10's download list, fetched once per Kaggle session
+  (a failed download stops the shard before any run); only the task environments (and the quality tools) are pinned,
+  not the harness process; the pilot ran on 3.12.3. A finished run whose environment record could not be written
+  stops its shard (its interpreter cannot be shown); that needs the user's decision.
+- Families are not balanced in difficulty; the primary weighs tasks equally; per-family results are descriptive.
+- Excluded: arms A, E and PRISM_LSP; a second model; JavaScript tasks; any composite quality score.
+
+### 13. After the freeze
+
+Nothing above changes for this study. A change found necessary before or during the runs is a protocol deviation:
+recorded in a new subsection here with its reason, what it changes and its assessed impact, before any result is
+interpreted.
+
+### 14. The freeze record (2026-11-30)
+
+Recorded after every validation passed: the 160 admission dry runs under the pin (section 11); the quality evaluator
+under the pin (section 8); the pre-flight of all 8 shards and of the main cell (`breadth/main_preflight.py`; report
+`breadth/main_preflight_report.json`: the task file, the 32 answer keys and the shards against this section; the
+cell's configuration; the cell's own task-and-shard code executed for every SHARD_ID; its order of operations; its
+per-run interpreter check executed on the 160 admission records, and stopping on a 3.12.3 record and on a missing one;
+a cut-off and resumed shard with no run started twice).
+
+| Item | Frozen value |
+|---|---|
+| Task list sha256 | `ccd9641d46a05977c5997c41deb2faeb098680d319c780589ab8c9b45d9e4b93` |
+| Task file sha256 | `b4e4f4f4be8e50d870ee2f499a48402bffb8c15d94f459fd35950c746d583fe4` |
+| Answer keys | 32, sha256 in section 3; git tree `4f732d6c4f66fcc0fc82a075805ff88f0e19c7e6` |
+| Shards | section 4; `breadth/main_shards.py` |
+| `src` tree | `2467f0e97ba9d40a55785e91d8467fc8b0256110` (unchanged since the pilot) |
+| `harness/experiments/r3` tree | `42bfebf80be9387ffbb772be3b342d520a436281` (unchanged since the pilot) |
+| Quality evaluator tree | `25c461f23c386ffe14f9a15c238ed2b9de70bbaf` (the frozen one) |
+| Python | uv-managed CPython 3.12.13 (uv 0.13.10), executable sha256 `021044895e95be79dc2f110367607e684119afbc8ce75f6f0eec94844e0acec7` |
+| Main cell | `kaggle/r4_breadth_main_cell.py`, file sha256 `3a736c09a0484a8583b29917c5e47dbda6c48138614a2ee57199dde90d29c958`; **not pinned** (`CODE_COMMIT`, `CODE_TREES` = `SET_AT_PIN`) |
+| Main cell configuration sha256 | `f7f4ec22370bf69bb8f224a2e1dd9e8c70ca65908523a8451eee3d3e3671e132` as frozen (code unset); without the code commit and trees `8ef151d3e343dfcede2db9eb9debccf6dab905744444c634848edbb9f4f63113`, which pinning must leave unchanged |
+| Quality cell | `kaggle/r4_quality_eval_cell.py`, file sha256 `87114f32dff09a47e034fa9b29a4d00aeca20b0bc8b0db854617dcbb48a812d4`; not pinned (`EVAL_COMMIT` set at use) |
+
+The exact code commit and its `src` and `harness` trees are recorded when the user approves pinning the main cell;
+pinning sets only `CODE_COMMIT` and `CODE_TREES`. **The main cell is not pinned, and none of the 192 runs has been
+launched;** each needs the user's separate approval.

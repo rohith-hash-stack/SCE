@@ -6,7 +6,7 @@
 - This is the design, not the pre-registration. The frozen amendment, with the final task list and its hash, is
   written into `AMENDMENTS.md` after the tasks are mined and admitted, and before any run of this design.
 - **Done:** step 1, the edit-fix rule (section 3), is implemented and tested.
-- **Done:** step 2, the 32 tasks are mined and admitted (`TASKS.md`), not frozen. Both findings of the first
+- **Done:** step 2, the 32 tasks are mined and admitted (`TASKS.md`; frozen 2026-11-30, below). Both findings of the first
   admission are resolved: the gateway now tracks every family (`GATEWAY.md`), and the rename prompts are reworded.
   160 of 160 dry runs pass on the final code.
 - **Decided by the user since (2026-11-29;** `AMENDMENT_DRAFT.md` **sections 1 and 1b):** the GO/NO-GO thresholds (section 8);
@@ -16,11 +16,17 @@
   secondary (section 7).
 - **Decided by the user, 2026-11-30:** departures 1–4 accepted (`TASKS.md` section 3); repository test breakage
   reported as a separate descriptive quality finding per arm, not an outcome; the quality evaluator frozen
-  (`QUALITY_FREEZE.md`). The main experiment is not frozen.
+  (`QUALITY_FREEZE.md`). (The main experiment was frozen later the same day; below.)
 - **Decided by the user, 2026-11-30 (after the pilot's report):** the pilot's ceiling effect accepted as a pilot
   limitation, with the 32 held-out tasks kept unchanged; **3 seeds** (401–403), 192 runs, as the pre-registered seed
   rule selected (section 8). Recorded in `AMENDMENT_DRAFT.md` section 4. The main-study freeze package:
-  `MAIN_FREEZE_PACKAGE.md` (prepared, not frozen).
+  `MAIN_FREEZE_PACKAGE.md`.
+- **FROZEN, 2026-11-30:** the main experiment's design, task file (with its 8 shards), answer keys, arms, model,
+  flags, limits, seeds, outcomes and analysis are frozen in `AMENDMENTS.md` (the breadth study's section), which
+  is the reference where this document differs. The task environments' Python is pinned to uv-managed CPython
+  3.12.13 (the user's Option 1; `AMENDMENTS.md` section 5a). The 160 admission dry runs were re-run under the pin:
+  160 of 160 identical to 28 November. **The main cell is not pinned and no main-study run has been launched**; each
+  needs the user's separate approval.
 - **The pilot** (step 3): pinned and run, 12 of 12 runs (2026-11-29; `PILOT.md`, `reports/r4/breadth_pilot_report.json`);
   its quality evaluation in `QUALITY_PILOT_REPORT.md`.
 - **No model has run any task of this design.**

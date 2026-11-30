@@ -1,7 +1,8 @@
-# The breadth study's amendment: DRAFT, not frozen (2026-11-29)
+# The breadth study's amendment: the working draft (2026-11-29); frozen 2026-11-30 in `AMENDMENTS.md`
 
-**Status:** a draft. It becomes the breadth study's section of `AMENDMENTS.md` only with the user's explicit approval,
-after the pilot's report. Nothing here is frozen; the main study (192 runs) is not authorized.
+**Status:** **frozen on the user's approval, 2026-11-30**, as the breadth study's section of `AMENDMENTS.md`, which is
+the frozen text where it and this draft differ (with the shard plan, the answer keys' sha256, the Python pin and the
+admission re-run). The main cell is not pinned and no main-study run has been launched.
 
 **Written since the pilot:** the pilot's results and the seed and ceiling decisions (section 4). **Still to write at the
 freeze:** the pinned environment and the main-study cell; the final task file (with its `shards`) and its sha256
@@ -27,7 +28,7 @@ freeze:** the pinned environment and the main-study cell; the final task file (w
 
 | # | Decision | Implemented |
 |---|---|---|
-| 1 | Accepted: a per-run environment record, `final_state/<run>.env.json` (Python, **uv's version**, platform, install steps, `uv pip freeze`). uv is **not pinned**; its version is recorded | `r4/final_state.py` |
+| 1 | Accepted: a per-run environment record, `final_state/<run>.env.json` (Python, **uv's version**, platform, install steps, `uv pip freeze`). uv is **not pinned**; its version is recorded. *Since 2026-11-30 (Option 1): the main and quality cells pin uv 0.13.10 and the task environments' Python to uv-managed CPython 3.12.13; the record adds `python_base_executable` (`AMENDMENTS.md` section 5a)* | `r4/final_state.py`, `r4/pyruntime.py` |
 | 2 | Accepted: earlier attempts kept in `OUT/attempts/<run>.<n>/`, never overwritten or deleted | `r3/attempts.py` |
 | 3 | Accepted: a run resumed after its loop is scored on its recorded final state, or refused; never on its start state | `r3/attempts.py`, `r3/runner.py` |
 | 4 | Accepted: the primary counting rule (section 3) | `breadth/counting.py` |

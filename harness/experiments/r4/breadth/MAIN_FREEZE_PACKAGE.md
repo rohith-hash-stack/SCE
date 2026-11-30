@@ -1,9 +1,13 @@
-# The breadth study's main-study freeze package (prepared 2026-11-30; NOT frozen)
+# The breadth study's main-study freeze package (prepared 2026-11-30; FROZEN 2026-11-30)
 
-**Status:** prepared for the user's review. **Nothing here is frozen.** The main experiment is not frozen, no
-main-study Kaggle cell exists or is pinned, and no main-study run has been launched. Freezing, building and pinning the
-cell, and running it, each need the user's separate approval. Machine-readable companion: `MAIN_FREEZE_PACKAGE.json`
-(the design values and the sha256 of all 32 answer keys).
+**Status: FROZEN (2026-11-30)** on the user's approvals (the freeze and its four resolutions; the Python pin, Option 1;
+and the authorization to complete the preparation and record the freeze once every validation passed). The frozen
+text is `AMENDMENTS.md`, the breadth study's section; the final hashes and the validation are in section 6 below.
+**The main cell (`kaggle/r4_breadth_main_cell.py`) is NOT pinned, and no main-study run has been launched**: each
+needs the user's separate approval. Sections 1–5 are the package as prepared for the decision, kept as they were
+(their "to be", "proposal" and "not started" describe that moment). Machine-readable companion:
+`MAIN_FREEZE_PACKAGE.json` (the design values, the 32 answer keys' sha256, the shards, the Python pin, the cells'
+hashes).
 
 ## 1. The design to be frozen (as documented and decided)
 
@@ -63,7 +67,7 @@ cell, and running it, each need the user's separate approval. Machine-readable c
 6. **Not a discrepancy, for awareness:** the 0.806 power is about one simulation standard error (0.0063) above 0.80;
    the rule is applied as pre-registered (decision 9).
 
-### 3a. The task environments' Python (user's Option 1, 2026-11-30; implemented, not yet part of a recorded freeze)
+### 3a. The task environments' Python (user's Option 1, 2026-11-30; implemented; frozen with the rest, section 6)
 
 `r3/pybuild.py` asks uv for `-p 3.12`, which took the system 3.12.3 on Kaggle and here, or a uv-managed 3.12 when
 one was present; `bd-signature-01`'s answer key failed on 3.12.3 (`test_body_part_reader_payload_write`, a
@@ -104,3 +108,19 @@ Each step below is a proposal; steps 1–5 need the freeze approval, step 6 the 
    key; its results are not read until the primary analysis is complete.
 8. **The frozen analysis** (`DESIGN.md` 8), the report, the quality evaluation reported per arm and dimension beside
    it, never in it.
+
+## 6. The freeze, recorded (2026-11-30)
+
+The frozen text is `AMENDMENTS.md`, the breadth study's section (sections 1–14). Validation before it was recorded:
+
+| Check | Result |
+|---|---|
+| Admission dry runs, under the Python pin | 160 of 160 `ok`; none missing, extra or duplicated; outcome, `ok` and turns identical to 28 November for all 160; every run on the pinned interpreter, both arms (`admission/dry_runs_pinned_python.json`) |
+| `bd-signature-01` | its answer key resolves in both arms (14 and 11 turns), as on 28 November |
+| Quality evaluator freeze | sources, harness dependencies (`r3/pybuild.py`, `runner.py`, `shared_tools.py`, `jsbuild.py`), lock and rules equal to `QUALITY_FREEZE.json`; tree `25c461f2…`; its 20 unit tests pass |
+| Quality cell under the pin | `freeze_check` `match`; 12 of 12 pilot runs, 96 of 96 checks; the same 111 findings; `coverage.json` equal; runtime gate passes pinned, stops with a 3.12.3 beside it (`quality_pinned_python_validation.json`, `quality_cell_check.py`) |
+| Eight shards and the main cell (`main_preflight.py`, `main_preflight_report.json`) | 32 tasks, 4 families of 8; 32 answer keys equal; 192 runs, 24 per shard, every task × seed × arm once; shard k the k-th task of each family; 12 blocks per shard, arms alternating (48 first each); the cell's own shard code gives the plan for every SHARD_ID; model, flags, turn cap 60, budget 1,000,000, seeds, Python 3.12.13 and uv 0.13.10 as frozen; the runtime check before any run; the per-run check after every block and on restored runs, passing the 160 admission records and stopping on a 3.12.3 or a missing record; every pre-run stop pushes a `STOPPED` note; a cut-off shard resumes with no run started twice |
+
+**Final hashes:** in `AMENDMENTS.md` section 14 and `MAIN_FREEZE_PACKAGE.json` (`tasks_sha256`, `tasks_file_sha256`,
+`answer_keys`, `answer_keys_tree`, `shards`, `python_runtime`, `main_cell`, `quality_cell`, `code_trees_at_freeze`).
+**Not done, by the approval's boundary:** pinning the main cell, and launching any of the 192 runs.

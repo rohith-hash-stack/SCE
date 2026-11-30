@@ -194,3 +194,12 @@ evaluator's `freeze_check` and the Kaggle cell's tree check make an unrecorded c
   `reports/r4/breadth_pilot_quality/`.
 - **2026-11-30:** the preamble's "pending task-selection departures 1–4" were accepted by the user after this freeze
   (`TASKS.md` section 3); the evaluator does not depend on them.
+
+**Protocol note, 2026-11-30 (the user's instruction; the evaluator unchanged):** the quality cell
+(`kaggle/r4_quality_eval_cell.py`) uses the main study's Python pin (`r4/pyruntime.py`): the tools' environment and
+every task environment A2 rebuilds get uv-managed CPython 3.12.13 only (uv 0.13.10), checked before the evaluation
+(on a failure nothing is evaluated and `<STAGE>_quality_STOPPED/STOPPED.json` is pushed) and after it
+(`RUNTIME_MISMATCH.json` on a difference). The freeze record's `tool_python` "3.12" is kept; the freeze validation ran
+the tools on 3.12.3. Under the pin, on the 12 pilot runs: `freeze_check` `match`, 96 of 96 checks `ok`, the same 111
+findings, `coverage.json` equal (`quality_pinned_python_validation.json`; `AMENDMENTS.md`, the breadth study's
+section 8). No frozen file, hash or setting changed, so this is not a protocol deviation of the evaluator.

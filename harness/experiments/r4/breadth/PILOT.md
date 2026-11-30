@@ -11,6 +11,10 @@ development tasks, two experimental arms, and one seed." The same message accept
 **Not authorized:** the 192-run main study, and freezing the task list or the amendment. Both wait for the user's next
 approval, after the pilot's report and the amendment are presented.
 
+**Since (2026-11-30):** the main study is frozen (`AMENDMENTS.md`, the breadth study's section); its cell is not pinned
+and no main-study run has been launched. The pilot's task environments ran on the system CPython 3.12.3 (its records);
+the main study's are pinned to uv-managed CPython 3.12.13 (`AMENDMENTS.md` section 5a).
+
 ## 1. What the pilot is for
 
 It checks, before the freeze:

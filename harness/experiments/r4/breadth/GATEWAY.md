@@ -2,7 +2,8 @@
 
 **Status:** implemented and tested; validated on all 32 tasks, 160 of 160 dry runs passing (section 5). Approved by
 the user to proceed: "Extend and validate the gateway, correct and revalidate the six prompts, then present the updated
-task list and experiment details for review before the pilot and freeze." Not frozen.
+task list and experiment details for review before the pilot and freeze." Frozen with the main study, 2026-11-30
+(`AMENDMENTS.md`, the breadth study's section).
 
 ## 1. Why
 

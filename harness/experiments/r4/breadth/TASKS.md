@@ -1,4 +1,4 @@
-# The breadth study's tasks: 32 admitted, not yet frozen (2026-11-28, revised)
+# The breadth study's tasks: 32 admitted, frozen 2026-11-30 (2026-11-28, revised)
 
 **Status:**
 - Step 2 of `DESIGN.md` (mine and admit) is done. All 32 tasks passed every admission check, on the gateway extended
@@ -6,8 +6,10 @@
 - **Revised since the first admission:** the 8 rename prompts reworded (finding 2); bd-delete-02 excluded and replaced by
   bd-delete-10 (departure 5).
 - **Departures 1–6 accepted by the user** (section 3; 1–4 on 2026-11-30).
-- **Not frozen.** The list, its sha256 and the analysis go into `AMENDMENTS.md` only with the user's approval (step 4).
-  Nothing in this file has been run by a model.
+- **Frozen (2026-11-30)** in `AMENDMENTS.md` (the breadth study's section): the task list's sha256 `ccd9641d…`
+  (unchanged), the file's sha256 with its shard plan `b4e4f4f4…`, and all 32 answer keys' sha256. The admission dry
+  runs were re-run under the Python pin: 160 of 160 identical (`admission/dry_runs_pinned_python.json`). Nothing in
+  this file has been run by a model.
 
 | | |
 |---|---|
