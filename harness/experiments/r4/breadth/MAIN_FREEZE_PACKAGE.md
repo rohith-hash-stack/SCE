@@ -63,6 +63,18 @@ cell, and running it, each need the user's separate approval. Machine-readable c
 6. **Not a discrepancy, for awareness:** the 0.806 power is about one simulation standard error (0.0063) above 0.80;
    the rule is applied as pre-registered (decision 9).
 
+### 3a. The task environments' Python (user's Option 1, 2026-11-30; implemented, not yet part of a recorded freeze)
+
+`r3/pybuild.py` asks uv for `-p 3.12`, which took the system 3.12.3 on Kaggle and here, or a uv-managed 3.12 when
+one was present; `bd-signature-01`'s answer key failed on 3.12.3 (`test_body_part_reader_payload_write`, a
+`unittest.mock` difference) and resolved on 3.12.13. The main study now pins exactly uv-managed CPython 3.12.13 (uv
+0.13.10), fail-closed, for every run in both arms, by `r4/pyruntime.py` (uv's discovery restricted through the runs'
+environment; `pybuild.py` and every other quality-freeze dependency unchanged). The main cell checks the runtime
+before any run and each run's environment record after every block (`final_state.py` now records
+`python_base_executable`). Validation: the 160 admission dry runs re-run under the pin all pass with the same
+outcome and turns as `admission/dry_runs.json`, every run on the pinned interpreter
+(`admission/dry_runs_pinned_python.json`). Open: whether the quality cell's A2 re-builds use the same pin.
+
 ## 4. What the freeze would fix (once approved)
 
 The amendment (`AMENDMENT_DRAFT.md`, sections 1–4, with sections 1 and 2 of this package) copied into `AMENDMENTS.md`
