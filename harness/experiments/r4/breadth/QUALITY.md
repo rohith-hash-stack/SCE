@@ -1,8 +1,14 @@
 # The breadth study's isolated quality evaluation (2026-11-29)
 
-**Status:** built and validated on the 12 pilot runs (`QUALITY_PILOT_REPORT.md`), at the user's request of
-2026-11-29. It is **not** part of the study's pre-registration, not frozen, and not in the main study's cell. Its
-integration into the main study is a proposal (`QUALITY_PILOT_REPORT.md` section 12) awaiting the user's decision.
+**Status:** built and validated on the 12 pilot runs (`QUALITY_PILOT_REPORT.md`). **Frozen** for the main study
+(user's decision 2, 2026-11-30): the frozen commit, trees, file hashes, tools and settings are in
+`QUALITY_FREEZE.md` and `QUALITY_FREEZE.json`; after the freeze, any change is a protocol deviation (section 10).
+The freeze is of the quality evaluation only: the main experiment is not frozen, and no main-study cell exists.
+
+**The user's decision 1 (2026-11-30, option B):** the repository's own test suite after a run (section 3, A2) is a
+**separate descriptive quality finding, reported per arm**. It is not an outcome: the primary `score.resolved` and
+the secondary `resolved_and_completed` are unchanged, and no outcome such as "resolved and the repository's tests
+load" exists.
 
 ## 1. What it is, and what it may never do
 
@@ -17,6 +23,7 @@ A separate, post-execution stage: `harness/experiments/r4/quality/` (`evaluate.p
 | affects the experiment | a separate process (and, on Kaggle, a separate CPU session: `kaggle/r4_quality_eval_cell.py`), in temporary worktrees of its own clones; its tools in their own virtual environment |
 | combines dimensions | no composite score; no GO/NO-GO rule; each check is counted on its own |
 | counts missing evidence as no findings | every check has a status (`ok`, `missing_artifact`, `error`, `skipped`, `not_applicable`); per-arm counts cover only `ok` runs, and the coverage table lists the rest |
+| confuses an incomplete run with a clean one | every planned run has an `artifact_state`: `complete` (score file, transcript, final-state record, both patches with their recorded sha256, environment record), `incomplete` (some of these; which ones is given), `missing` (no score file, transcript or final-state record), `failed` (outcome `error`, or `final_state/<run>.error.json`); a malformed final-state record fails that run's state checks only |
 
 **Failing independently:** each check of each run is wrapped and records its own status and reason; an exception
 anywhere in a task's rebuild marks that task's state-based checks `error` and moves on; the process exits 0 whatever
@@ -42,6 +49,15 @@ Both arms of a task are judged against the **same** START, the same GOLD, the sa
 | A3, scope | files changed against the reference's; test files changed; lines added and removed; lines differing only in whitespace | files outside the reference, reference files unchanged: info; whitespace churn: low |
 
 GOLD's result for every regression is attached (`gold`): a regression GOLD also has follows from the task itself.
+
+**Repository test health** (`quality.json` `repository_test_health`, `summary.md`), per arm, over the runs whose A2
+is `ok` (the others listed apart, never counted as healthy): runs with test files that no longer load, and how many
+files; regressions, and in how many runs; tests removed; and the **resolved runs with repository test breakage**
+(test files not loading, or regressions). Why it is separate from resolution: `score.resolved` runs the task's own
+tests on the scorer's tree, where the scored test files are restored to the developer's version and the hidden patch
+applied (`restore_scored_tests`); a test file the agent broke and the hidden patch replaces is never seen by it. A2
+runs the repository's test files as the agent left them. The two answer different questions (was the task done; is
+the repository's suite still healthy), so neither replaces the other, and the second stays descriptive.
 
 ## 4. Dimension B: code quality and security
 
@@ -96,23 +112,44 @@ its output kept apart from the deterministic checks and never combined with them
 
 ## 7. Outputs (`OUT_DIR`)
 
-`quality.json` (everything: versions, settings, per-task state, per-run checks with metrics and findings, coverage,
-per-arm counts, `inputs_unchanged`); `findings.jsonl` (one per line: task, arm, seed, run, dimension, check, rule,
+`quality.json` (everything: versions, the freeze check, settings, the shard, per-task state, per-run artifact
+state and checks with metrics and findings, coverage, per-arm counts, repository test health, `inputs_unchanged`); `findings.jsonl` (one per line: task, arm, seed, run, dimension, check, rule,
 file, line, severity, status, evidence, and `gold` or `reference_also_introduces_rule` where relevant);
-`coverage.json`; `summary.md`. On Kaggle also `cell_run.json` (the commits, the tool versions, the exit status, the
+`coverage.json` (status counts per check and arm, artifact states, missing artifacts, recording errors); `summary.md`
+(the per-arm tables, repository test health, artifact states, the freeze check, every finding). Test-output evidence
+has the temporary worktree's path replaced by `<worktree>`, so `findings.jsonl` is reproducible byte for byte. On
+Kaggle also `cell_run.json` (the commits, the tool versions, the exit status, the
 time).
 
 ## 8. Running it
 
     python -B -m harness.experiments.r4.quality.evaluate RESULTS_DIR TASKS.json OUT_DIR NAME=CLONE ... \
-        --cache DIR --gold GOLD_DIR [--tool-python PY] [--max-files 12] [--no-tests] [--mypy] [--deadline SECS]
+        --cache DIR --gold GOLD_DIR --tool-python PY [--shard K] [--freeze-record QUALITY_FREEZE.json] \
+        [--max-files 12] [--no-tests] [--mypy] [--deadline SECS]
+
+`--shard K` evaluates only the task file's `shards[K]` (a shard's own results folder, without every other shard's
+runs appearing as missing); an unknown shard is refused. `--freeze-record` compares the running evaluator (its
+sources' sha256, the tools' versions, the rules) with the freeze record: `freeze_check` is `match` or `DEVIATION`
+with the differences. The tools: `requirements.lock` (hashed), in an environment of their own.
 
 On Kaggle: `kaggle/r4_quality_eval_cell.py`, prepared and not pinned (`EVAL_COMMIT` to be set at use), in a
-CPU-only session after the results are pushed; it copies the results folder out of the branch read-only, installs
-the four tools at the pinned versions in their own environment, and pushes only `reports/r4/<STAGE>_quality/`.
+CPU-only session after the results are pushed. It stops unless the evaluator at `EVAL_COMMIT` has the frozen tree;
+copies the results folder out of the branch read-only; installs the tools from `requirements.lock` with their
+hashes, in their own environment, and checks their versions against the freeze record; takes `--max-files` and mypy
+from the freeze record; and pushes only `reports/r4/<STAGE>_quality/`. For a main-study shard, `STAGE` is the
+shard's results folder, `TASKS` the frozen main task file (its `shards`, written at the main study's freeze), `GOLD`
+`breadth/gold/`, `SHARD` the shard's key.
 
 ## 9. Reproducibility
 
 Recorded in `quality.json` `versions`: the evaluator's commit, its folder's tree and each source file's sha256; the
 Python of the evaluator and of the tools; ruff, bandit, radon, mypy, uv, git; the platform and CPU count; the rules.
 Per task: the environment's freeze hash, to compare with the run's own (`final_state/<run>.env.json`).
+
+## 10. After the freeze
+
+The evaluator's implementation (the `harness/experiments/r4/quality` tree, with `requirements.lock`), its rules and
+settings, and this methodology are fixed for the main study (`QUALITY_FREEZE.md`). A correction found necessary
+afterwards is made only as a **protocol deviation**: recorded with its reason, the commit, what it changes and its
+assessed impact on the findings, before any quality result of the main study is interpreted; the frozen evaluator's
+results are kept and reported beside the corrected ones.

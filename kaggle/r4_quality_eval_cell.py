@@ -11,7 +11,11 @@
 # CPU only: no GPU, no model. Run it in its own Kaggle session (Accelerator: None), after the results are pushed.
 # Settings: Internet ON, secret GITHUB_TOKEN. Paste this whole file into ONE Kaggle notebook cell and Run.
 #
-# Status: prepared, NOT pinned. EVAL_COMMIT names the evaluator's code; the tool versions below are fixed.
+# Status: prepared, NOT pinned. EVAL_COMMIT must name a commit whose harness/experiments/r4/quality tree is the frozen
+# one (breadth/QUALITY_FREEZE.json); the cell stops otherwise. The tools are installed from the frozen, hashed
+# requirements.lock into their own environment, and their versions checked against the freeze record.
+# For a main-study shard: STAGE = that shard's results folder, TASKS = the frozen main task file, GOLD = breadth/gold,
+# SHARD = the shard's key in the task file's `shards` (QUALITY.md section 8).
 # A failure of this cell (or of any check) leaves the experiment's results untouched; it is reported in its folder.
 # ============================================================
 
@@ -30,10 +34,10 @@ EXPECTED_GITHUB_USER = "rohith-hash-stack"
 STAGE = "breadth_pilot"               # the results folder to evaluate: reports/r4/<STAGE>
 TASKS = "harness/experiments/r4/breadth/pilot.json"
 GOLD = "harness/experiments/r4/breadth/pilot_gold"
-TOOLS = {"ruff": "0.8.4", "bandit": "1.8.0", "radon": "6.0.1", "mypy": "1.13.0"}
+SHARD = None                          # None: every planned run of TASKS; else one key of its `shards`
+FREEZE_RECORD = "harness/experiments/r4/breadth/QUALITY_FREEZE.json"
+LOCK = "harness/experiments/r4/quality/requirements.lock"
 TOOL_PYTHON = "3.12"
-MAX_FILES = 12                        # test files per task for the wider regression check
-MYPY = False                          # optional (QUALITY.md section 6)
 DEADLINE_H = 3.0                      # checks not started by then are recorded as skipped
 WORK = "/kaggle/working"
 SCE_DIR = f"{WORK}/SCE"
@@ -88,6 +92,13 @@ run(["git", "fetch", "-q", "origin", BRANCH], cwd=SCE_DIR, env=GIT_ENV)
 run(["git", "checkout", "-q", "-f", "--detach", EVAL_COMMIT], cwd=SCE_DIR)
 quality_tree = run(["git", "rev-parse", "HEAD:harness/experiments/r4/quality"], cwd=SCE_DIR,
                    capture=True).stdout.strip()
+freeze = json.load(open(os.path.join(SCE_DIR, FREEZE_RECORD)))
+if quality_tree != freeze["tree"]:
+    abort(f"the evaluator at {EVAL_COMMIT[:8]} (tree {quality_tree}) is not the frozen one ({freeze['tree']}); "
+          "running another evaluator is a protocol deviation that needs the user's decision")
+TOOLS = freeze["tools"]
+MAX_FILES, MYPY = freeze["settings"]["max_files"], freeze["settings"]["mypy"]     # the frozen settings
+print(f"[ok] the frozen evaluator: tree {quality_tree}", flush=True)
 
 print(f"[setup] the results to evaluate: origin/{BRANCH}:reports/r4/{STAGE}", flush=True)
 shutil.rmtree(INPUTS, ignore_errors=True)
@@ -111,8 +122,8 @@ env.pop("GITHUB_TOKEN", None)
 print("[setup] the quality tools, pinned, in their own environment", flush=True)
 TOOL_VENV = f"{BIG}/toolvenv"
 run(["uv", "venv", "-q", "-p", TOOL_PYTHON, TOOL_VENV], env=env)
-run(["uv", "pip", "install", "-q", "-p", f"{TOOL_VENV}/bin/python", *[f"{k}=={v}" for k, v in TOOLS.items()]],
-    env=env)
+run(["uv", "pip", "install", "-q", "-p", f"{TOOL_VENV}/bin/python", "--require-hashes", "-r",
+     os.path.join(SCE_DIR, LOCK)], env=env)
 for k, v in TOOLS.items():
     got = run([f"{TOOL_VENV}/bin/python", "-m", k, "--version"], capture=True, check=False).stdout
     if v not in (got or ""):
@@ -133,14 +144,17 @@ os.makedirs(OUT, exist_ok=True)
 t = time.time()
 cmd = [sys.executable, "-B", "-m", "harness.experiments.r4.quality.evaluate", INPUTS, f"{BIG}/tasks.json", OUT,
        *clones, "--cache", f"{BIG}/cache", "--gold", f"{BIG}/gold", "--tool-python", f"{TOOL_VENV}/bin/python",
-       "--max-files", str(MAX_FILES), "--deadline", str(int(DEADLINE_H * 3600)), *(["--mypy"] if MYPY else [])]
+       "--max-files", str(MAX_FILES), "--deadline", str(int(DEADLINE_H * 3600)), *(["--mypy"] if MYPY else []),
+       *(["--shard", str(SHARD)] if SHARD is not None else []),
+       "--freeze-record", os.path.join(SCE_DIR, FREEZE_RECORD)]
 try:
     r = subprocess.run(cmd, cwd=SCE_DIR, env=env, timeout=int(DEADLINE_H * 3600) + 1800)
     rc = r.returncode
 except subprocess.TimeoutExpired:
     rc = "timeout"
 json.dump({"eval_commit": EVAL_COMMIT, "quality_tree": quality_tree, "results_commit": results_commit,
-           "stage": STAGE, "tools": TOOLS, "tool_python": TOOL_PYTHON, "max_files": MAX_FILES, "mypy": MYPY,
+           "stage": STAGE, "shard": SHARD, "tools": TOOLS, "tool_python": TOOL_PYTHON, "max_files": MAX_FILES,
+           "mypy": MYPY,
            "rc": rc, "seconds": round(time.time() - t, 1), "cell_seconds": round(time.time() - T0, 1)},
           open(f"{OUT}/cell_run.json", "w"), indent=1)
 print(f"[run] rc {rc} in {time.time() - t:.0f}s", flush=True)

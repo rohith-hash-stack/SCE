@@ -165,6 +165,12 @@ def load_run(results: str, rid: str) -> dict:
             run[k] = None
             run["artifacts"][k] = f"unreadable: {exc}"[:200]
     rec = run["final_record"]
+    need = ("parent", "start_tree", "final_tree", "final_files", "start_patch", "final_patch")
+    if rec is not None and not (isinstance(rec, dict) and all(k in rec for k in need)
+                                and all(isinstance(rec[k], dict) and "file" in rec[k] and "sha256" in rec[k]
+                                        for k in ("start_patch", "final_patch"))):
+        run["final_record"] = rec = None
+        run["artifacts"]["final_record"] = "malformed"
     for kind in ("start", "final"):
         run[f"{kind}_patch"] = None
         if rec:
@@ -178,7 +184,27 @@ def load_run(results: str, rid: str) -> dict:
                 run["artifacts"][f"{kind}_patch"] = "absent"
         else:
             run["artifacts"][f"{kind}_patch"] = "absent (no final record)"
+    run["artifact_state"], run["artifact_state_reason"] = artifact_state(run)
     return run
+
+
+def artifact_state(run: dict) -> tuple[str, str]:
+    """`missing` (no score file, transcript or final-state record), `failed` (the run's outcome is `error`, or its
+    final-state recording failed: `final_state/<run>.error.json`), `complete` (score file, transcript, final-state
+    record, both patches with their recorded sha256, environment record), or `incomplete` (anything else); with the
+    reason."""
+    a = run["artifacts"]
+    if all(a.get(k) != "present" for k in ("score", "transcript", "final_record")):
+        return "missing", "no score file, transcript or final-state record"
+    if (run.get("score") or {}).get("outcome") == "error":
+        return "failed", "the run's outcome is error (the model call failed inside the loop)"
+    if a.get("record_error") == "present":
+        return "failed", "the final-state recording failed (final_state/<run>.error.json)"
+    lacking = [k for k in ("score", "transcript", "final_record", "start_patch", "final_patch", "env_record")
+               if a.get(k) != "present"]
+    if lacking:
+        return "incomplete", ", ".join(f"{k}: {a.get(k, 'absent')}" for k in lacking)
+    return "complete", ""
 
 
 def _need(run, *keys):
@@ -197,7 +223,8 @@ def _static_pair(tool_py, start_dir, final_dir, files_start, files_final, which)
     return new, matched, len(b), len(a)
 
 
-def evaluate(results, tasks_path, out, clones, cache, gold_dir, tool_py, max_files, tests, mypy, deadline):
+def evaluate(results, tasks_path, out, clones, cache, gold_dir, tool_py, max_files, tests, mypy, deadline,
+             shard=None, freeze_record=None):
     t0 = time.time()
     results, out = os.path.abspath(results), os.path.abspath(out)
     if out == results or out.startswith(results + os.sep):
@@ -206,8 +233,12 @@ def evaluate(results, tasks_path, out, clones, cache, gold_dir, tool_py, max_fil
     before = digests(results)
     doc = json.load(open(tasks_path))
     tasks = {t["id"]: t for t in doc["tasks"]}
-    planned = sorted({(tid, seed, arm) for sh in doc["shards"].values() for tid, seed, arm in sh})
+    if shard is not None and str(shard) not in doc["shards"]:
+        raise SystemExit(f"shard {shard} is not in the task file's shards {sorted(doc['shards'])}")
+    shards = [doc["shards"][str(shard)]] if shard is not None else list(doc["shards"].values())
+    planned = sorted({(tid, seed, arm) for sh in shards for tid, seed, arm in sh})
     vers = versions(tool_py)
+    freeze = freeze_check(vers, freeze_record) if freeze_record else {"status": "not checked"}
     per_run: dict[str, dict] = {}
     task_info: dict[str, dict] = {}
     by_task: dict[str, list] = {}
@@ -220,7 +251,8 @@ def evaluate(results, tasks_path, out, clones, cache, gold_dir, tool_py, max_fil
         loaded = {rid: load_run(results, rid) for rid, _, _ in runs}
         for rid, arm, seed in runs:
             per_run[rid] = {"run": rid, "task": tid, "arm": arm, "seed": seed, "artifacts": loaded[rid]["artifacts"],
-                            "checks": {}}
+                            "artifact_state": loaded[rid]["artifact_state"],
+                            "artifact_state_reason": loaded[rid]["artifact_state_reason"], "checks": {}}
         gold_path = os.path.join(gold_dir, f"{tid}.patch") if gold_dir else None
         gold = open(gold_path, "rb").read() if gold_path and os.path.exists(gold_path) else None
         gold_files = sorted({x.decode() for x in re.findall(rb"^diff --git a/(\S+) b/", gold or b"", re.M)})
@@ -425,12 +457,13 @@ def evaluate(results, tasks_path, out, clones, cache, gold_dir, tool_py, max_fil
         print(f"[quality] {tid}: done at {time.time() - t0:.0f}s", flush=True)
     after = digests(results)
     rep = {"format": FORMAT, "results": results, "tasks_file": tasks_path, "tasks_sha256": doc.get("tasks_sha256"),
-           "planned_runs": len(planned), "versions": vers, "settings": {"max_files": max_files, "tests": tests,
-                                                                        "mypy": mypy, "deadline": deadline},
+           "shard": shard, "planned_runs": len(planned), "versions": vers, "freeze_check": freeze,
+           "settings": {"max_files": max_files, "tests": tests, "mypy": mypy, "deadline": deadline},
            "inputs_unchanged": before == after, "inputs_files": len(before),
            "seconds": round(time.time() - t0, 1), "tasks": task_info, "runs": per_run}
     rep["coverage"] = coverage(per_run)
     rep["by_arm"] = by_arm(per_run)
+    rep["repository_test_health"] = repository_test_health(per_run)
     write(out, rep)
     return rep
 
@@ -458,7 +491,11 @@ def coverage(per_run: dict) -> dict:
             d[c["status"]] = d.get(c["status"], 0) + 1
     missing = {rid: {k: v for k, v in r["artifacts"].items() if v != "present" and k != "record_error"}
                for rid, r in per_run.items()}
-    return {"by_check": cov, "missing_artifacts": {k: v for k, v in missing.items() if v},
+    states: dict = {}
+    for r in per_run.values():
+        states.setdefault(r["arm"], {}).setdefault(r["artifact_state"], []).append(r["run"])
+    return {"by_check": cov, "artifact_states": states,
+            "missing_artifacts": {k: v for k, v in missing.items() if v},
             "record_errors": [rid for rid, r in per_run.items() if r["artifacts"].get("record_error") == "present"]}
 
 
@@ -480,6 +517,63 @@ def by_arm(per_run: dict) -> dict:
     return out
 
 
+def repository_test_health(per_run: dict) -> dict:
+    """The repository's own test suite after each run (A2), per arm: **a descriptive quality finding, never an
+    outcome** (user, 2026-11-29, decision 1, option B). `score.resolved` is the task's own tests on the scorer's tree
+    (the scored test files restored, the hidden patch applied); this is the repository's test files as the agent left
+    them. Over the runs whose A2 check is `ok`; the rest are counted apart, never as healthy."""
+    out: dict = {}
+    for rid, r in sorted(per_run.items()):
+        d = out.setdefault(r["arm"], {"runs": 0, "runs_evaluated": 0, "runs_not_evaluated": [],
+                                      "runs_with_test_files_not_loading": [], "test_files_not_loading": 0,
+                                      "runs_with_regressions": [], "regressions": 0, "runs_with_tests_removed": [],
+                                      "tests_removed": 0, "resolved_runs_evaluated": 0,
+                                      "resolved_runs_with_repository_test_breakage": []})
+        d["runs"] += 1
+        a2 = r["checks"].get("A2_regression") or {}
+        if a2.get("status") != "ok":
+            d["runs_not_evaluated"].append({"run": rid, "status": a2.get("status"), "reason": a2.get("reason")})
+            continue
+        d["runs_evaluated"] += 1
+        m = a2["metrics"]
+        resolved = ((r["checks"].get("A1_scored") or {}).get("metrics") or {}).get("resolved")
+        if m["files_failing_to_run"]:
+            d["runs_with_test_files_not_loading"].append(rid)
+            d["test_files_not_loading"] += m["files_failing_to_run"]
+        if m["regressions"]:
+            d["runs_with_regressions"].append(rid)
+            d["regressions"] += m["regressions"]
+        if m["removed_or_renamed"]:
+            d["runs_with_tests_removed"].append(rid)
+            d["tests_removed"] += m["removed_or_renamed"]
+        if resolved:
+            d["resolved_runs_evaluated"] += 1
+            if m["files_failing_to_run"] or m["regressions"]:
+                d["resolved_runs_with_repository_test_breakage"].append(
+                    {"run": rid, "test_files_not_loading": m["files_failing_to_run"],
+                     "regressions": m["regressions"]})
+    return out
+
+
+def freeze_check(vers: dict, record_path: str) -> dict:
+    """Compare this evaluator (its sources' sha256, the tools' versions, the rules) with the freeze record; any
+    difference is a protocol deviation to report (`QUALITY_FREEZE.md`)."""
+    try:
+        rec = json.load(open(record_path))
+    except (OSError, ValueError) as exc:
+        return {"status": "error", "reason": f"{type(exc).__name__}: {exc}"[:300]}
+    diffs = []
+    if rec.get("sources_sha256") != vers["evaluator_sources_sha256"]:
+        diffs.append("evaluator sources")
+    for tool, want in (rec.get("tools") or {}).items():
+        if want not in str(vers.get(tool) or ""):
+            diffs.append(f"{tool}: {vers.get(tool)!r}, frozen {want}")
+    if rec.get("rules") != vers["rules"]:
+        diffs.append("rules")
+    return {"status": "match" if not diffs else "DEVIATION", "differences": diffs, "record": record_path,
+            "frozen_commit": rec.get("commit"), "frozen_tree": rec.get("tree")}
+
+
 def write(out: str, rep: dict) -> None:
     rows = findings(rep["runs"])
     with open(os.path.join(out, "findings.jsonl"), "w") as fh:
@@ -499,6 +593,25 @@ def write(out: str, rep: dict) -> None:
             cells.append(f"{d['runs_evaluated']} / {d['runs_with_findings']} / " + "/".join(
                 str(d[s]) for s in SEVERITIES) if d else "not evaluated")
         lines.append(f"| {name} | " + " | ".join(cells) + " |")
+    lines += ["", "## Repository test health, per arm (a descriptive quality finding, not an outcome)", "",
+              "`score.resolved` checks the task's own tests on the scorer's tree (scored test files restored, hidden "
+              "patch applied); this is the repository's own test files as the agent left them (A2).", "",
+              "| Arm | Runs evaluated | With test files not loading | Regressions (runs) | Resolved runs with "
+              "breakage |", "|---|---|---|---|---|"]
+    for arm, d in sorted(rep["repository_test_health"].items()):
+        lines.append(f"| {arm} | {d['runs_evaluated']} of {d['runs']} | {len(d['runs_with_test_files_not_loading'])}"
+                     f" ({d['test_files_not_loading']} files) | {d['regressions']} "
+                     f"({len(d['runs_with_regressions'])}) | {len(d['resolved_runs_with_repository_test_breakage'])}"
+                     f" of {d['resolved_runs_evaluated']}: "
+                     + (", ".join(x["run"] for x in d["resolved_runs_with_repository_test_breakage"]) or "none")
+                     + " |")
+    states: dict = {}
+    for r in rep["runs"].values():
+        states.setdefault(r["arm"], {}).setdefault(r["artifact_state"], 0)
+        states[r["arm"]][r["artifact_state"]] += 1
+    lines += ["", "## Run artifacts (complete / incomplete / missing / failed)", ""]
+    lines += [f"- {arm}: {d}" for arm, d in sorted(states.items())]
+    lines += [f"- freeze check: {rep['freeze_check'].get('status')} {rep['freeze_check'].get('differences') or ''}"]
     lines += ["", "## Coverage (status counts per arm)", ""]
     for name, d in rep["coverage"]["by_check"].items():
         lines.append(f"- {name}: " + "; ".join(f"{a}: {v}" for a, v in sorted(d.items())))
@@ -527,11 +640,13 @@ def main(argv=None) -> int:
     p.add_argument("--no-tests", action="store_true")
     p.add_argument("--mypy", action="store_true")
     p.add_argument("--deadline", type=float, default=6 * 3600, help="seconds; checks not started by then are skipped")
+    p.add_argument("--shard", help="evaluate only this shard's planned runs (the task file's `shards` key)")
+    p.add_argument("--freeze-record", help="the freeze record (QUALITY_FREEZE.json) to check this evaluator against")
     a = p.parse_args(argv)
     clones = dict(x.split("=", 1) for x in a.clones)
     try:
         rep = evaluate(a.results, a.tasks, a.out, clones, a.cache, a.gold, a.tool_python, a.max_files,
-                       not a.no_tests, a.mypy, a.deadline)
+                       not a.no_tests, a.mypy, a.deadline, a.shard, a.freeze_record)
     except SystemExit:
         raise
     except Exception:
@@ -540,7 +655,8 @@ def main(argv=None) -> int:
         print("[quality] the evaluation failed; see evaluator_error.txt", flush=True)
         return 0
     print(json.dumps({"seconds": rep["seconds"], "inputs_unchanged": rep["inputs_unchanged"],
-                      "by_arm": rep["by_arm"]}, indent=1))
+                      "freeze_check": rep["freeze_check"], "artifact_states": rep["coverage"]["artifact_states"],
+                      "repository_test_health": rep["repository_test_health"]}, indent=1))
     return 0
 
 

@@ -65,8 +65,10 @@ def run_files(env, files: list[str], work: str) -> dict:
             out[f] = {"absent": True, "tests": {}}
             continue
         r = env.run_test(f)
-        out[f] = {"rc": r["rc"], "seconds": r["seconds"], "parsed": r["parsed"], "tests": r["tests"],
-                  "tail": r["tail"][-600:]}
+        tail = r["tail"][-600:]
+        for w in sorted({work, os.path.realpath(work)}, key=len, reverse=True):
+            tail = tail.replace(w, "<worktree>")          # the temporary path: outputs reproducible byte for byte
+        out[f] = {"rc": r["rc"], "seconds": r["seconds"], "parsed": r["parsed"], "tests": r["tests"], "tail": tail}
     return out
 
 

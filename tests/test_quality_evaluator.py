@@ -202,3 +202,60 @@ def test_response_hedged_and_scoped_test_claims():
     assert m["scoped_test_claims"] == ["tests/test_a.py", "tests/test_b.py"]
     assert [(x["check"], x["file"]) for x in f if x["severity"] != "info"] == [("scoped_test_claim_unverified",
                                                                               "tests/test_b.py")]
+
+
+def _rundict(**art):
+    return {"artifacts": {k: "present" for k in ("score", "transcript", "final_record", "start_patch", "final_patch",
+                                                 "env_record")} | art, "score": {"outcome": "resolved"}}
+
+
+def test_artifact_states():
+    assert evaluate.artifact_state(_rundict())[0] == "complete"
+    assert evaluate.artifact_state(_rundict(env_record="absent"))[0] == "incomplete"
+    assert evaluate.artifact_state(_rundict(score="absent", transcript="absent", final_record="absent"))[0] == \
+        "missing"
+    assert evaluate.artifact_state(_rundict(record_error="present"))[0] == "failed"
+    r = _rundict()
+    r["score"] = {"outcome": "error"}
+    assert evaluate.artifact_state(r)[0] == "failed"
+
+
+def test_malformed_final_record_fails_one_run_only(tmp_path):
+    (tmp_path / "final_state").mkdir()
+    (tmp_path / "final_state" / "t__A__1.final.json").write_text(json.dumps({"run": "t__A__1"}))
+    run = evaluate.load_run(str(tmp_path), "t__A__1")
+    assert run["artifacts"]["final_record"] == "malformed" and run["final_record"] is None
+
+
+def test_shard_restricts_planned_runs_and_unknown_shard_is_refused(tmp_path):
+    (tmp_path / "res").mkdir()
+    tasks = tmp_path / "t.json"
+    tasks.write_text(json.dumps({"tasks": [{"id": "t1", "repo": "r", "parent": "0" * 40}],
+                                 "shards": {"1": [["t1", 1, "A"]], "2": [["t1", 2, "A"]]}}))
+    rep = evaluate.evaluate(str(tmp_path / "res"), str(tasks), str(tmp_path / "q"), {}, "", None, sys.executable, 12,
+                            False, False, 60, shard="2")
+    assert list(rep["runs"]) == ["t1__A__2"] and rep["runs"]["t1__A__2"]["artifact_state"] == "missing"
+    with pytest.raises(SystemExit):
+        evaluate.evaluate(str(tmp_path / "res"), str(tasks), str(tmp_path / "q"), {}, "", None, sys.executable, 12,
+                          False, False, 60, shard="9")
+
+
+def test_repository_test_health_is_per_arm_and_never_counts_unevaluated_runs():
+    def run(arm, resolved, a2):
+        return {"arm": arm, "run": arm, "checks": {"A1_scored": {"status": "ok", "metrics": {"resolved": resolved}},
+                                                   "A2_regression": a2}}
+    m = {"files_failing_to_run": 2, "regressions": 0, "removed_or_renamed": 0}
+    h = evaluate.repository_test_health({"x": run("A", True, {"status": "ok", "metrics": m}),
+                                         "y": run("B", True, {"status": "error", "reason": "no env"})})
+    assert h["A"]["resolved_runs_with_repository_test_breakage"][0]["test_files_not_loading"] == 2
+    assert h["B"]["runs_evaluated"] == 0 and h["B"]["runs_not_evaluated"][0]["status"] == "error"
+
+
+def test_freeze_check_reports_a_deviation(tmp_path):
+    v = evaluate.versions(sys.executable)
+    rec = {"sources_sha256": v["evaluator_sources_sha256"], "tools": {}, "rules": v["rules"]}
+    (tmp_path / "f.json").write_text(json.dumps(rec))
+    assert evaluate.freeze_check(v, str(tmp_path / "f.json"))["status"] == "match"
+    rec["sources_sha256"] = {"evaluate.py": "0"}
+    (tmp_path / "f.json").write_text(json.dumps(rec))
+    assert evaluate.freeze_check(v, str(tmp_path / "f.json"))["status"] == "DEVIATION"
