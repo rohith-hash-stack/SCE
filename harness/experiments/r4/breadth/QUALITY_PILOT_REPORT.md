@@ -1,9 +1,15 @@
-# The isolated quality evaluation of the 12 pilot runs (2026-11-29)
+# The isolated quality evaluation of the 12 pilot runs (2026-11-29; revised 2026-11-30)
 
-**What:** the evaluator of `QUALITY.md` (`harness/experiments/r4/quality/`, commit `0cf7b635`), run once on
-`reports/r4/breadth_pilot/` (6 development tasks × BASELINE_LSP and PRISM_GW_C × seed 400). Output:
+**What:** the evaluator of `QUALITY.md` (`harness/experiments/r4/quality/`), run on `reports/r4/breadth_pilot/`
+(6 development tasks × BASELINE_LSP and PRISM_GW_C × seed 400). First run 2026-11-29 at commit `0cf7b635`; **re-run
+2026-11-30 with the frozen evaluator** (commit `e5d7c021`, `QUALITY_FREEZE.md`), whose output replaces the first in
 `reports/r4/breadth_pilot_quality/` (`quality.json`, `findings.jsonl` with 111 findings, `coverage.json`,
-`summary.md`).
+`summary.md`). The pre-freeze corrections changed no finding (section 9).
+
+**The user's decisions of 2026-11-30:** (1) **option B**: repository test breakage is a separate, descriptive quality
+finding reported per arm (section 1b), not an outcome; `score.resolved` and `resolved_and_completed` are unchanged.
+(2) The quality evaluator is **frozen** before any main-study result is unblinded (`QUALITY_FREEZE.md`); the freeze is
+of the quality evaluation only, not of the main experiment.
 
 **What it did not do:** no agent was run; no score file, transcript, final-state record or classification was
 changed (every one of the 101 input files has the same sha256 before and after: `inputs_unchanged: true`); the
@@ -29,9 +35,49 @@ runs. No test was flaky (no difference between the two runs at any state).
 | r4s-delete-09, PRISM_GW_C | **True** | **14 regressions** in 4 files (`NameError` on `Empty`, used without an import where the agent replaced `Dependency`; 8 of the 14 pass with the reference, 6 are tests the reference removes), **1 file no longer imports** (`tests/unit/test_plugins/test_base.py`, 14 tests), 1 test removed (the reference removes it too) |
 | the other 9 runs | True | none |
 
-**The r4s-delete-09 finding matters for interpretation (section 10, item 1):** both arms' runs are resolved, but both
+**The r4s-delete-09 finding matters for interpretation (section 1b):** both arms' runs are resolved, but both
 left the repository's own tests broken. Every test file either run broke is in the task's hidden patch, which the
 scorer applies after restoring the scored test files (`restore_scored_tests`), so the scorer never sees them.
+
+## 1b. Repository test health, per arm (decision 1, option B: descriptive, not an outcome)
+
+**Two different questions.** `score.resolved` (the primary, unchanged) asks whether the task is done: the task's own
+hidden and visible tests, and the static check, on the scorer's tree, where the scored test files are first restored
+to the developer's version and the hidden patch applied. Repository test health asks whether the repository's
+original test files, **as the agent left them**, still load and pass (A2). A run can be resolved and still leave the
+second broken, when the files it broke are among those the scorer replaces: the primary score does not capture every
+form of damage to the repository's original tests. That is a property of what the score measures, not an error in
+it, and it is why this is reported beside the outcomes, never folded into them.
+
+**Why a descriptive finding and not a new outcome** (the user's choice): it keeps the pre-registered outcomes and
+their comparability with every earlier R4 study intact; A2 is bounded (at most 12 test files per task, chosen by a
+text match) and so is a sample of the suite, not a definitive verdict on it; and it is measured by an evaluator
+designed after the pilot, on six development tasks.
+
+| | BASELINE_LSP | PRISM_GW_C |
+|---|---|---|
+| Runs evaluated (A2 `ok`) | 6 of 6 | 6 of 6 |
+| Runs leaving test files that no longer load | 2 (p3-hidden-03: 8 files; r4s-delete-09: 6 files) | 1 (r4s-delete-09: 1 file) |
+| Regressions (passed at START twice, failed at FINAL twice) | 0 | 14, in 1 run (r4s-delete-09) |
+| Tests removed (passing at START, absent at FINAL, file still loading) | 0 | 1 (r4s-delete-09; the reference removes it too) |
+| **Resolved runs with repository test breakage** | **1 of 5** (r4s-delete-09) | **1 of 6** (r4s-delete-09) |
+
+**The failure details** (from `findings.jsonl`, `check_group` `A2_regression`):
+- r4s-delete-09, BASELINE_LSP (resolved): the agent removed `Dependency` from `litestar/params.py` and nothing else;
+  6 test files that import it fail at collection, `ImportError: cannot import name 'Dependency' from
+  'litestar.params'` (157 tests that passed at START). All 6 load with the reference change.
+- r4s-delete-09, PRISM_GW_C (resolved): the agent rewrote the uses of `Dependency` in 5 test files to use `Empty`
+  without importing it: 14 tests fail (`NameError: name 'Empty' is not defined`; 8 of them pass with the reference,
+  the other 6 are tests the reference deletes), and `tests/unit/test_plugins/test_base.py` fails at collection on the
+  same `ImportError` (14 tests). The 7 F821 findings of section 2 are the same defect seen statically.
+- p3-hidden-03, BASELINE_LSP (not resolved): 8 test files fail at collection, `AttributeError` on `from_header`
+  (`Did you mean: 'to_header'?`; 429 tests); the primary score already counts this run as unresolved.
+
+**What this does and does not establish.** It establishes that, in these 12 runs, two resolved runs (one per arm, on
+the same task) left the repository's test suite partly broken, in different ways, and that one unresolved run
+(BASELINE_LSP) did too. With one seed per task and arm, and one task providing both resolved cases, it does not
+establish that either arm breaks repository tests more or less often, nor how often this happens on the held-out
+tasks.
 
 **A3, scope:** both arms changed files only within or close to the reference's (29 info findings: 20 in
 BASELINE_LSP, 9 in PRISM_GW_C, mostly reference files not changed: e.g. r4s-delete-09 BASELINE_LSP changed 1 of

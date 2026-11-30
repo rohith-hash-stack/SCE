@@ -27,6 +27,8 @@ environment and the cell; the final task file's sha256 at the freeze.
 | 3 | Accepted: a run resumed after its loop is scored on its recorded final state, or refused; never on its start state | `r3/attempts.py`, `r3/runner.py` |
 | 4 | Accepted: the primary counting rule (section 3) | `breadth/counting.py` |
 | 5 | **Accepted (2026-11-29): Option A, test-based primary resolution.** The primary outcome is `score.resolved` on the run's final tree; an accepted `done` is not required. The secondary `resolved_and_completed` (`score.resolved` and an accepted `done`) and each arm's run endings are reported beside it, never in the primary count. Decision 4's counting rule unchanged | `breadth/DESIGN.md` sections 7–8, `breadth/counting.py`, `breadth/pilot_report.py` |
+| 6 | **Accepted (2026-11-30): repository test breakage, option B.** The repository's own test suite after a run (the quality evaluation's A2: test files that no longer load, regressions, tests removed) is reported as a **separate descriptive quality finding, per arm**. No new outcome (no "resolved and the repository's tests load"); `score.resolved` and `resolved_and_completed` unchanged. Task-specific hidden-test resolution and the health of the repository's original suite are reported as distinct things. Pilot quality results are descriptive only (one seed per task and arm) | `breadth/QUALITY.md` section 3, `breadth/QUALITY_PILOT_REPORT.md` |
+| 7 | **Accepted (2026-11-30): the quality evaluator is frozen before any main-study result is unblinded.** The freeze covers the quality evaluation only (its code, tool lock, rules, settings and methodology), not the main experiment; a later correction is a protocol deviation, recorded with its reason and assessed impact before results are interpreted | `breadth/QUALITY_FREEZE.md`, `breadth/QUALITY_FREEZE.json` |
 
 ## 2. Final-state recording, for a later secondary evaluation
 
@@ -49,10 +51,12 @@ and without the record (score files and summaries identical; transcripts identic
 in failing test output that a no-record control reproduces); every record rebuilt to its recorded trees and re-scored
 to its recorded score.
 
-**The quality evaluation itself is not part of this study's pre-registration yet.** It will be designed separately,
-with exactly the same criteria for both arms, measuring newly introduced problems only, with no combined score, as a
-secondary evaluation; built and validated on development data; and frozen before the main study's results are
-unblinded. No quality result is ever shown to either arm during a run.
+**The quality evaluation** was designed separately, with exactly the same criteria for both arms, measuring newly
+introduced problems only, with no combined score, as a secondary, descriptive evaluation; built and validated on the
+pilot's development data (`QUALITY.md`, `QUALITY_PILOT_REPORT.md`); and **frozen** (decision 7, `QUALITY_FREEZE.md`)
+before any main-study result exists. It is not an outcome and enters no analysis of section 3 or `DESIGN.md`
+section 8. No quality result is ever shown to either arm during a run. Its integration into the main study's
+workflow (a separate CPU-only stage after each shard) is prepared, not pinned.
 
 ## 3. Counting runs in the primary analysis (accepted by the user, 2026-11-29)
 
