@@ -5,6 +5,7 @@
   to every family (`GATEWAY.md`).
 - **Revised since the first admission:** the 8 rename prompts reworded (finding 2); bd-delete-02 excluded and replaced by
   bd-delete-10 (departure 5).
+- **Departures 1–6 accepted by the user** (section 3; 1–4 on 2026-11-30).
 - **Not frozen.** The list, its sha256 and the analysis go into `AMENDMENTS.md` only with the user's approval (step 4).
   Nothing in this file has been run by a model.
 
@@ -91,7 +92,11 @@ family, no repository has more than 2.
   `47e8e86c07` passed every step and is **bd-delete-10**. aiohttp `78d1be5d79` and sqlglot `b4a206ad57` remain spares.
   The rule flags no other admitted task.
 
-## 3. Departures from the design (decided while mining; for the user to accept or change before the freeze)
+## 3. Departures from the design (decided while mining; all six accepted by the user)
+
+**Accepted:** departures 5 and 6 on 2026-11-29; **departures 1–4 on 2026-11-30** (the user: "I approve all four pending
+task-selection departures (1–4)"). The task definitions, the answer keys, `tasks.json` and its sha256 are unchanged by
+the acceptance. Accepting them does not freeze the task list or authorize the main study.
 
 | # | Design | What was done | Why |
 |---|---|---|---|

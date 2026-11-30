@@ -13,6 +13,10 @@ environment and the cell; the final task file's sha256 at the freeze.
 | Thresholds | **GO:** mean gain ≥ +0.10 and the 95% CI's lower bound > 0. **NO-GO:** the CI's upper bound < +0.10. **Inconclusive:** anything else | `DESIGN.md` section 8 |
 | Departure 5 | delete tasks whose reference change binds the target's name again are excluded; bd-delete-02 replaced by bd-delete-10 | `TASKS.md` section 3 |
 | Departure 6 | the rename prompts name the target by its kind (6 classes, 2 functions) | `TASKS.md` section 3 |
+| Departure 1 (2026-11-30) | signature and move tasks exclude the six Phase 2 repositories (werkzeug, litestar, fastmcp, pydantic-ai, instructor, scrapy), keeping their targets unseen | `TASKS.md` section 3 |
+| Departure 2 (2026-11-30) | signature and move tasks taken in `derive_tasks`' fixed order: repositories alphabetically, grep precision within each, not one precision order across the family | `TASKS.md` section 3 |
+| Departure 3 (2026-11-30) | delete tasks taken by `gate_families`' seeded draw, seed 4401 (the delete miner records no grep precision) | `TASKS.md` section 3 |
+| Departure 4 (2026-11-30) | task ids `bd-signature-NN`, `bd-move-NN`, `bd-delete-NN` (the tools reused Phase 2's and the sanity runs' ids) | `TASKS.md` section 3 |
 | Gateway coverage | the narrower tracking on tasks such as bd-signature-03 is accepted; the final report documents gateway-tracked places against the static check's, neither hidden nor overstated | `GATEWAY.md` section 5 |
 | Turn cap | 60 for both arms; every execution limit identical in both | `DESIGN.md` section 3 |
 | The pilot | 6 development tasks × 2 arms × 1 seed | `PILOT.md` |

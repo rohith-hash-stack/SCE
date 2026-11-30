@@ -14,9 +14,11 @@
   60-turn cap in both arms; final-state and environment recording, earlier attempts kept, and the resume rule
   (`FINAL_STATE.md`); the counting rule; and the primary outcome, `score.resolved`, with `resolved_and_completed` as a
   secondary (section 7).
-- **Pending the user's decision:** departures 1–4 (`TASKS.md` section 3).
-- **The pilot** (step 3): preparation approved, the cell prepared and its admission dry runs passed (`PILOT.md`); **not
-  pinned, not run.** Pinning and execution each need the user's separate approval.
+- **Decided by the user, 2026-11-30:** departures 1–4 accepted (`TASKS.md` section 3); repository test breakage
+  reported as a separate descriptive quality finding per arm, not an outcome; the quality evaluator frozen
+  (`QUALITY_FREEZE.md`). The main experiment is not frozen.
+- **The pilot** (step 3): pinned and run, 12 of 12 runs (2026-11-29; `PILOT.md`, `reports/r4/breadth_pilot_report.json`);
+  its quality evaluation in `QUALITY_PILOT_REPORT.md`.
 - **No model has run any task of this design.**
 
 ## 1. Why this study
