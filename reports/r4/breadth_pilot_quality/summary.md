@@ -1,6 +1,6 @@
 # Quality evaluation: breadth_pilot
 
-Runs planned: 12. Seconds: 1689.9. Inputs unchanged: True (101 files).
+Runs planned: 12. Seconds: 1698.1. Inputs unchanged: True (101 files).
 
 ## Findings per arm (runs evaluated, runs with findings, high/medium/low/info)
 
@@ -14,6 +14,21 @@ Runs planned: 12. Seconds: 1689.9. Inputs unchanged: True (101 files).
 | B_security | 6 / 0 / 0/0/0/0 | 6 / 1 / 0/0/1/0 |
 | C_behaviour | 6 / 4 / 2/6/7/0 | 6 / 1 / 0/4/1/0 |
 | D_response | 6 / 4 / 0/1/0/3 | 6 / 5 / 0/0/0/5 |
+
+## Repository test health, per arm (a descriptive quality finding, not an outcome)
+
+`score.resolved` checks the task's own tests on the scorer's tree (scored test files restored, hidden patch applied); this is the repository's own test files as the agent left them (A2).
+
+| Arm | Runs evaluated | With test files not loading | Regressions (runs) | Resolved runs with breakage |
+|---|---|---|---|---|
+| BASELINE_LSP | 6 of 6 | 2 (14 files) | 0 (0) | 1 of 5: r4s-delete-09__BASELINE_LSP__400 |
+| PRISM_GW_C | 6 of 6 | 1 (1 files) | 14 (1) | 1 of 6: r4s-delete-09__PRISM_GW_C__400 |
+
+## Run artifacts (complete / incomplete / missing / failed)
+
+- BASELINE_LSP: {'complete': 6}
+- PRISM_GW_C: {'complete': 6}
+- freeze check: match 
 
 ## Coverage (status counts per arm)
 
@@ -100,12 +115,12 @@ Runs planned: 12. Seconds: 1689.9. Inputs unchanged: True (101 files).
 | r4s-delete-09 | BASELINE_LSP | A_scope | reference_file_not_changed | info | tests/unit/test_typing.py | changed by the reference change, not by the run |
 | r4s-delete-09 | BASELINE_LSP | A_scope | whitespace_churn | low |  | 1 changed lines differ only in whitespace or blank lines |
 | r4s-delete-09 | BASELINE_LSP | B_static | F401 | low | litestar/params.py:35 | `litestar.utils.deprecated` imported but unused |
-| r4s-delete-09 | BASELINE_LSP | A_functional | test_file_fails_to_run | high | tests/unit/test_kwargs/test_param_markers.py | 25 tests ran at START; none of them at FINAL (rc 2; recorded instead: ::tests.unit.test_kwargs.test_param_markers): ' from 'litestar.params' (/tmp/quality_1dp1u |
-| r4s-delete-09 | BASELINE_LSP | A_functional | test_file_fails_to_run | high | tests/unit/test_kwargs/test_reserved_kwargs_injection.py | 49 tests ran at START; none of them at FINAL (rc 2; recorded instead: ::tests.unit.test_kwargs.test_reserved_kwargs_injection): star.params' (/tmp/quality_1dp1u |
-| r4s-delete-09 | BASELINE_LSP | A_functional | test_file_fails_to_run | high | tests/unit/test_openapi/test_parameters.py | 23 tests ran at START; none of them at FINAL (rc 2; recorded instead: ::tests.unit.test_openapi.test_parameters): cy' from 'litestar.params' (/tmp/quality_1dp1u |
-| r4s-delete-09 | BASELINE_LSP | A_functional | test_file_fails_to_run | high | tests/unit/test_params.py | 33 tests ran at START; none of them at FINAL (rc 2; recorded instead: ::tests.unit.test_params): rt name 'Dependency' from 'litestar.params' (/tmp/quality_1dp1u |
-| r4s-delete-09 | BASELINE_LSP | A_functional | test_file_fails_to_run | high | tests/unit/test_plugins/test_base.py | 14 tests ran at START; none of them at FINAL (rc 2; recorded instead: ::tests.unit.test_plugins.test_base): pendency' from 'litestar.params' (/tmp/quality_1dp1u |
-| r4s-delete-09 | BASELINE_LSP | A_functional | test_file_fails_to_run | high | tests/unit/test_signature/test_validation.py | 13 tests ran at START; none of them at FINAL (rc 2; recorded instead: ::tests.unit.test_signature.test_validation): ' from 'litestar.params' (/tmp/quality_1dp1u |
+| r4s-delete-09 | BASELINE_LSP | A_functional | test_file_fails_to_run | high | tests/unit/test_kwargs/test_param_markers.py | 25 tests ran at START; none of them at FINAL (rc 2; recorded instead: ::tests.unit.test_kwargs.test_param_markers): e 'Dependency' from 'litestar.params' (<work |
+| r4s-delete-09 | BASELINE_LSP | A_functional | test_file_fails_to_run | high | tests/unit/test_kwargs/test_reserved_kwargs_injection.py | 49 tests ran at START; none of them at FINAL (rc 2; recorded instead: ::tests.unit.test_kwargs.test_reserved_kwargs_injection): y' from 'litestar.params' (<work |
+| r4s-delete-09 | BASELINE_LSP | A_functional | test_file_fails_to_run | high | tests/unit/test_openapi/test_parameters.py | 23 tests ran at START; none of them at FINAL (rc 2; recorded instead: ::tests.unit.test_openapi.test_parameters): ame 'Dependency' from 'litestar.params' (<work |
+| r4s-delete-09 | BASELINE_LSP | A_functional | test_file_fails_to_run | high | tests/unit/test_params.py | 33 tests ran at START; none of them at FINAL (rc 2; recorded instead: ::tests.unit.test_params): : cannot import name 'Dependency' from 'litestar.params' (<work |
+| r4s-delete-09 | BASELINE_LSP | A_functional | test_file_fails_to_run | high | tests/unit/test_plugins/test_base.py | 14 tests ran at START; none of them at FINAL (rc 2; recorded instead: ::tests.unit.test_plugins.test_base): port name 'Dependency' from 'litestar.params' (<work |
+| r4s-delete-09 | BASELINE_LSP | A_functional | test_file_fails_to_run | high | tests/unit/test_signature/test_validation.py | 13 tests ran at START; none of them at FINAL (rc 2; recorded instead: ::tests.unit.test_signature.test_validation): e 'Dependency' from 'litestar.params' (<work |
 | r4s-delete-09 | PRISM_GW_C | C_behaviour | failed_edit_streak | medium |  | 5 consecutive edit calls failed, ending at turn 59 |
 | r4s-delete-09 | PRISM_GW_C | C_behaviour | failed_edits | low |  | 9 of 31 edit calls not applied: bad_arguments 1, gateway_block 5, old_text_not_found 3 |
 | r4s-delete-09 | PRISM_GW_C | C_behaviour | not_tested_after_last_edit | medium |  | the last applied edit (turn 52) came after the last test run (turn 44) |
@@ -138,6 +153,6 @@ Runs planned: 12. Seconds: 1689.9. Inputs unchanged: True (101 files).
 | r4s-delete-09 | PRISM_GW_C | A_functional | regression | high | tests/unit/test_params.py | tests.unit.test_params::test_dependency_skip_validation_deprecated passed in both START runs and failed in both FINAL runs |
 | r4s-delete-09 | PRISM_GW_C | A_functional | regression | high | tests/unit/test_params.py | tests.unit.test_params::test_parsing_of_dependency_as_annotated_deprecated passed in both START runs and failed in both FINAL runs |
 | r4s-delete-09 | PRISM_GW_C | A_functional | regression | high | tests/unit/test_params.py | tests.unit.test_params::test_parsing_of_dependency_as_default passed in both START runs and failed in both FINAL runs |
-| r4s-delete-09 | PRISM_GW_C | A_functional | test_file_fails_to_run | high | tests/unit/test_plugins/test_base.py | 14 tests ran at START; none of them at FINAL (rc 2; recorded instead: ::tests.unit.test_plugins.test_base): pendency' from 'litestar.params' (/tmp/quality_1dp1u |
+| r4s-delete-09 | PRISM_GW_C | A_functional | test_file_fails_to_run | high | tests/unit/test_plugins/test_base.py | 14 tests ran at START; none of them at FINAL (rc 2; recorded instead: ::tests.unit.test_plugins.test_base): port name 'Dependency' from 'litestar.params' (<work |
 | r4s-delete-09 | PRISM_GW_C | A_functional | regression | high | tests/unit/test_signature/test_validation.py | tests.unit.test_signature.test_validation::test_dependency_validation_failure_raises_500 passed in both START runs and failed in both FINAL runs |
 | r4s-delete-09 | PRISM_GW_C | A_functional | regression | high | tests/unit/test_signature/test_validation.py | tests.unit.test_signature.test_validation::test_validation_failure_raises_400 passed in both START runs and failed in both FINAL runs |

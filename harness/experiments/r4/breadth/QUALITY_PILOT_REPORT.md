@@ -149,7 +149,8 @@ finding; severities high / medium / low / info. **Descriptive only:** 6 tasks ×
 | C behaviour | 4 | 2/6/7/0 | 1 | 0/4/1/0 |
 | D response | 4 | 0/1/0/3 | 5 | 0/0/0/5 |
 
-Readings, all to be confirmed or refuted by the main study's 32 tasks × 3 seeds:
+Readings of these 12 runs only; none is a claim that one arm is better, and each is for the main study's 32 tasks ×
+3 seeds to confirm or refute:
 - **Hidden breakage among resolved runs:** 1 of 5 resolved BASELINE_LSP runs, 1 of 6 resolved PRISM_GW_C runs, both
   on r4s-delete-09. The arms broke it differently (BASELINE_LSP left every use of `Dependency`; PRISM_GW_C rewrote
   the uses and left `Empty` unimported).
@@ -160,7 +161,7 @@ Readings, all to be confirmed or refuted by the main study's 32 tasks × 3 seeds
 
 ## 7. Coverage and missing artifacts
 
-**All 12 planned runs, every check `ok`** (8 checks × 12 runs = 96 of 96). No artifact is missing: every run has
+**All 12 planned runs `complete`, every check `ok`** (8 checks × 12 runs = 96 of 96). No artifact is missing: every run has
 its score file, transcript, final-state record, both patches (sha256 checked), and environment record; no
 `final_state/*.error.json`. Every rebuilt START tree and all 12 FINAL trees equal their recorded hashes; GOLD built for
 all 6 tasks. Each task's rebuilt environment has the same package freeze hash as the runs' own (`env.json`), all 12.
@@ -172,7 +173,7 @@ r4s-delete-08: 7; r4s-delete-09: 56); non-Python files (none changed in the pilo
 
 | | |
 |---|---|
-| Wall time, all 12 runs, with tests | **28.2 minutes** (1,690 s in the evaluator), on 4 CPUs used as about one (user time 26.9 minutes) |
+| Wall time, all 12 runs, with tests | **28.2 minutes** (first run); the frozen evaluator: **28.3 and 26.6 minutes** (two validation runs), on 4 CPUs used as about one |
 | Without tests (A1, A3, B, C, D only) | **24 seconds** |
 | Per task | 21 s (p2-signature-01) to 275 s (p3-hidden-15): set-up and START/GOLD runs; then 11–183 s per run (two FINAL test runs) |
 | Memory | peak about 205 MB resident (the evaluator and its test processes, sampled every 5 s) |
@@ -188,21 +189,35 @@ without them. The held-out tasks' repositories differ from the pilot's, so this 
 
 | | |
 |---|---|
-| Evaluator | commit `0cf7b6356b95e6566a732304fc399db3f7b7404a`, folder tree `1f9de8fffaa4a34e6fbf94b520ae4c83ff0806d8`; each source file's sha256 in `quality.json` |
-| Tools | ruff 0.8.4, bandit 1.8.0, radon 6.0.1 (mypy 1.13.0 installed, not used), run as `python -m` with Python 3.11.18 |
+| Evaluator (frozen) | commit `e5d7c02155aaedb352c7b4f5ddff3dc51910c01d`, tree `25c461f23c386ffe14f9a15c238ed2b9de70bbaf`; file hashes in `QUALITY_FREEZE.md` section 1 |
+| Tools | ruff 0.8.4, bandit 1.8.0, radon 6.0.1 (mypy 1.13.0 installed, off), from the hashed `requirements.lock`, Python 3.12.3 |
 | Rules | ruff `--isolated --select E4,E7,E9,F,B`; bandit all, B101 skipped in test files |
-| Test environments | built by the runner's own `make_env` (uv 0.11.32 here; the pilot ran with 0.13.10): same freeze hashes as the runs, Python 3.12.3 |
+| Test environments | built by the runner's own `make_env` (uv 0.11.32 here; the pilot ran with 0.13.10): the same freeze hashes as the runs, Python 3.12.3 |
 | Platform | Linux x86_64, glibc 2.39, 4 CPUs, git 2.43.0 |
-| Determinism | every check is deterministic given the same inputs, tools and environment; test outcomes are the only source of run-to-run variation, controlled by the two-runs-per-state rule (no flaky test seen) |
+| Reproducibility | two runs of the frozen evaluator on separate clones: identical statuses, metrics and findings; identical `coverage.json`; `findings.jsonl` identical apart from pytest's durations quoted in 15 evidence strings. No flaky test |
 
-To reproduce: the command of `QUALITY.md` section 8 with the pilot's task file, `pilot_gold/`, and clones of
-litestar, werkzeug and scrapy.
+**The pre-freeze corrections (2026-11-30)**, made after this report's first version and before the freeze, each
+because the evaluator would otherwise be unreliable or unusable per shard; none changed a check's rule:
+1. a malformed final-state record failed the whole evaluation; now it fails only that run's state checks;
+2. each planned run now has an artifact state (`complete`, `incomplete`, `missing`, `failed`);
+3. `--shard K`: one shard's runs only, so a shard's results folder does not list every other shard's runs as missing;
+4. the temporary worktree path removed from test-output evidence (outputs comparable between runs);
+5. repository test health per arm, as a section of its own (decision 1);
+6. `--freeze-record`: the running evaluator, its harness dependencies, tool lock, tools and rules compared with the
+   freeze; a hashed lock file for the tools.
+The re-run with the frozen evaluator gave the same 111 findings as the first run.
+
+To reproduce: `QUALITY.md` section 8, with the pilot's task file, `pilot_gold/`, clones of litestar, werkzeug and
+scrapy, and the tools from `requirements.lock`.
 
 ## 10. Limitations and recommendations
 
 **Limitations:**
-1. **One seed per task and arm, six development tasks.** No comparison here is evidence of a difference between the
-   arms; one task (r4s-delete-09) provides most high-severity findings.
+1. **One seed per task and arm, six development tasks.** All pilot quality results are descriptive. No comparison
+   here is evidence that one arm is better or worse; one task (r4s-delete-09) provides most high-severity findings.
+1b. **The primary score's scope** (section 1b): `score.resolved` does not capture every form of damage to the
+   repository's original tests, since the scorer restores the scored test files before running them. Reported as a
+   separate descriptive finding (decision 1); the outcome definitions are unchanged.
 2. **The wider regression check is capped** (12 files per task) and **chooses files by a text match** on the changed
    modules' dotted names; a test that reaches the code another way is missed. It judges the tree as the agent left
    it, including the agent's own edits to test files (by intent: section 1's findings are of that kind).
@@ -219,9 +234,13 @@ litestar, werkzeug and scrapy.
    agent's own, which would be judging itself; another model costs a ~15 GB download, GPU time and a pinned version,
    and is not deterministic. The deterministic checks above found every defect reported here.
 
-**Recommendations:** keep the checks deterministic; report every finding per arm with its coverage, never a combined
-score; report A2 and B findings on resolved runs separately ("resolved, with hidden breakage"), since that is where
-the evaluation adds information the primary outcome cannot.
+7. **Validated on the pilot only:** 3 of the main study's 14 repositories have been through it; the others may meet
+   environment or collection problems that the evaluator will record as `error`, not as findings.
+8. **Evidence text is not byte-reproducible** (pytest's durations); the findings are.
+
+**Recommendations** (adopted with decision 1): keep the checks deterministic; report every finding per arm with its
+coverage, never a combined score; report repository test health per arm, with the resolved runs that broke it listed
+separately, beside the outcomes and never in them.
 
 ## 11. The final assessment
 
@@ -233,24 +252,34 @@ the evaluation adds information the primary outcome cannot.
 | Can it run inside Kaggle without affecting the experiment? | **Yes, in its own session** (`kaggle/r4_quality_eval_cell.py`, CPU only, prepared and not pinned): it copies the pushed results out read-only, uses its own tool environment and worktrees, and pushes only `reports/r4/<STAGE>_quality/`. It is not validated on Kaggle yet: that needs the user to run the cell. Running it inside the GPU session would cost that session's time (section 12). |
 | Its additional execution time and resource cost? | **28 minutes CPU for the pilot** (one core, ~205 MB, no GPU); **24 seconds without tests**; about 5–6 CPU hours projected for the 192 main-study runs with tests. |
 | Which checks belong in the main-study Kaggle workflow, which stay optional? | **In:** A1, A3, B (ruff, bandit, radon), C, D: seconds per shard, no network beyond the clones. **In, as a separate CPU session after each shard:** A2 (the useful but expensive part). **Optional:** mypy (slow on large repositories, noisy without the repository's own configuration); any LLM judge. |
-| Do any findings require methodology changes? | **Two to decide, neither implemented.** (1) **Resolved with hidden breakage:** on delete tasks (and any task whose hidden patch rewrites test files), `score.resolved` cannot see test files the agent broke, because the scorer restores them; both arms' r4s-delete-09 runs are resolved with broken test files. Options: report "resolved and the repository's own tests still collect" as an additional secondary outcome; or accept it and report A2 per arm as the quality evaluation. Changing the primary is not proposed. (2) **The quality evaluation's status:** if its results are to be reported for the main study, `AMENDMENT_DRAFT.md` section 2 requires it to be frozen (this commit's evaluator, tools and rules) before the main study's results are unblinded. |
+| Do any findings require methodology changes? | **Decided by the user, 2026-11-30.** (1) Resolved runs with hidden breakage: **option B**, repository test breakage reported as a separate descriptive finding per arm (section 1b); no new outcome; `score.resolved` and `resolved_and_completed` unchanged. (2) The evaluator is **frozen** before any main-study result is unblinded (`QUALITY_FREEZE.md`). |
 
-## 12. The proposed integration into the 8-shard main study (a proposal; nothing built or pinned)
+## 12. The integration into the 8-shard main study (prepared; not pinned, not part of any main-study cell)
 
-**Principle:** the experiment's cell is unchanged; the quality stage is a second, CPU-only cell that reads what a
-shard pushed and pushes its own folder. A failure there never touches the shard's results, and the shard never
-waits for it.
+**Principle:** the experiment's cell is unchanged; the quality stage is a separate, CPU-only Kaggle cell
+(`kaggle/r4_quality_eval_cell.py`) that reads what a shard pushed and pushes its own folder. A failure there never
+touches the shard's results, scores or classifications, and the shard never waits for it.
 
-| Step | What |
+| | Per shard k |
 |---|---|
-| 1. Freeze (with the main study's amendment, if approved) | the evaluator commit, the four tool versions, the rules, `--max-files 12`, the GOLD folder (`breadth/gold/`), and the reporting rule of section 10 |
-| 2. The cell | `kaggle/r4_quality_eval_cell.py` with `STAGE = "breadth_shard<k>"` (one per shard), the main task file, `GOLD = breadth/gold`; `EVAL_COMMIT` pinned; Accelerator None |
-| 3. When | after each shard's results and its health check are pushed, in a separate session (several shards can be evaluated in parallel sessions); or once after all 8 |
-| 4. Outputs | `reports/r4/breadth_shard<k>_quality/` (never inside `breadth_shard<k>/`); `cell_run.json` with the exit status |
-| 5. Checks | A1, A3, B, C, D always; A2 always if time allows (projected about 40 minutes per shard); mypy off |
-| 6. Failure | a shard whose evaluation failed or timed out is re-evaluated by running the cell again; its runs are reported as `error`/`skipped` per check, never as no findings |
-| 7. Blinding | the quality results are not read until the primary analysis is complete (or are produced only then); no quality result reaches a run |
-| 8. Reporting | per arm and check, with coverage, as section 6; resolved runs with A2 or high B findings listed separately; no composite, no decision rule |
+| Inputs (read only) | `reports/r4/<shard k's results folder>/` from the branch: `<run>.score.json`, `<run>.jsonl`, `final_state/<run>.{final.json,start.patch,final.patch,env.json}` (and `<run>.error.json` if recording failed); the frozen main task file with its `shards`; `breadth/gold/<task>.patch` (32 present); clones of the shard's repositories |
+| Evaluator | the frozen one only: the cell stops unless `EVAL_COMMIT`'s quality tree is `25c461f2…`; tools from `requirements.lock` with hashes; `--max-files` and mypy from the freeze record; `--shard k --freeze-record` |
+| Outputs | `reports/r4/<shard folder>_quality/`: `quality.json`, `findings.jsonl`, `coverage.json`, `summary.md`, `cell_run.json` (commits, tools, exit status, time), or `evaluator_error.txt` |
+| Run states | each of the shard's 24 planned runs `complete`, `incomplete`, `missing` or `failed`, with the reason; checks without their evidence are `missing_artifact`, never "no findings" |
+| Reports | per arm and quality dimension (`by_arm`), repository test health per arm (`repository_test_health`), coverage |
+| When | after the shard's results and health check are pushed, in its own session (Accelerator None); shards can be evaluated in parallel sessions, or all after the last shard |
+| Cost | projected about 40 minutes of one CPU core per shard with tests, under a minute without |
+
+**The procedure, when the user approves running it:** (1) open a new Kaggle notebook, Accelerator **None**, Internet
+on, secret `GITHUB_TOKEN`; (2) paste the whole cell; set `EVAL_COMMIT` to a commit on the branch whose
+`harness/experiments/r4/quality` tree is the frozen one and that contains `QUALITY_FREEZE.json` (`c745c0e2` or
+later; the cell checks the tree), and, for a main-study shard, `STAGE`, `TASKS`, `GOLD = "harness/experiments/r4/breadth/gold"`
+and `SHARD`; for the pilot the defaults (`breadth_pilot`, `pilot.json`, `pilot_gold`, `SHARD = None`) apply;
+(3) run it. Its checks: the token's owner, the frozen tree, the tool versions; its only write is the quality folder.
+
+**Not validated on Kaggle:** the cell's Kaggle-only steps (token, `/kaggle/working`, the push) have not run; its local
+steps (the results and reference archives, the tree check) were checked against the branch; the evaluator it runs is
+the one validated in section 9.
 
 **Not done here, by the approval's boundary:** the main-study cell, any pin, any change to the pinned pilot cell, the
-task manifest, the arms, the outcomes or the counting.
+task manifest, the arms, the outcomes or the counting; the main experiment is not frozen.

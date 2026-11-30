@@ -117,7 +117,8 @@ state and checks with metrics and findings, coverage, per-arm counts, repository
 file, line, severity, status, evidence, and `gold` or `reference_also_introduces_rule` where relevant);
 `coverage.json` (status counts per check and arm, artifact states, missing artifacts, recording errors); `summary.md`
 (the per-arm tables, repository test health, artifact states, the freeze check, every finding). Test-output evidence
-has the temporary worktree's path replaced by `<worktree>`, so `findings.jsonl` is reproducible byte for byte. On
+has the temporary worktree's path replaced by `<worktree>`; two runs on the same inputs give the same findings, and a
+`findings.jsonl` that differs only in pytest's own durations quoted in the evidence (`1 error in 0.39s`). On
 Kaggle also `cell_run.json` (the commits, the tool versions, the exit status, the
 time).
 

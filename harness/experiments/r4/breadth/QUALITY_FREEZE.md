@@ -154,11 +154,28 @@ their id; the gateway's interventions are recorded as context (`gateway_context`
 - Excluded: mypy (off), non-Python files, any LLM judge, any composite score, any decision rule.
 - Validated only on the 12 pilot runs (6 development tasks, 3 repositories); the held-out tasks' repositories
   (14) have not been through it.
+- Not byte-reproducible in the evidence text: a collection error's evidence quotes pytest's tail, which includes its
+  duration (`1 error in 0.39s`); the findings themselves (every key, count and classification) are reproducible. The
+  comment in `functional.run_files` ("outputs reproducible byte for byte") overstates this; it is left as frozen.
 
-## 7. Validation at the freeze
+## 7. Validation at the freeze (2026-11-30)
 
-See `QUALITY_PILOT_REPORT.md` section 9: the frozen evaluator, with the tools installed from the lock file, on all 12
-pilot runs, twice, on separate clones: the results below.
+The frozen evaluator (commit `e5d7c021`), its tools installed from `requirements.lock` with `--require-hashes` into a
+fresh Python 3.12.3 environment, on all 12 pilot runs (`--shard 1 --freeze-record QUALITY_FREEZE.json`), **twice**,
+the second on separate clones of the three repositories:
+
+| Check | Result |
+|---|---|
+| `freeze_check` | `match` (sources, harness dependencies, lock, tools, rules), both runs |
+| Runs | 12 planned, 12 `complete`; 96 of 96 checks `ok`, both runs |
+| Inputs | `inputs_unchanged: true` (101 files), both runs; `git diff` of the results folder, the task files and the pinned pilot cell against the pilot's commit: none |
+| Trees | every START and FINAL tree equal to the recorded hash; GOLD built for all 6 tasks |
+| Environments | each task's package freeze hash equal to the runs' own (`env.json`), all 12 |
+| Reproducibility | the two runs: every check's status, metrics and findings identical; `coverage.json` identical byte for byte; `findings.jsonl` identical after replacing pytest's durations (15 evidence strings) |
+| Against the pre-freeze run (`0cf7b635`) | the same 111 findings (by run, check, rule, file, line, severity) |
+| Outcomes | `counting.count` on the pilot: primary 5/6 (BASELINE_LSP), 6/6 (PRISM_GW_C); `resolved_and_completed` 4/6, 5/6; equal to `reports/r4/breadth_pilot_report.json` |
+| Unit tests | 20 of 20 (`tests/test_quality_evaluator.py`); `test_breadth_counting.py` and `test_final_state.py` 21 of 21 |
+| Time | 28.3 and 26.6 minutes wall (about one CPU core); no GPU |
 
 ## 8. After the freeze
 
