@@ -184,3 +184,13 @@ necessary later is a **protocol deviation**: recorded here (a new section, never
 reason, the new commit and tree, what it changes, and its assessed impact on the findings, before any quality result
 of the main study is interpreted. The frozen evaluator's output is kept and reported beside the corrected one. The
 evaluator's `freeze_check` and the Kaggle cell's tree check make an unrecorded change visible.
+
+## 9. Notes after the freeze (not deviations; sections 1–8 unchanged)
+
+- **2026-11-30, validated on Kaggle:** the separate CPU-only cell (`kaggle/r4_quality_eval_cell.py`, `EVAL_COMMIT`
+  `53d3b650`) on the 12 pilot runs: `freeze_check` `match`, 12 of 12 `complete`, 96 of 96 checks `ok`,
+  `inputs_unchanged`, the same 111 findings as section 7 (pytest's durations aside), `coverage.json` identical; 40
+  minutes on Kaggle's CPU (uv 0.13.10, Python 3.13 for the evaluator, 3.12.3 for the tools). Commit `a9055d34`,
+  `reports/r4/breadth_pilot_quality/`.
+- **2026-11-30:** the preamble's "pending task-selection departures 1–4" were accepted by the user after this freeze
+  (`TASKS.md` section 3); the evaluator does not depend on them.

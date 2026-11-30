@@ -3,8 +3,9 @@
 **Status:** a draft. It becomes the breadth study's section of `AMENDMENTS.md` only with the user's explicit approval,
 after the pilot's report. Nothing here is frozen; the main study (192 runs) is not authorized.
 
-**Sections still to write after the pilot:** the pilot's results; the seed decision (`PILOT.md` section 4); the pinned
-environment and the cell; the final task file's sha256 at the freeze.
+**Written since the pilot:** the pilot's results and the seed and ceiling decisions (section 4). **Still to write at the
+freeze:** the pinned environment and the main-study cell; the final task file (with its `shards`) and its sha256
+(`MAIN_FREEZE_PACKAGE.md` section 5).
 
 ## 1. Decisions already made by the user (2026-11-29)
 
@@ -32,6 +33,8 @@ environment and the cell; the final task file's sha256 at the freeze.
 | 4 | Accepted: the primary counting rule (section 3) | `breadth/counting.py` |
 | 5 | **Accepted (2026-11-29): Option A, test-based primary resolution.** The primary outcome is `score.resolved` on the run's final tree; an accepted `done` is not required. The secondary `resolved_and_completed` (`score.resolved` and an accepted `done`) and each arm's run endings are reported beside it, never in the primary count. Decision 4's counting rule unchanged | `breadth/DESIGN.md` sections 7–8, `breadth/counting.py`, `breadth/pilot_report.py` |
 | 6 | **Accepted (2026-11-30): repository test breakage, option B.** The repository's own test suite after a run (the quality evaluation's A2: test files that no longer load, regressions, tests removed) is reported as a **separate descriptive quality finding, per arm**. No new outcome (no "resolved and the repository's tests load"); `score.resolved` and `resolved_and_completed` unchanged. Task-specific hidden-test resolution and the health of the repository's original suite are reported as distinct things. Pilot quality results are descriptive only (one seed per task and arm) | `breadth/QUALITY.md` section 3, `breadth/QUALITY_PILOT_REPORT.md` |
+| 8 | **Accepted (2026-11-30): the pilot's ceiling effect**, as a pilot limitation (section 4). The 32 held-out tasks are kept; no task selection or definition changes because of the 6 development tasks | section 4; `DESIGN.md` section 10 |
+| 9 | **Accepted (2026-11-30): 3 seeds** (401, 402, 403): 32 tasks × 2 arms × 3 = 192 runs, 8 shards of 24, as the pre-registered seed rule selected; the power assumptions unchanged | section 4; `DESIGN.md` sections 6 and 8 |
 | 7 | **Accepted (2026-11-30): the quality evaluator is frozen before any main-study result is unblinded.** The freeze covers the quality evaluation only (its code, tool lock, rules, settings and methodology), not the main experiment; a later correction is a protocol deviation, recorded with its reason and assessed impact before results are interpreted | `breadth/QUALITY_FREEZE.md`, `breadth/QUALITY_FREEZE.json` |
 
 ## 2. Final-state recording, for a later secondary evaluation
@@ -116,3 +119,35 @@ open until then and is recorded here as it was settled:
 
 **What did not change:** `runner.score` and `runner.outcome`; the counting rule (decision 4); the tasks, the arms, the
 model settings, the flags and the limits.
+
+## 4. The pilot's results and the decisions taken on them (user, 2026-11-30)
+
+**The pilot** (`PILOT.md`; `reports/r4/breadth_pilot_report.json`, code `562e977b`): 6 development tasks × 2 arms ×
+seed 400 = 12 runs, 12 of 12 with score files; health passed (0 infrastructure deaths, 0 parse errors); 6.1 minutes a
+run (1.22 run hours). Development tasks: they never count toward the primary result.
+
+| | BASELINE_LSP | PRISM_GW_C |
+|---|---|---|
+| `score.resolved` (primary, counting rule) | 5 of 6 | 6 of 6 |
+| `resolved_and_completed` (secondary) | 4 of 6 | 5 of 6 |
+
+**The ceiling effect (decision 8, accepted as a pilot limitation).** 5 of the 6 development tasks were resolved by
+both arms (p3-hidden-15, p2-signature-01, p2-move-01, r4s-delete-08, r4s-delete-09; only p3-hidden-03 differed), so
+the pilot could distinguish the arms on one task at most. This is an observation about six development tasks, already
+run in earlier phases, with one seed; it is **not** evidence that the main study will show the same ceiling, nor an
+estimate of the effect size or of the main study's outcome. **The 32 held-out tasks are kept unchanged:** no task is
+reselected or redefined because of the pilot, which would make the selection depend on observed outcomes. The
+held-out tasks span 4 families and 14 repositories, none run by any model, and are intended to give the broader
+differentiation the pilot could not; whether they do is for the main study to show, and the per-family results and
+the share of tasks with the same outcome in both arms will be reported.
+
+**The seeds (decision 9).** The pre-registered rule (`PILOT.md` section 4; `DESIGN.md` section 8): `dup` = 0.056
+(Phase 3b's runs of p3-hidden-15 and p3-hidden-03 in the two arms: 2 repeated transcripts in 36 runs after each
+group's first). Power of 32 tasks × 3 seeds at delta 1.2, sd_task 1.5 (4,000 simulated studies, rng seed 20261129):
+**0.885** (sd_effect 0.5) and **0.806** (sd_effect 1.0); both ≥ 0.80, so the rule selects **3 seeds**. The 0.806 is
+about one simulation standard error above the threshold. The sensitivity at sd_task 2.0, not part of the rule, gives
+0.756–0.842 with 3 seeds and 0.894–0.96 with 5: five seeds would add power under higher variance, but the sensitivity
+does not override the pre-registered rule. **Retained: 3 seeds (401, 402, 403), 32 tasks × 2 arms × 3 = 192 runs,
+8 shards of 24.** The power assumptions are unchanged.
+
+**The quality evaluation of the pilot** (`QUALITY_PILOT_REPORT.md`; decisions 6 and 7): descriptive only.

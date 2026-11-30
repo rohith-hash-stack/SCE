@@ -77,8 +77,10 @@ design moves to 5 seeds; otherwise it stays at 3.** The design's figure was 0.82
 | Task file and answer keys | `pilot.json`, `pilot_gold/` |
 | Admission dry run | 30 of 30 pass (section 6) |
 | The cell | **pinned** (2026-11-29, section 7) |
-| The pilot runs | **not run.** Running the cell needs the user's separate approval; the user runs it |
-| The report | after the runs: `pilot_report.py`, then presented with the amendment for approval |
+| The pilot runs | **run** by the user on Kaggle, 2026-11-29: 12 of 12 (`reports/r4/breadth_pilot/`) |
+| The report | `reports/r4/breadth_pilot_report.json`: health passed; the seed rule selects 3 seeds (power 0.885 and 0.806); 5 of 6 tasks with the same outcome in both arms |
+| Decisions on it | the user, 2026-11-30: the ceiling effect accepted as a pilot limitation, the 32 held-out tasks kept; 3 seeds retained (`AMENDMENT_DRAFT.md` section 4) |
+| Quality evaluation | `QUALITY_PILOT_REPORT.md` (local, and on Kaggle: `reports/r4/breadth_pilot_quality/`, commit `a9055d34`) |
 
 ## 6. Admission
 

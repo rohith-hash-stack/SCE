@@ -17,6 +17,10 @@
 - **Decided by the user, 2026-11-30:** departures 1–4 accepted (`TASKS.md` section 3); repository test breakage
   reported as a separate descriptive quality finding per arm, not an outcome; the quality evaluator frozen
   (`QUALITY_FREEZE.md`). The main experiment is not frozen.
+- **Decided by the user, 2026-11-30 (after the pilot's report):** the pilot's ceiling effect accepted as a pilot
+  limitation, with the 32 held-out tasks kept unchanged; **3 seeds** (401–403), 192 runs, as the pre-registered seed
+  rule selected (section 8). Recorded in `AMENDMENT_DRAFT.md` section 4. The main-study freeze package:
+  `MAIN_FREEZE_PACKAGE.md` (prepared, not frozen).
 - **The pilot** (step 3): pinned and run, 12 of 12 runs (2026-11-29; `PILOT.md`, `reports/r4/breadth_pilot_report.json`);
   its quality evaluation in `QUALITY_PILOT_REPORT.md`.
 - **No model has run any task of this design.**
@@ -128,7 +132,7 @@ lowest first, then the most dependent files. They are taken in that order, at mo
 | Main study | 32 tasks × 2 arms × **3 seeds** (seeds 401–403) = **192 runs** |
 | Shards | 8 shards of 24 runs (4 tasks × 2 arms × 3 seeds) |
 | Arm order | alternates within each task-and-seed block, with each arm first in half the blocks |
-| Expected cost | about 10 minutes a run, so about 32 GPU hours, plus setup of about 0.5 hours per session |
+| Expected cost | designed at about 10 minutes a run (about 32 GPU hours); **the pilot measured 6.1 minutes a run** on development tasks, about 19.5 run hours for 192 runs, plus setup of about 0.5 hours per session |
 | Pinned per shard | environment checks as in Phase 3b's cell, plus the `--edit-fix` and `--gateway-families` flags in the config sha256 |
 
 ## 7. Outcomes
@@ -226,6 +230,11 @@ Each range is over sd_effect from 1.0 to 0.5.
   seeds at delta 1.2 falls below 0.80 for either sd_effect, the study moves to 5 seeds (an extra 128 runs); otherwise it
   stays at 3.** No other change follows from the pilot automatically; the pilot's health, cost and floor/ceiling
   observations are reported for the user's decision.
+- **The rule's result (the pilot report, 2026-11-29; accepted by the user 2026-11-30):** `dup` = 0.056 (2 repeats in 36
+  runs after each group's first); the power of 32 × 3 at delta 1.2 is **0.885** (sd_effect 0.5) and **0.806**
+  (sd_effect 1.0), both at or above 0.80, so **the design stays at 3 seeds**. The sensitivity at sd_task 2.0 (0.756–0.842
+  with 3 seeds; 0.894–0.96 with 5) is reported, not part of the rule, and does not override it. The power assumptions
+  are unchanged.
 
 ## 9. Threats to validity
 
@@ -246,8 +255,9 @@ Each range is over sd_effect from 1.0 to 0.5.
 | 1 | `--edit-fix` for both arms, with tests | **done** (this commit) |
 | 2 | Mine and admit the held-out tasks (section 5); write `breadth/TASKS.md` | **done** (`TASKS.md`) |
 | 2b | Extend the gateway to every family; reword the rename prompts; revalidate | **done** (`GATEWAY.md`) |
-| 3 | A pilot on the development set: 6 tasks × 2 arms × 1 seed = 12 runs, with the study's flags. It checks health, cost, `edit_fixes` and the seed rule (`PILOT.md` section 4). Results are not used for the primary claim. | **preparation approved** (2026-11-29): tasks, admission dry runs and the cell prepared (`PILOT.md`, `kaggle/r4_breadth_pilot_cell.py`). **Pinning the cell and running it each await the user's separate approval** |
-| 4 | Write and freeze the amendment: the task list and sha256, the analysis, the thresholds, the sample size from the pilot | needs the user's approval |
+| 3 | A pilot on the development set: 6 tasks × 2 arms × 1 seed = 12 runs, with the study's flags. It checks health, cost, `edit_fixes` and the seed rule (`PILOT.md` section 4). Results are not used for the primary claim. | **done** (2026-11-29): pinned and run, 12 of 12, health passed (`PILOT.md`, `reports/r4/breadth_pilot_report.json`); its quality evaluation (`QUALITY_PILOT_REPORT.md`); its decisions taken by the user 2026-11-30 (`AMENDMENT_DRAFT.md` section 4) |
+| 3b | The quality evaluator: built, validated on the pilot, frozen (`QUALITY.md`, `QUALITY_FREEZE.md`); validated on Kaggle | **done** (2026-11-30) |
+| 4 | Write and freeze the amendment: the task list and sha256, the analysis, the thresholds, the sample size from the pilot | **package prepared** (`MAIN_FREEZE_PACKAGE.md`); **the freeze needs the user's approval** |
 | 5 | The main study (192 runs) | needs the user's authorization |
 | 6 | The frozen analysis, the report, an independent audit | – |
 
