@@ -142,6 +142,11 @@ from the freeze record; and pushes only `reports/r4/<STAGE>_quality/`. For a mai
 shard's results folder, `TASKS` the frozen main task file (its `shards`, written at the main study's freeze), `GOLD`
 `breadth/gold/`, `SHARD` the shard's key.
 
+**For the main study (prepared 2026-12-01; `AMENDMENTS.md`, the breadth study's section 16):** the cell takes
+`SHARD_ID` (1–8) and sets all of these itself, one Kaggle session per shard; it refuses a shard that is not complete
+and validated, and one already evaluated completely; it runs the evaluator's own freeze check before evaluating; and
+it records in `cell_run.json` whether the evaluation is complete. The evaluator is unchanged.
+
 ## 9. Reproducibility
 
 Recorded in `quality.json` `versions`: the evaluator's commit, its folder's tree and each source file's sha256; the

@@ -2584,3 +2584,27 @@ byte-identical at the commit).
 | Configuration sha256, pinned | `a874099875733b998c694bd9fe0852242929687c46c342b5ea9e618dd014d105` |
 | Configuration sha256 without the code (frozen, section 14) | `8ef151d3e343dfcede2db9eb9debccf6dab905744444c634848edbb9f4f63113`, unchanged |
 | Approved to run | **shard 1 only** (24 runs); shards 2–8 each need the user's separate approval, after the review of shard 1 |
+
+### 16. The quality cell, prepared for the main study (2026-12-01; not a change to the evaluator)
+
+**On the user's instruction** ("Prepare the Quality Evaluator Kaggle Cell for the PRISM Breadth Main Study";
+preparation and validation only, not approved to run). `kaggle/r4_quality_eval_cell.py` (file sha256 at the freeze
+`87114f32dff09a47e034fa9b29a4d00aeca20b0bc8b0db854617dcbb48a812d4`, now
+`20d8db2a5e2cae8daa98ed88db3217f00d6d9710643f6ac1d07bddde36bcecf0`) is changed around the frozen evaluator only:
+- **one session per shard:** `SHARD_ID` (1–8) sets `STAGE` `breadth_shard<K>`, the frozen `tasks.json` and `gold/`, and
+  `--shard K`; output `reports/r4/breadth_shard<K>_quality/`; only the shard's repositories are cloned;
+- `EVAL_COMMIT` the main study's frozen commit `394b44f3`: its `harness/experiments/r4/quality` tree is the frozen
+  `25c461f2` (the same as at `e5d7c021`, which lacks the Python pin), and its `r3` tree the frozen `42bfebf8`;
+- **before anything is evaluated** (otherwise the cell stops, nothing pushed): the shard complete (24/24 at the pinned
+  commit and configuration, every planned score file, the health check passed, no `STOPPED.json`); the task file and
+  answer keys on the branch the frozen ones; no complete evaluation of the shard already pushed;
+- **before the evaluation, with a pushed STOPPED note on failure:** the Python pin (section 8's protocol note); the
+  tools' frozen versions; the evaluator's own `freeze_check` giving `match`;
+- **after it:** `cell_run.json` `evaluation_complete` and `incomplete_reasons` (evaluator error, deadline-skipped checks,
+  freeze or runtime difference, changed inputs, planned runs not 24); an earlier incomplete attempt kept in
+  `previous_attempts/<n>/`; a complete evaluation never repeated or overwritten.
+
+Unchanged: the evaluator's code, lock, tools, rules, settings (`max_files` 12, tests on, mypy off, the deadline of 3 hours),
+methodology and outputs; the outcomes. Validated without evaluating any main-study shard
+(`tests/test_quality_main_cell.py`; `breadth/quality_cell_check.py`, both modes). Running it needs the user's approval,
+after all 8 shards are complete and validated.
