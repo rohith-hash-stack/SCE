@@ -2608,3 +2608,13 @@ Unchanged: the evaluator's code, lock, tools, rules, settings (`max_files` 12, t
 methodology and outputs; the outcomes. Validated without evaluating any main-study shard
 (`tests/test_quality_main_cell.py`; `breadth/quality_cell_check.py`, both modes). Running it needs the user's approval,
 after all 8 shards are complete and validated.
+
+**Grouped (2026-12-01, the user's question "Can we group shards for quality evaluation in kaggle script?"; still not
+approved to run):** the cell takes `SHARD_IDS`, a group of shards evaluated one after another in one session (file
+sha256 now `edad88c860d77d3d105b0ffecfba07613fb26762538f188640fb52b5b20537bc`). The one-time set-up (the evaluator, task-file and answer-key checks, the Python pin, the tools,
+the freeze check) runs once; before it, the cell lists which shards of the group can be evaluated and stops if none
+can. Each shard is then handled on its own, exactly as above: skipped if not ready or already complete; started only
+if the session (11.5 h) has its limit left (the frozen 3-hour deadline + 30 minutes), otherwise it and the rest are
+listed as not started; the Python runtime verified again before it (on a difference: its STOPPED note, and the group
+stops); evaluated, judged complete or not, and pushed to its own folder before the next. A session summary goes to
+`reports/r4/breadth_quality_sessions/<time>/`. The evaluator, its settings and its outputs are unchanged.

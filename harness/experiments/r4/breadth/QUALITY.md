@@ -143,7 +143,8 @@ shard's results folder, `TASKS` the frozen main task file (its `shards`, written
 `breadth/gold/`, `SHARD` the shard's key.
 
 **For the main study (prepared 2026-12-01; `AMENDMENTS.md`, the breadth study's section 16):** the cell takes
-`SHARD_ID` (1–8) and sets all of these itself, one Kaggle session per shard; it refuses a shard that is not complete
+`SHARD_IDS`, a group of shards (1–8) evaluated one after another in one session, and sets all of these itself for
+each, pushing each shard's folder before the next; it refuses a shard that is not complete
 and validated, and one already evaluated completely; it runs the evaluator's own freeze check before evaluating; and
 it records in `cell_run.json` whether the evaluation is complete. The evaluator is unchanged.
 
