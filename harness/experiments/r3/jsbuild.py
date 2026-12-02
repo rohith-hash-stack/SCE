@@ -226,11 +226,19 @@ class SetupError(Exception):
         self.kind = kind
 
 
-def _run(cmd, cwd, env, timeout):
+#: R4 (`keep_stderr`): how much of a timed-out run's stderr is kept (a faulthandler dump of the running test)
+TIMEOUT_STDERR_CHARS = 6000
+TIMEOUT_STDERR_MARK = "\n--- stderr at the timeout ---\n"
+
+
+def _run(cmd, cwd, env, timeout, keep_stderr: bool = False):
     """Run `cmd` in its own process group, and kill the whole group when it ends (normally or on timeout).
 
     A test that leaves children running (execa's IPC fixtures do) must not leak them past the call: they would
-    hold memory across runs and break process-per-run (BUILD_PLAN section 7)."""
+    hold memory across runs and break process-per-run (BUILD_PLAN section 7).
+
+    `keep_stderr` (R4, harness version 2): on a timeout, the end of stderr is kept after `TIMEOUT_STDERR_MARK`
+    (by default it is dropped, as it always was)."""
     t = time.time()
     p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                          errors="replace", start_new_session=True)
@@ -239,8 +247,11 @@ def _run(cmd, cwd, env, timeout):
         return p.returncode, (out or "") + (err or ""), time.time() - t
     except subprocess.TimeoutExpired:
         kill_group(p.pid)
-        out, _ = p.communicate()
-        return 124, f"timeout after {timeout}s: {(out or '')[-500:]!r}", time.time() - t
+        out, err = p.communicate()
+        text = f"timeout after {timeout}s: {(out or '')[-500:]!r}"
+        if keep_stderr and err:
+            text += TIMEOUT_STDERR_MARK + err[-TIMEOUT_STDERR_CHARS:]
+        return 124, text, time.time() - t
     finally:
         kill_group(p.pid)
 

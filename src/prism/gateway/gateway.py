@@ -68,6 +68,10 @@ import tokenize
 from dataclasses import dataclass
 
 WINDOW = 3                  # calls within which guidance counts as followed, and a block as overridden
+MAX_POSSIBLE_LISTED = 8     # R2: possible references listed in one message
+MAX_LIMITS_LISTED = 3       # R2: known discovery limits listed in one message
+POSSIBLE_REASON = "receiver type unknown; matched by name"
+EDIT_TOOLS = ("edit_file", "edit_lines")   # R5: `edit_lines` (harness version 2) is an edit like `edit_file`   # R2: a possible reference's reason when none is recorded
 STALL_CALLS = 5             # calls without an applied edit, while places are pending, before a `stall` note
 MAX_LISTED = 12             # places listed in one message
 MAX_SUGGEST = 2             # `suggest_tool` notes per run
@@ -309,9 +313,29 @@ def _simulate_edit(text: str, old: str, new: str, occurrence) -> str | None:
     return text[:at] + new + text[at + len(old):]
 
 
+def _simulate_line_edit(text: str, start, end, expected: str, new: str) -> str | None:
+    """`SharedTools._edit_lines`'s result on `text`, or None when the harness would refuse it (the same rule: lines
+    start-end must read exactly `expected`). Used only to check the result before it runs; it changes no file."""
+    try:
+        start, end = int(start), int(end)
+    except (TypeError, ValueError):
+        return None
+    lines = text.split("\n")
+    trailing = text.endswith("\n")
+    body = lines[:-1] if trailing else lines
+    if not 1 <= start <= end <= len(body):
+        return None
+    readings = [expected.split("\n")] + ([expected[:-1].split("\n")] if expected.endswith("\n") else [])
+    want = next((r for r in readings if len(r) == end - start + 1), readings[-1])
+    if [ln.rstrip("\r") for ln in body[start - 1:end]] != [w.rstrip("\r") for w in want]:
+        return None
+    repl = [] if new == "" else new.removesuffix("\n").split("\n")
+    return "\n".join(body[:start - 1] + repl + body[end:]) + ("\n" if trailing else "")
+
+
 class Gateway:
     def __init__(self, root: str, prompt: str, refs, is_test=None, exact_fix: bool = False, keep_indent: bool = False,
-                 families: bool = False):
+                 families: bool = False, stall_on_refusal: bool = True, uncertainty: bool = False):
         """`root`: the agent's working tree. `refs(symbol)`: PRISM's places of a symbol (see the module doc); it may
         raise when the symbol does not resolve.
 
@@ -320,9 +344,18 @@ class Gateway:
           no decision; it is added after everything else the gateway says.
         - `keep_indent` (arm E): the source lines the gateway quotes keep their own leading whitespace (`_shown`).
 
-        `families` (the breadth study): delete, signature and move tasks get their own places too (module doc)."""
+        `families` (the breadth study): delete, signature and move tasks get their own places too (module doc).
+
+        The R1-R7 roadmap's two switches (harness version 2's gateway arms; both default to the breadth study's
+        behaviour):
+        - `stall_on_refusal=False` (R1): a refused repeat no longer triggers a `stall` note; the harness's shared
+          recovery note covers no-progress episodes in every arm. The `stall` after `STALL_CALLS` calls without an
+          edit is unchanged.
+        - `uncertainty=True` (R2): worklists and the done block also report PRISM's possible references (with their
+          reason) and its known discovery limits, never as pending places and never as complete discovery."""
         self.root, self.refs = os.path.abspath(root), refs
         self.families = families
+        self.stall_on_refusal, self.uncertainty = stall_on_refusal, uncertainty
         self.family = family_of(prompt, families)
         self.param = self.limit = self.qual = self.own = None   # signature: the parameter, positional args before it
         self.move = None                                         # move: {"name", "old", "new", "old_modules"}
@@ -342,6 +375,10 @@ class Gateway:
         self.error = None
         self.lines: dict[str, dict[int, dict]] = {}  # file -> line -> {"kind", "place", "keep", "start"}
         self.gone: list[dict] = []                   # tracked lines deleted by edits
+        # R2 (`uncertainty`): PRISM's possible references (file -> line -> {"start", "reason", "edited"}) and its known
+        # discovery limits for the target, recorded at the start in every gateway (no effect unless `uncertainty`)
+        self.possible: dict[str, dict[int, dict]] = {}
+        self.limits: list[dict] = []
         self._start(prompt)
         self.start_places = [f"{f}:{ln}" for f, ln in self.pending()] if families else []
 
@@ -367,6 +404,7 @@ class Gateway:
             return
         self.error = None
         self.target, self.leaf = d["target"], d["leaf"]
+        self._record_uncertainty(d)
         if self.family in ("signature", "move"):
             self._start_ast(prompt, d)
             return
@@ -521,16 +559,18 @@ class Gateway:
         return _find_def(_tree(self._text(self.move["new"])), self.move["name"])[0] is not None
 
     def _phrase(self, n: int) -> str:
-        """`n` of the task's places, as the worklist and the done block say it (a rename: as before)."""
+        """`n` of the task's places, as the worklist and the done block say it (a rename: as before). With R2's
+        `uncertainty`: "resolved place(s)", since the count covers what PRISM resolved, not every possible use."""
+        w = "resolved " if self.uncertainty else ""
         if self.family == "signature":
-            return (f"{n} of {self.places_total} place(s) still take or pass `{self.param}` positionally for "
+            return (f"{n} of {self.places_total} {w}place(s) still take or pass `{self.param}` positionally for "
                     f"`{self.target}`")
         if self.family == "move":
-            return (f"{n} of {self.places_total} place(s) still define or import `{self.move['name']}` from "
+            return (f"{n} of {self.places_total} {w}place(s) still define or import `{self.move['name']}` from "
                     f"`{self.move['old']}`, or the new module `{self.move['new']}` does not define it yet")
         if self.family == "delete":
-            return f"{n} of {self.places_total} place(s) still use `{self.leaf}` for `{self.target}`, which is removed"
-        return f"{n} of {self.places_total} place(s) still use `{self.leaf}` for `{self.target}`"
+            return f"{n} of {self.places_total} {w}place(s) still use `{self.leaf}` for `{self.target}`, which is removed"
+        return f"{n} of {self.places_total} {w}place(s) still use `{self.leaf}` for `{self.target}`"
 
     def _files_with_word(self) -> set[str]:
         r = subprocess.run(["git", "-C", self.root, "grep", "-l", "-w", "-I", "--untracked", "-e", self.leaf, "--",
@@ -576,6 +616,71 @@ class Gateway:
     def changed(self) -> list[tuple[str, int]]:
         out = [(f, line) for f in self.lines for line, s in self._status(f).items() if s == "changed"]
         return sorted(out + [(g["file"], g["was"]) for g in self.gone if g["kind"] == "lookalike"])
+
+    # ------------------------------------------------------------------ R2: uncertainty
+    def _record_uncertainty(self, d: dict):
+        """PRISM's possible references and known limits for the target, from `refs` (`reference_places`)."""
+        reasons = d.get("possible_reasons") or {}
+        self.possible = {}
+        for (f, line, _c) in d.get("possible") or {}:
+            self.possible.setdefault(f, {})[line] = {"start": line, "edited": False,
+                                                     "reason": reasons.get((f, line)) or POSSIBLE_REASON}
+        self.limits = list(d.get("limits") or [])
+
+    def _remap_possible(self, f: str, before: str, after: str):
+        """Follow possible lines through an edit; a line the edit changed or removed is marked `edited` (which says
+        only that the agent changed it, never that it was resolved)."""
+        m = _line_map(before.splitlines(), after.splitlines())
+        old_lines, new_lines = before.splitlines(), after.splitlines()
+        moved = {}
+        for line, e in self.possible[f].items():
+            new = m.get(line, line)
+            if new is None:
+                moved.setdefault(-e["start"], {**e, "edited": True, "gone": True})
+                continue
+            was = old_lines[line - 1] if 0 < line <= len(old_lines) else None
+            now = new_lines[new - 1] if 0 < new <= len(new_lines) else None
+            moved[new] = {**e, "edited": e["edited"] or was != now}
+        self.possible[f] = moved
+
+    def open_possible(self) -> list[tuple[str, int, dict]]:
+        """Possible references not counted as places, ranked: the target's own file first, then production files,
+        then tests; each (file, current line or -start if removed, entry)."""
+        places = {(f, ln) for f, ln in self.pending()} | {(f, ln) for f in self.lines for ln, e in self.lines[f].items()
+                                                         if e["kind"] == "place"}
+        own = getattr(self, "own", None) or (self.del_own if self.del_own else None)
+        items = [(f, ln, e) for f in self.possible for ln, e in self.possible[f].items() if (f, ln) not in places]
+        return sorted(items, key=lambda x: (x[0] != own, self.is_test(x[0]), x[0], abs(x[1])))
+
+    def _uncertainty_text(self) -> str:
+        """R2: what PRISM could not confirm, never counted as places and never claimed complete."""
+        items = self.open_possible()
+        out = []
+        if items:
+            edited = sum(1 for _f, _l, e in items if e["edited"])
+            out.append(f"{len(items)} possible reference(s) PRISM could not confirm (not counted above; check each: "
+                       f"{edited} changed by your edits, {len(items) - edited} unchanged; an edit does not confirm "
+                       f"them):")
+            for f, ln, e in items[:MAX_POSSIBLE_LISTED]:
+                text = (self._text(f) or "").splitlines()
+                src = self._shown(text[ln - 1]) if 0 < ln <= len(text) else "(line removed)"
+                out.append(f"  {f}:{abs(ln)}: {src}  [{e['reason']}{'; changed' if e['edited'] else ''}]")
+            if len(items) > MAX_POSSIBLE_LISTED:
+                out.append(f"  ... and {len(items) - MAX_POSSIBLE_LISTED} more (prism_find_references lists them)")
+        for lim in self.limits[:MAX_LIMITS_LISTED]:
+            out.append(f"Known discovery limit: {lim.get('text', lim)}.")
+        if not items and not self.limits:
+            out.append("PRISM has no unconfirmed references and no known limit for this target; its places are the "
+                       "references it resolved, not a proof that nothing else uses it (dynamic uses are not covered).")
+        return "\n".join(out)
+
+    def _note_uncertainty(self):
+        """R2: the counts behind the newest intervention's message, for measurement (no effect on decisions)."""
+        if self.uncertainty and self.interventions:
+            items = self.open_possible()
+            self.interventions[-1]["possible_open"] = len(items)
+            self.interventions[-1]["possible_edited"] = sum(1 for _f, _l, e in items if e["edited"])
+            self.interventions[-1]["limits"] = len(self.limits)
 
     def _remap(self, f: str, before: str, after: str):
         m = _line_map(before.splitlines(), after.splitlines())
@@ -687,18 +792,23 @@ class Gateway:
         key = self._key(tool, args)
         self._confirmed = key if confirm else None
         self._snap = {}
-        if self.target is None and tool != "edit_file":
+        if self.target is None and tool not in EDIT_TOOLS:
             return Decision(False)
         open_block = next((iv for iv in self.interventions if iv["blocking"] and iv["outcome"] is None
                            and iv["key"] == key), None)
-        if tool == "edit_file":
+        if tool in EDIT_TOOLS:
             f = str(args.get("path", "")).replace("\\", "/").removeprefix("./")
             before = self._text(f)
             if before is not None:
                 self._snap[f] = before
             if confirm or before is None or not f.endswith(".py"):
                 return Decision(False)
-            after = _simulate_edit(before, str(args.get("old", "")), str(args.get("new", "")), args.get("occurrence"))
+            if tool == "edit_lines":                  # R5 (harness version 2): the agent's line-addressed edit
+                after = _simulate_line_edit(before, args.get("start"), args.get("end"), str(args.get("expected", "")),
+                                            str(args.get("new", "")))
+            else:
+                after = _simulate_edit(before, str(args.get("old", "")), str(args.get("new", "")),
+                                       args.get("occurrence"))
             if after is None:
                 return Decision(False)
             err = _parses(after)
@@ -735,14 +845,18 @@ class Gateway:
                 if pend and self.family != "rename":
                     parts.append(f"{self._phrase(len(pend))}:\n{self._listing(pend)}")
                 elif pend:
-                    parts.append(f"{len(pend)} of {self.places_total} place(s) still use `{self.leaf}` where it means "
+                    parts.append(f"{len(pend)} of {self.places_total} {'resolved ' if self.uncertainty else ''}place(s) still use `{self.leaf}` where it means "
                                  f"`{self.target}`:\n{self._listing(pend)}")
                 if chg:
                     parts.append(f"{len(chg)} use(s) of `{self.leaf}` that belong to other objects were changed:\n"
                                  f"{self._listing(chg)}")
+                if self.uncertainty:
+                    parts.append(self._uncertainty_text())
                 msg = (f"{PREFIX}not finished yet. " + "\n".join(parts) + "\nIf you are sure, call done again with "
                        f"\"confirm\": true.")
-                return self._block(turn, "block_done", msg, key, open_block, places=pend, lookalikes=chg)
+                decision = self._block(turn, "block_done", msg, key, open_block, places=pend, lookalikes=chg)
+                self._note_uncertainty()
+                return decision
         return Decision(False)
 
     def _block(self, turn, kind, msg, key, open_block, places=(), lookalikes=()) -> Decision:
@@ -758,11 +872,13 @@ class Gateway:
         if self.target is None:
             self._tick(tool, args, False, 0, self._confirmed)
             return ""
-        if not blocked and tool == "edit_file" and output.startswith(("edited", "created")):
+        if not blocked and tool in EDIT_TOOLS and output.startswith(("edited", "created")):
             f = str(args.get("path", "")).replace("\\", "/").removeprefix("./")
             now = self._text(f)
             if f in self.lines and f in self._snap and now is not None:
                 self._remap(f, self._snap[f], now)
+            if f in self.possible and f in self._snap and now is not None:
+                self._remap_possible(f, self._snap[f], now)
             applied = True
             self.since_edit = 0
         elif not blocked:
@@ -794,7 +910,10 @@ class Gateway:
             if chg:
                 msg += (f"\n{len(chg)} use(s) of `{self.leaf}` that belong to other objects were changed (restore "
                         f"them):\n{self._listing(chg)}")
+            if self.uncertainty:
+                msg += "\n" + self._uncertainty_text()
             self._add(turn, "worklist", msg, places=pend, lookalikes=chg)
+            self._note_uncertainty()
             extra.append(msg)
         if tool in SEARCH_TOOLS and not output.startswith("error"):
             pattern = str(args.get("pattern") or args.get("query") or "")
@@ -811,7 +930,7 @@ class Gateway:
                 extra.append(self._suggest(turn))
         if self.calls == 1 and not self.refs_asked and self.suggested < MAX_SUGGEST and not extra:
             extra.append(self._suggest(turn))
-        if pend and not applied and (output.startswith("not answered again") or (
+        if pend and not applied and ((self.stall_on_refusal and output.startswith("not answered again")) or (
                 self.since_edit >= STALL_CALLS and self.calls - self.last_stall >= STALL_CALLS)):
             self.last_stall = self.calls
             what = (f"{len(pend)} place(s) still use `{self.leaf}` for `{self.target}`" if self.family == "rename" else

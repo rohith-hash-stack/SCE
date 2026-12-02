@@ -138,6 +138,26 @@ class Repeats:
                 f"nothing it reads has changed since. Its answer is in your history. Do something different: read "
                 f"another part of the file, search for something else, make the edit, or run the tests.")
 
+    # R1 (harness version 2, `refusal_consistency`): a refusal never points to an answer the prompt may not hold.
+    # The first refusal of an episode shows the answer once more (that turn is then kept whole by compaction,
+    # `compaction.compact(pinned=True)`); later refusals of the same call point to that turn.
+    @staticmethod
+    def refusal_with_answer(earlier: list[int], answer: str) -> str:
+        turns = ", ".join(map(str, earlier))
+        return (f"not answered again: you made this exact call at turns {turns} and got the same answer each time; "
+                f"nothing it reads has changed since. Its answer is repeated below once, and kept in your history; "
+                f"the same call again will point back here. Do something different: read another part of the file, "
+                f"search for something else, make the edit, or run the tests.\n\n"
+                f"--- the answer you got at turn {earlier[-1]} ---\n{answer}")
+
+    @staticmethod
+    def refusal_pointing(earlier: list[int], shown_turn: int) -> str:
+        turns = ", ".join(map(str, earlier))
+        return (f"not answered again: you made this exact call at turns {turns} and got the same answer each time; "
+                f"nothing it reads has changed since. Its answer is shown in full at turn {shown_turn}, above. Do "
+                f"something different: read another part of the file, search for something else, make the edit, or "
+                f"run the tests.")
+
     @staticmethod
     def note(prev_turn: int) -> str:
         return (f"\n\nnote: this is the same call as your call at turn {prev_turn}, and the answer has not changed "

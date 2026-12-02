@@ -56,6 +56,11 @@ SHARED_DOC = {
 GUARDED_EDIT_DOC = ('{"path": str, "old": str, "new": str, "occurrence": int | null}',
                     "Replace one exact, unique span of a file with new text. With old = \"\", create a new file. If "
                     "`old` occurs more than once, `occurrence` (1 = the first, in file order) picks the one to replace.")
+#: R5 (harness version 2, every arm): replace lines given their expected current text (`SharedTools._edit_lines`)
+EDIT_LINES_DOC = ('{"path": str, "start": int, "end": int, "expected": str, "new": str}',
+                  "Replace lines start-end (as read_file numbers them) with new text, only if they still read exactly "
+                  "`expected` (their text, without the line numbers); otherwise nothing changes and you are told "
+                  "why. new = \"\" removes the lines.")
 PRISM_DOC = {
     "prism_change_context": ('{"symbol": str}', "Everything to read before changing a function: its callers and what "
                              "each does with it, its dependencies, the style to follow, the callers' code, the wider "
@@ -135,6 +140,8 @@ PARAM_SCHEMAS = {
     "list_dir": ({"path": _S}, []),
     "grep": ({"pattern": _S, "path": _S}, ["pattern"]),
     "edit_file": ({"path": _S, "old": _S, "new": _S}, ["path", "old", "new"]),
+    "edit_lines": ({"path": _S, "start": {"type": "integer"}, "end": {"type": "integer"}, "expected": _S, "new": _S},
+                   ["path", "start", "end", "expected", "new"]),
     "run_tests": ({"files": {"type": ["array", "null"], "items": _S}}, []),
     "done": ({"summary": _S}, []),
     "prism_change_context": ({"symbol": _S}, ["symbol"]),
@@ -197,18 +204,21 @@ def index_doc(version: str) -> dict:
     return PRISM_DOC if version in PRISM_ARMS else BASELINE_DOC
 
 
-def shared_doc(version: str, guards: bool = False) -> dict:
+def shared_doc(version: str, guards: bool = False, line_edit: bool = False) -> dict:
     version = base_version(version)
     docs = {k: v for k, v in SHARED_DOC.items() if k not in REMOVED_SHARED.get(version, ())}
     if guards and "edit_file" in docs:
         docs["edit_file"] = GUARDED_EDIT_DOC
+    if line_edit and "edit_file" in docs:             # R5 (version 2): listed right after edit_file
+        docs = {k2: v2 for k, v in docs.items()
+                for k2, v2 in ([(k, v), ("edit_lines", EDIT_LINES_DOC)] if k == "edit_file" else [(k, v)])}
     return docs
 
 
-def native_tools(version: str, guards: bool = False) -> list[dict]:
+def native_tools(version: str, guards: bool = False, line_edit: bool = False) -> list[dict]:
     """The version's tools in the OpenAI function-calling format, in the text prompt's order and with its
     descriptions."""
-    docs = {**shared_doc(version, guards), **index_doc(version)}
+    docs = {**shared_doc(version, guards, line_edit), **index_doc(version)}
     out = []
     for name, (_sig, what) in docs.items():
         props, required = PARAM_SCHEMAS[name]
@@ -220,14 +230,14 @@ def native_tools(version: str, guards: bool = False) -> list[dict]:
     return out
 
 
-def tool_docs(version: str, guards: bool = False) -> str:
-    docs = {**shared_doc(version, guards), **index_doc(version)}
+def tool_docs(version: str, guards: bool = False, line_edit: bool = False) -> str:
+    docs = {**shared_doc(version, guards, line_edit), **index_doc(version)}
     return "\n".join(f"- {name} {sig}: {what}" for name, (sig, what) in docs.items())
 
 
-def system_prompt(version: str, plan: bool = False, guards: bool = False) -> str:
+def system_prompt(version: str, plan: bool = False, guards: bool = False, line_edit: bool = False) -> str:
     """Identical in both versions except the tool list (parity table)."""
-    return (SYSTEM + (PLAN_ADDENDUM if plan else "")).format(tools=tool_docs(version, guards))
+    return (SYSTEM + (PLAN_ADDENDUM if plan else "")).format(tools=tool_docs(version, guards, line_edit))
 
 
 DEGENERATE_TAIL_CHARS = 400   # Phase 1 item 3: a reply ending in this many characters of whitespace / escaped newlines
@@ -565,7 +575,7 @@ class AgentRun:
     def __init__(self, task: dict, version: str, seed: int, model, shared, index_tools=None,
                  tokenizer_path: str | None = None, turn_cap: int = DEFAULT_TURN_CAP, plan: bool = False,
                  gate=None, ledger=None, record_full: bool = False, hygiene: bool = False, compact: bool = False,
-                 feedback: bool = False, guards: bool = False, gateway=None):
+                 feedback: bool = False, guards: bool = False, gateway=None, harness=None):
         """`gate`: amendment R4-SANITY-2's verification at done (`r4/done_gate.DoneGate`), or None (R3a).
         `ledger`: amendment R4-SANITY-4's per-turn progress summary (`r4/progress_ledger.ProgressLedger`), or None.
         `hygiene` (Phase 1 item 3, both arms): a reply that is not one tool call goes back into the history cut to
@@ -591,9 +601,20 @@ class AgentRun:
         if feedback or guards:
             from harness.experiments.r3.feedback import Repeats
             self.repeats = Repeats()
+        # The R1-R7 roadmap's shared-harness version (`r3/harness_version.py`): version 1 (the default) is the breadth
+        # study's harness, unchanged; version 2's switches apply identically in every arm.
+        from harness.experiments.r3.harness_version import V1
+        self.harness = harness or V1
+        self._reshown: dict[str, int] = {}               # R1: call key -> the turn whose refusal repeated its answer
+        self.recovery = None
+        if self.harness.recovery_note:
+            from harness.experiments.r3.recovery import Recovery
+            self.recovery = Recovery(self.harness.no_progress_calls, self.harness.recovery_refusals,
+                                     self.harness.recovery_window,
+                                     ("edit_file", "edit_lines") if self.harness.line_edit else ("edit_file",))
         from tokenizers import Tokenizer
         self.tok = Tokenizer.from_file(tokenizer_path) if tokenizer_path else None
-        self.allowed = set(shared_doc(version, guards)) | set(index_doc(version))
+        self.allowed = set(shared_doc(version, guards, self.harness.line_edit)) | set(index_doc(version))
 
     def n(self, text: str) -> int:
         return len(self.tok.encode(text).ids) if self.tok else len(text) // 4
@@ -606,7 +627,8 @@ class AgentRun:
         base = self.n(system) + self.n(task_msg) + (self.n(tail) if tail else 0)
         size = lambda: base + sum(self.n(m["content"]) for m in msgs) + 8 * (len(msgs) + 2)
         stubbed = 0
-        for m in msgs:                                   # oldest tool outputs first
+        # oldest tool outputs first; R1 (version 2): the answers refusals point to (`pinned` by compaction) last
+        for m in [m for m in msgs if not m.get("pinned")] + [m for m in msgs if m.get("pinned")]:
             if size() + ANSWER_TOKENS <= NUM_CTX:
                 break
             if m["role"] == "user" and m.get("tool_output") and not m.get("stub"):
@@ -625,7 +647,7 @@ class AgentRun:
     def execute(self, tool: str, args: dict) -> dict:
         if tool not in self.allowed:
             return {"output": f"error: unknown tool {tool!r}; the tools are: {', '.join(sorted(self.allowed))}"}
-        if tool in SHARED_DOC:
+        if tool in SHARED_DOC or tool == "edit_lines":
             return {"output": self.shared.call(tool, **args)}
         out = self.index_tools.call(tool, **args)
         r = getattr(self.index_tools, "last_refresh", None)
@@ -650,7 +672,7 @@ class AgentRun:
             with open(summary_path) as fh:
                 return json.load(fh)
         log_path = os.path.join(out_dir, run_id + ".jsonl")
-        system, task_msg = system_prompt(self.version, self.plan, self.guards), self.task["prompt"]
+        system, task_msg = system_prompt(self.version, self.plan, self.guards, self.harness.line_edit), self.task["prompt"]
         history: list[dict] = []
         used, turn, end = 0, 0, None
         rejected_in_a_row = rejections = 0
@@ -665,7 +687,8 @@ class AgentRun:
                 if self.compact:                                     # Phase 1 item 2: before the window rule
                     from harness.experiments.r3.compaction import REFERENCE_TOOLS, compact
                     shown, compaction = compact(history, self.n,
-                                                whole=REFERENCE_TOOLS if self.guards else ())
+                                                whole=REFERENCE_TOOLS if self.guards else (),
+                                                pinned=self.harness.refusal_consistency)
                 msgs, stubbed = self.window(system, task_msg, shown, tail)
                 est = sum(self.n(m["content"]) for m in msgs) + ANSWER_TOKENS
                 if used + est > BUDGET_TOKENS:
@@ -728,7 +751,17 @@ class AgentRun:
                     res = self.execute(tool, run_args)
                 if self.repeats is not None and tool != "done" and not blocked:
                     earlier = self.repeats.same(turn, tool, args, res["output"])
-                    if earlier and self.guards and len(earlier) >= 2:
+                    if earlier and self.guards and len(earlier) >= 2 and self.harness.refusal_consistency:
+                        # R1 (version 2): still refused, but never pointing to an answer the prompt may not hold
+                        k = self.repeats._key(tool, args)
+                        if len(earlier) == 2 or k not in self._reshown:
+                            self._reshown[k] = turn
+                            res = {**res, "output": self.repeats.refusal_with_answer(earlier, res["output"]),
+                                   "repeat_of_turn": earlier[-1], "loop_refused": True, "reshow": True}
+                        else:
+                            res = {**res, "output": self.repeats.refusal_pointing(earlier, self._reshown[k]),
+                                   "repeat_of_turn": earlier[-1], "loop_refused": True}
+                    elif earlier and self.guards and len(earlier) >= 2:
                         # POC 2 loop breaker: the third identical call with the identical answer is not answered again
                         res = {**res, "output": self.repeats.refusal(earlier), "repeat_of_turn": earlier[-1],
                                "loop_refused": True}
@@ -742,6 +775,7 @@ class AgentRun:
                         res = {**res, "edit_left_syntax_error": True}
                     if tool == "run_tests" and "first error in the output:" in res["output"]:
                         res = {**res, "first_error_shown": True}
+                own_answer = res["output"]                # the tool's own answer (or refusal), before any note
                 if self.gateway is not None:              # and adds what the graph knows to the answer
                     res = {**res, "output": res["output"] + self.gateway.after(turn, tool, args, res["output"], blocked)}
                     ivs = self.gateway.new_interventions()
@@ -754,8 +788,16 @@ class AgentRun:
                         res["output"] = verdict
                         rejections += 1
                         rejected_in_a_row += 1
-                elif tool == "edit_file" and res["output"].startswith(("edited", "created")):
+                elif tool in ("edit_file", "edit_lines") and res["output"].startswith(("edited", "created")):
                     rejected_in_a_row = 0
+                if self.recovery is not None and not blocked:     # R1 (version 2): no-progress episodes
+                    key = (self.repeats._key(tool, args) if self.repeats is not None
+                           else f"{tool}|{json.dumps(args, sort_keys=True, default=str)}")
+                    applied = tool in ("edit_file", "edit_lines") and own_answer.startswith(("edited", "created"))
+                    extra = self.recovery.observe(turn, tool, key, own_answer, bool(res.get("loop_refused")), applied)
+                    accepted_done = tool == "done" and not (res.get("gate") and not res["gate"]["accepted"])
+                    if extra and not accepted_done:
+                        res = {**res, "output": res["output"] + extra, "recovery_note": True}
                 rec.update(tool_seconds=round(time.time() - t, 1), output_tokens=self.n(res["output"]),
                            output_head=res["output"][:OUTPUT_HEAD_CHARS],
                            output_sha=hashlib.sha256(res["output"].encode()).hexdigest(),   # Phase 0b
@@ -770,7 +812,9 @@ class AgentRun:
                 said = {"plan": plan, "tool": tool, "args": args} if plan else {"tool": tool, "args": args}
                 history += [{"role": "assistant", "content": json.dumps(said)},
                             {"role": "user", "content": res["output"], "tool_output": True, "tool": tool,
-                             "args": args, "turn": turn}]
+                             "args": args, "turn": turn,
+                             **({"refused": True} if res.get("loop_refused") else {}),
+                             **({"reshow": True} if res.get("reshow") else {})}]
                 if tool == "done" and not blocked and not (res.get("gate") and not res["gate"]["accepted"]):
                     end = "done"
                     break
@@ -782,7 +826,9 @@ class AgentRun:
                    "seconds": round(time.time() - t0, 1), "done_summary": self.shared.done_summary,
                    "turn_cap": self.turn_cap, **turn_counts(log_path),
                    **({"gate_rejections": rejections} if self.gate is not None else {}),
-                   **({"gateway": self.gateway.finish()} if self.gateway is not None else {})}
+                   **({"gateway": self.gateway.finish()} if self.gateway is not None else {}),
+                   **({"harness_version": self.harness.version} if self.harness.version != 1 else {}),
+                   **({"recovery": self.recovery.summary()} if self.recovery is not None else {})}
         with open(summary_path, "w") as fh:
             json.dump(summary, fh, indent=1)
         return summary

@@ -405,6 +405,10 @@ def _resolve_seed_or_raise(repo_ctx, seed_symbol: str) -> str:
       symbol name from memory."""
     if seed_symbol in repo_ctx.symbol_table:
         return seed_symbol
+    from prism.graph.legacy_names import resolve_legacy
+    legacy = resolve_legacy(repo_ctx.symbol_table, seed_symbol)   # R7: a pre-R7 nested-class member name
+    if legacy is not None:
+        return legacy
     matches = qualified_name_matches(repo_ctx.builder, seed_symbol)
     if len(matches) == 1:
         return matches[0]

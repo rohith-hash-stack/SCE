@@ -300,6 +300,11 @@ class ConcreteGraphBuilder:
         #: `_last_resolution_was_ambiguous` above already establish.
         self._last_resolution_was_builtin_receiver = False
         self._last_resolution_was_unbound_local = False
+        #: R7: `(class, method)` when `_resolve_segments` met a Python `self.m()` that no class in the known hierarchy
+        #: defines (it then returns None instead of a guessed `class.m`; `_link_unresolved_self_call` handles it).
+        self._last_unresolved_self: tuple[str, str] | None = None
+        #: R7: every module (and package) this index holds, for `_is_repo_name` (built on first use).
+        self._repo_modules_cache: set[str] | None = None
         #: Virtual-dispatch expansion: set by `_resolve_segments` when the
         #: target it returns was reached through a receiver that can hold
         #: a subclass at run time (`self.<method>`, or an instance-typed
@@ -704,6 +709,15 @@ class ConcreteGraphBuilder:
                     cls_name_node = cursor.child_by_field_name("name")
                     if cls_name_node is not None:
                         enclosing_class = f"{module}.{node_text(cls_name_node, parsed.source)}"
+                        if lang == LanguageID.PYTHON:
+                            # R7: a class nested in another class's body is named by its full class path
+                            # (`mod.Outer.Inner`), so its methods are `mod.Outer.Inner.m`, not `mod.Inner.m` (an
+                            # owner that was never registered, and shared by every same-named nested class of the
+                            # module). The path stops at a function: a class defined inside a function keeps the
+                            # flat name it always had.
+                            path = _python_class_path(cursor, parsed, class_types, function_types)
+                            if path:
+                                enclosing_class = f"{module}.{path}"
                     break
                 if cursor.type in object_literal_types:
                     passed_object_literal = True
@@ -729,7 +743,9 @@ class ConcreteGraphBuilder:
 
         if enclosing_class is not None:
             qualified_name = f"{enclosing_class}.{name}"
-            kind = "method"
+            # R7: a Python class nested in a class body is a class (it was registered as a "method", so it never got
+            # EXTENDS edges and `self.m()` in its methods never reached its bases). Other languages are unchanged.
+            kind = "class" if is_class and lang == LanguageID.PYTHON and not nested_in_function else "method"
         else:
             qualified_name = f"{module}.{name}"
             kind = force_kind if force_kind is not None else ("class" if is_class else "function")
@@ -818,6 +834,11 @@ class ConcreteGraphBuilder:
             if name_node is None:
                 continue
             class_qname = f"{module}.{node_text(name_node, parsed.source)}"
+            if lang == LanguageID.PYTHON:
+                # R7: a nested class's attributes belong to its registered (full-path) name
+                registered = self._def_key_by_span.get((parsed.path, class_node.start_byte, class_node.end_byte))
+                if registered is not None and getattr(self.symbol_table.get(registered), "kind", None) == "class":
+                    class_qname = registered
 
             body = class_node.child_by_field_name("body")
             if body is not None:
@@ -2177,6 +2198,63 @@ class ConcreteGraphBuilder:
             target = self._resolve_reference_chain(segments, module, import_map)
             if self._is_known_class(target):
                 self._add_relation_edge(class_qname, target, "EXTENDS")
+            elif self._is_repo_name(target) or (target is None and segments[0] not in _PY_BUILTIN_NAMES):
+                # R7: a base the repository defines (or a name nothing binds) that did not resolve to a known class:
+                # the class's inherited methods are unknown. Recorded as a discovery limit on the class node; an
+                # external base (`typing.NamedTuple`, `Exception`) is not one: its methods are not the repository's.
+                note = ".".join(segments)
+                if class_qname in self.graph:
+                    limits = self.graph.nodes[class_qname].setdefault("unresolved_bases", [])
+                    if note not in limits:
+                        limits.append(note)
+
+    def _is_repo_name(self, qualified_name: str | None) -> bool:
+        """R7: whether a dotted name lies in a module this index holds (its own module or one of its packages)."""
+        if not qualified_name:
+            return False
+        if self._repo_modules_cache is None:
+            mods: set[str] = set()
+            for symbol in self.symbol_table:
+                parts = (symbol.module or "").split(".")
+                mods.update(".".join(parts[:i]) for i in range(1, len(parts) + 1))
+            self._repo_modules_cache = mods
+        parts = qualified_name.split(".")
+        return any(".".join(parts[:i]) in self._repo_modules_cache for i in range(len(parts) - 1, 0, -1))
+
+    def _unresolved_base_of(self, class_qname: str) -> tuple[str, str] | None:
+        """R7: the nearest class in `class_qname`'s known hierarchy that has an unresolved base, and that base."""
+        for cls in (class_qname, *self._mro_ancestors(class_qname)):
+            limits = self.graph.nodes[cls].get("unresolved_bases") if cls in self.graph else None
+            if limits:
+                return cls, limits[0]
+        return None
+
+    def _link_unresolved_self_call(self, caller_qname: str, call_node: Node, parsed: ParsedFile, module: str,
+                                   import_map: LocalImportMap, segments: list[str]) -> None:
+        """R7: `self.m()` where no class in the known hierarchy defines `m`. Never a confident edge to a guessed
+        `Class.m` node (that made the real target miss the caller entirely). Instead:
+        - each subclass that defines `m` is a possible target (Fix E: a hook the subclasses provide), as before;
+        - if the hierarchy has an unresolved base, the method may come from it: same-named repository methods are
+          linked as possible (TENTATIVE_CALL) with the reason recorded on the edge (`reason`), through the
+          name-match fallback's own scoping rules (`_resolve_ambiguous_call`).
+        Otherwise (every base resolved or external) nothing is linked: the method is external or does not exist."""
+        cls, method = self._last_unresolved_self
+        guessed = f"{cls}.{method}"
+        for hook in self._subclass_definitions(cls, method):
+            if hook != caller_qname and not self.graph.has_edge(caller_qname, hook):
+                self.graph.add_edge(caller_qname, hook, relation="CALLS", kind="TENTATIVE_CALL", dispatch_of=guessed,
+                                    reason="defined only in subclasses")
+        limit = self._unresolved_base_of(cls)
+        if limit is None:
+            return
+        before = set(self.graph.successors(caller_qname)) if caller_qname in self.graph else set()
+        self._resolve_ambiguous_call(caller_qname, call_node, parsed, module, import_map, segments)
+        for t in set(self.graph.successors(caller_qname)) - before:
+            e = self.graph.get_edge_data(caller_qname, t)
+            if e.get("relation") == "CALLS":
+                e["kind"] = "TENTATIVE_CALL"
+                e.setdefault("via", "name_match")
+                e["reason"] = f"`{limit[0]}` has a base PRISM could not resolve (`{limit[1]}`)"
 
     def _link_ts_heritage(self, class_qname: str, class_node: Node, parsed: ParsedFile, module: str, import_map: LocalImportMap) -> None:
         # Item 17 (second post-implementation audit): a TS `interface`'s
@@ -2819,6 +2897,10 @@ class ConcreteGraphBuilder:
                     self.graph.add_edge(caller_qname, constructed, relation="INSTANTIATES", via="class_value")
                     self._note_call_site(caller_qname, constructed)
                     continue
+            if target is None and self._last_unresolved_self is not None:
+                # R7: `self.m()` that no class in the known hierarchy defines: possible targets only
+                self._link_unresolved_self_call(caller_qname, call_node, parsed, module, import_map, segments)
+                continue
             if target is None:
                 # Builtin-Receiver Exclusion fix: a receiver definitively
                 # known to be a Python builtin container/primitive is not
@@ -4010,6 +4092,7 @@ class ConcreteGraphBuilder:
         self._last_resolution_was_dispatch = False
         self._last_resolution_was_unbound_local = False
         self._last_resolution_alternatives = ()
+        self._last_unresolved_self = None
         # A function-local name (parameter, assignment/loop/`with` target)
         # shadows every same-named module-level symbol and import, so with
         # no type binding of its own it must never be looked up through
@@ -4089,6 +4172,12 @@ class ConcreteGraphBuilder:
                     inherited = f"{ancestor}.{method}"
                     if inherited in self.symbol_table:
                         return inherited
+                if lang == LanguageID.PYTHON:
+                    # R7: no class in the known hierarchy defines it - never return the guessed name (it became a
+                    # confident edge to a node that does not exist); the caller links possible targets instead
+                    # (`_link_unresolved_self_call`).
+                    self._last_unresolved_self = (enclosing_class, method)
+                    return None
                 return direct
             return self._resolve_by_attribute(receiver_segments[-1], method) or self._resolve_by_receiver_name(
                 receiver_segments[-1], method
@@ -4596,6 +4685,23 @@ def _assigned_properties(node: Node, parsed: ParsedFile) -> list[tuple[str, str]
     return names
 
 
+def _python_class_path(class_node: Node, parsed: ParsedFile, class_types, function_types) -> str | None:
+    """R7: `Outer.Inner` for a Python class whose body is directly inside other classes' bodies, outermost first; the
+    walk stops at a function (a class local to a function or method keeps its own flat name)."""
+    names = []
+    cursor = class_node
+    while cursor is not None:
+        if cursor.type in function_types:
+            break
+        if cursor.type in class_types:
+            name_node = cursor.child_by_field_name("name")
+            if name_node is None:
+                return None
+            names.append(node_text(name_node, parsed.source))
+        cursor = cursor.parent
+    return ".".join(reversed(names)) if names else None
+
+
 def _enclosing_function_own_name(func_node: Node, parsed: ParsedFile) -> str | None:
     """The name of a function that owns/returns an object literal a
     `method_definition` was found inside (`ENCLOSING_FUNCTION_EXPRESSION_
@@ -4951,6 +5057,9 @@ _JS_BUILTIN_METHOD_NAMES = frozenset({
     # Object.prototype / Promise
     "hasOwnProperty", "toString", "valueOf", "then", "catch", "finally",
 })
+#: R7: names Python binds without an import (`object`, `Exception`, `dict`, ...): an unresolved base named so is
+#: external, not a discovery limit.
+_PY_BUILTIN_NAMES: frozenset[str] = frozenset(dir(__import__("builtins")))
 _BUILTIN_METHOD_NAMES: dict[str, frozenset[str]] = {
     "python": _PYTHON_BUILTIN_METHOD_NAMES,
     "javascript": _JS_BUILTIN_METHOD_NAMES,

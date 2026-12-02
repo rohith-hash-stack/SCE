@@ -38,6 +38,8 @@ PRISM_TOOLS = ("prism_change_context", "prism_blast_radius", "prism_ask", "prism
 SEARCH_MAX_LINES = 200
 READ_MAX_DEFS = 12
 BASELINE_TOOLS = ("related_code",)
+#: R2: the reason a possible reference carries when its edge names none (a call matched by name, receiver unknown)
+POSSIBLE_REASON = "receiver type unknown; matched by name"
 LSP_TOOLS = ("find_references", "semantic_search", "ast_search", "run_shell")
 
 
@@ -378,10 +380,15 @@ class ToolLayer:
         if possible:
             out.append(f"Possible references ({len(possible)}): calls of `{leaf}` on a receiver whose type PRISM could "
                        f"not determine, matched by name; check each:")
+            reasons = d.get("possible_reasons") or {}
             for (f, line, col), (_label, where) in sorted(possible.items()):
                 lines = self._lines(os.path.join(root, f))
                 text = self.shown_line(lines[line - 1]) if 0 < line <= len(lines) else ""
-                out.append(f"  {f}:{line}:{col + 1} in `{where}`: {text}")
+                why = reasons.get((f, line))
+                out.append(f"  {f}:{line}:{col + 1} in `{where}`: {text}"
+                           + (f"  [{why}]" if why and why != POSSIBLE_REASON else ""))
+        for lim in d.get("limits") or ():                        # R2/R7: what PRISM knows it cannot see
+            out.append(f"Discovery limit: {lim['text']}.")
         listed = {(f, line) for (f, line, _c) in [*rows, *possible]}
         other = self._other_uses(leaf, listed)
         if other:
@@ -399,6 +406,7 @@ class ToolLayer:
         sym = b.symbol_table.get(q)
         leaf = q.rsplit(".", 1)[-1]
         rows = {}                                                  # (rel, line, col) -> (label, enclosing)
+        reasons: dict[tuple[str, int], str] = {}                    # R2: (rel, line) -> why a call is only possible
 
         def rel_of(path):
             return os.path.relpath(path, root) if path and os.path.isabs(path) else path
@@ -432,6 +440,9 @@ class ToolLayer:
             guessed = e.get("kind") == "TENTATIVE_CALL" or e.get("via") == "name_match"
             label = "instantiate" if rel_ == "INSTANTIATES" else "possible" if guessed else "call"
             sites = e.get("sites")
+            if guessed and rel_ != "INSTANTIATES":                # R2: why the graph could not confirm it
+                for line, _col in sites or [(ss.line_range[0], None)]:
+                    reasons.setdefault((f, line), e.get("reason") or POSSIBLE_REASON)
             if not sites:                                          # an index without call sites: the caller only
                 add(f, ss.line_range[0], None, label + " (somewhere in this function)", src)
             for line, col in sites or ():
@@ -450,7 +461,9 @@ class ToolLayer:
         possible = {k: v for k, v in rows.items() if v[0].startswith("possible")}
         rows = {k: v for k, v in rows.items() if k not in possible}
         return {"target": q, "sym": sym, "leaf": leaf, "file": own, "def_line": self._def_line(q), "rows": rows,
-                "possible": possible, "truncated": truncated}
+                "possible": possible, "truncated": truncated,
+                "possible_reasons": {(f, line): reasons.get((f, line), POSSIBLE_REASON) for (f, line, _c) in possible},
+                "limits": discovery_limits(b, q)}
 
     # ------------------------------------------------------------------ POC 2 amendment 1: historical references
     def _bld(self):
@@ -712,7 +725,7 @@ class ToolLayer:
         if self.shared is None:
             raise ToolError("this tool needs the working tree")
         if getattr(self, "_bt", None) is None:
-            self._bt = BaselineTools(self.shared.work)
+            self._bt = BaselineTools(self.shared.work, no_git_history=getattr(self, "no_git_history", False))
         return self._bt
 
     def _bt_call(self, name: str, *args) -> str:
@@ -782,3 +795,25 @@ class ToolLayer:
         marker = f"\n... [cut at {CAP_TOKENS:,} tokens]"
         keep = CAP_TOKENS - len(self._tok.encode(marker).ids)
         return self._tok.decode(ids[:keep]) + marker
+
+
+def discovery_limits(builder, qualified_name: str) -> list[dict]:
+    """R2/R7: known situations where PRISM cannot establish this target's relationships. Today: a class in the target's
+    own class hierarchy (its class, or the target itself if it is a class, and their known ancestors) has a base PRISM
+    could not resolve (`unresolved_bases` on the class node, `concrete_builder._link_python_bases`), so inherited
+    methods, overrides and calls through subclasses may be missing. Dynamic uses (getattr, strings) are a standing
+    limit of every static index and are not listed per target."""
+    sym = builder.symbol_table.get(qualified_name)
+    if sym is None:
+        return []
+    cls = qualified_name if sym.kind == "class" else sym.enclosing_class
+    if not cls:
+        return []
+    ancestors = builder._mro_ancestors(cls) if hasattr(builder, "_mro_ancestors") and cls in builder.graph else []
+    out = []
+    for c in [cls, *ancestors]:
+        for base in (builder.graph.nodes[c].get("unresolved_bases") or []) if c in builder.graph else []:
+            out.append({"kind": "unresolved_base", "class": c, "base": base,
+                        "text": f"class `{c}` inherits from `{base}`, which PRISM could not resolve; methods inherited "
+                                f"through it, overrides and calls through its subclasses may be missing"})
+    return out

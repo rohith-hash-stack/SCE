@@ -252,8 +252,11 @@ def history_record(snapshot) -> dict:
 def run_task(task: dict, version: str, seed: int, clone: str, out: str, cache: str, model, turn_cap: int,
              score_run: bool = True, plan: bool = False, ledger: bool = False, record_full: bool = False,
              hygiene: bool = False, compact: bool = False, feedback: bool = False, guards: bool = False,
-             edit_fix: bool = False, gateway_families: bool = False, record_final: bool = False) -> dict:
+             edit_fix: bool = False, gateway_families: bool = False, record_final: bool = False,
+             harness_version: int = 1) -> dict:
+    from harness.experiments.r3.harness_version import config as harness_config
     from harness.experiments.r3.loop import GW_ARMS, AgentRun
+    hv = harness_config(harness_version)           # the R1-R7 roadmap: 1 = the breadth study's harness, unchanged
     from harness.experiments.r3.shared_tools import SharedTools, make_env
     from harness.experiments.r3.tools import ToolLayer
     from harness.experiments.r3.working_index import WorkingIndex
@@ -282,6 +285,8 @@ def run_task(task: dict, version: str, seed: int, clone: str, out: str, cache: s
         stage = "environment"
         env = make_env(clone, task["parent"], work, cache)
         env.setup()
+        if hv.timeout_feedback:                           # R4 (version 2, every arm): name and locate a test that hangs
+            env.timeout_feedback = True
         stage = "index"
         wi = WorkingIndex(work, shadow)
         apply_patch(work, task.get("after_index_patch"))
@@ -295,12 +300,15 @@ def run_task(task: dict, version: str, seed: int, clone: str, out: str, cache: s
                       "resumed": {"from": "final_state record", "kept": os.path.relpath(start["kept"], out)}}
         else:
             layer = ToolLayer(wi, TOKENIZER)
+            layer.no_git_history = hv.no_git_history          # fairness (version 2): BASELINE_LSP's run_shell
             shared = SharedTools(work, env, task.get("visible_tests", []), TOKENIZER,
                                  explicit=bool(task.get("explicit_tools")),      # R4-SANITY-3
                                  expected=_expected_tests(task),                 # R4-SANITY-4 (bug 3)
                                  feedback=feedback,                              # Phase 2 C1-C2, every arm
                                  guards=guards,                                  # POC 2, every arm
-                                 edit_fix=edit_fix)                              # the breadth study, every arm
+                                 edit_fix=edit_fix,                              # the breadth study, every arm
+                                 edit_feedback=hv.edit_feedback,                 # R5 (version 2), every arm
+                                 line_edit=hv.line_edit)
             layer.shared = shared                             # Phase 2 D: prism_search / prism_read read the working files
             injected = None
             if version == "INJECTED":                         # the 3-arm re-baseline's Arm 3 (r4/inject.py)
@@ -311,6 +319,8 @@ def run_task(task: dict, version: str, seed: int, clone: str, out: str, cache: s
                     os.path.exists(TOKENIZER) else len(block) // 4
             stage = "loop"
             gate = _gate(task, work, env, start_tree)
+            if gate is not None and hv.binding_check:     # R3 (version 2, every arm): the neutral binding check at done
+                gate.binding = True
             progress = None
             if ledger:                                        # R4-SANITY-4: the per-turn progress summary
                 from harness.experiments.r4.progress_ledger import ProgressLedger
@@ -336,11 +346,14 @@ def run_task(task: dict, version: str, seed: int, clone: str, out: str, cache: s
                                       exact_fix=version == "PRISM_GW_C", keep_indent=version == "PRISM_GW_E")
                 if gateway_families:                          # the breadth study: delete, signature, move places too
                     gateway.enable_families(task["prompt"])
+                if hv.version >= 2:                           # R1/R2 (PRISM gateway arms only): see Gateway.__init__
+                    gateway.stall_on_refusal, gateway.uncertainty = False, True
                 stage = "loop"
             layer.keep_indent = version == "PRISM_GW_E"       # Phase 3b arm E: PRISM's printed lines keep their indentation
             summary = AgentRun(agent_task, version, seed, model, shared, layer, TOKENIZER, turn_cap, plan=plan,
                                gate=gate, ledger=progress, record_full=record_full, hygiene=hygiene,
-                               compact=compact, feedback=feedback, guards=guards, gateway=gateway).run(out)
+                               compact=compact, feedback=feedback, guards=guards, gateway=gateway,
+                               harness=hv).run(out)
             result = {**summary, **({"injected": injected} if injected is not None else {})}
             if edit_fix:                                      # the breadth study: how often the edit-fix rule applied
                 result["edit_fixes"] = shared.edit_fixes
@@ -444,10 +457,19 @@ def main(argv=None) -> int:
     p.add_argument("--record-final", action="store_true",
                    help="the breadth study, every arm: save the run's start and final patches and tree hashes to "
                         "OUT/final_state/ after the loop (r4/final_state.py; recording only)")
+    p.add_argument("--harness-version", type=int, choices=(1, 2), default=1,
+                   help="the R1-R7 roadmap (r3/harness_version.py): 1 = the breadth study's harness (default, unchanged); "
+                        "2 = refusal consistency and the recovery note (R1), timeout feedback (R4), the binding check "
+                        "at done (R3), edit feedback and edit_lines (R5), no git history in run_shell, in every arm; "
+                        "the gateway arms also get R2's uncertainty report")
     a = p.parse_args(argv)
     if a.guards:
         a.feedback = True
-    from harness.experiments.r3.loop import ANSWER_TOKENS, MODEL, OllamaChat, OpenAIChat, native_tools
+    from harness.experiments.r3.harness_version import config as harness_config
+    from harness.experiments.r3.loop import ANSWER_TOKENS, MODEL, OllamaChat, OpenAIChat
+    from harness.experiments.r3.loop import native_tools as _native_tools
+    line_edit = harness_config(a.harness_version).line_edit       # R5: edit_lines in the native tool list too
+    native_tools = lambda version, guards: _native_tools(version, guards, line_edit)   # noqa: E731
     task = json.load(open(a.task))
     if a.provider == "openai":
         if not (a.model and a.api_key_env):
@@ -469,7 +491,8 @@ def main(argv=None) -> int:
                           **({"timeout": a.timeout} if a.timeout else {}))
     res = run_task(task, a.version, a.seed, os.path.abspath(a.clone), a.out, a.cache, chat, a.turn_cap, plan=a.plan,
                    ledger=a.ledger, hygiene=a.phase1, compact=a.phase1, feedback=a.feedback, guards=a.guards,
-                   edit_fix=a.edit_fix, gateway_families=a.gateway_families, record_final=a.record_final)
+                   edit_fix=a.edit_fix, gateway_families=a.gateway_families, record_final=a.record_final,
+                   harness_version=a.harness_version)
     print(json.dumps({k: res.get(k) for k in ("run", "turns", "end", "used_tokens")}, default=str))
     return 0
 

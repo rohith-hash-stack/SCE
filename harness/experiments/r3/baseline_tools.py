@@ -54,8 +54,11 @@ def _words(text: str) -> list[str]:
 
 
 class BaselineTools:
-    def __init__(self, work: str):
+    def __init__(self, work: str, no_git_history: bool = False):
         self.work = os.path.abspath(work)
+        # fairness (harness version 2): no repository history through `git` (the clones hold commits after the task's
+        # start, e.g. the ones the delete tasks were mined from); the working tree stays readable
+        self.no_git_history = no_git_history
         self._chunks: dict[str, list] = {}        # file -> [(lo, hi, name, words Counter)], by mtime
         self._mtimes: dict[str, float] = {}
 
@@ -186,6 +189,9 @@ class BaselineTools:
     ALLOWED = {"ls", "cat", "head", "tail", "wc", "find", "tree", "rg", "grep", "file", "stat", "du", "sort", "uniq",
                "cut", "awk", "git", "echo", "pwd", "basename", "dirname", "nl", "tr", "diff"}
     GIT_ALLOWED = {"log", "show", "diff", "status", "blame", "grep", "ls-files", "branch", "rev-parse", "shortlog"}
+    #: harness version 2: the subcommands that read only the working tree (and no revision may be named)
+    GIT_TREE_ONLY = frozenset({"diff", "status", "grep", "ls-files"})
+    _REVISION = re.compile(r"^[0-9a-fA-F]{7,40}$|\.\.|HEAD|^@|\^|~\d*$|^--all$|^--cached$|^--staged$|^refs/|^origin")
 
     def _check(self, argv: list[str]) -> None:
         cmd = argv[0]
@@ -196,6 +202,10 @@ class BaselineTools:
             sub = next((a for a in argv[1:] if not a.startswith("-")), None)
             if sub not in self.GIT_ALLOWED or any(a in ("--output", "-o") or a.startswith("--output=") for a in argv):
                 raise BaselineToolError(f"`git {sub}` is not allowed (read-only: {', '.join(sorted(self.GIT_ALLOWED))})")
+            if self.no_git_history and (sub not in self.GIT_TREE_ONLY
+                                        or any(self._REVISION.search(a) for a in argv[2:])):
+                raise BaselineToolError(f"repository history is not available: `git` may only read the working tree "
+                                        f"({', '.join(sorted(self.GIT_TREE_ONLY))}, without naming a revision)")
         if cmd == "git" and any(a in ("-c", "--exec-path", "-O") or a.startswith(("--config-env", "--exec-path=",
                                                                               "--open-files-in-pager", "--ext-diff",
                                                                               "-c="))

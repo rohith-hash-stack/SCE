@@ -63,8 +63,12 @@ def error_lines(text: str, n: int = ERROR_LINES) -> list[str]:
 
 
 class DoneGate:
-    def __init__(self, task: dict, work: str, env, start_tree: str):
+    def __init__(self, task: dict, work: str, env, start_tree: str, binding: bool = False):
+        """`binding` (R3, harness version 2, every arm): the neutral binding check (`r4/binding_check.py`) at done."""
         self.task, self.work, self.env, self.start_tree = task, work, env, start_tree
+        self.binding = binding
+        self._binding_shown: frozenset | None = None    # the findings the last challenge showed
+        self.last_binding: list[dict] = []
 
     # ------------------------------------------------------------------ helpers
     def changed_files(self) -> list[str]:
@@ -226,7 +230,49 @@ class DoneGate:
                 problems = self._derived()
             else:
                 problems = self.regressions(self.task.get("visible_start_pass") or {})
+        if not problems and self.binding:
+            challenge = self._binding_challenge()
+            if challenge:
+                return False, challenge
         if not problems:
             return True, "done"
         return False, "Done rejected: the task is not complete.\n" + "\n".join(f"- {p}" for p in problems) + \
             "\nContinue."
+
+    # ------------------------------------------------------------------ R3: bindings
+    def _binding_challenge(self) -> str | None:
+        """R3 (harness version 2): the free names of functions and classes the agent moved or changed, compared with
+        the start (`binding_check`). Any finding challenges `done` once; `done` again with the same findings accepts
+        them as intended (the agent decides; nothing is changed). Confirmed and uncertain findings are told apart.
+        Runs only once the task's own checks pass, so it adds to, never replaces, the gate's verdict."""
+        from harness.experiments.r4.binding_check import check_tree
+        changed = [f for f in self.changed_files() if f.endswith(".py")]
+        if not changed:
+            return None
+        start_paths = _git("ls-tree", "-r", "--name-only", self.start_tree, cwd=self.work).stdout.split()
+        now_paths = _git("ls-files", "--cached", "--others", "--exclude-standard", cwd=self.work).stdout.split()
+        try:
+            findings = check_tree(self.work, self.start_version, changed, sorted(set(now_paths) | set(start_paths)))
+        except Exception as exc:  # noqa: BLE001 - by design: a validator failure must never block completion
+            self.last_binding = [{"error": f"{type(exc).__name__}: {exc}"[:300]}]
+            return None
+        self.last_binding = [f.__dict__ for f in findings]
+        key = frozenset((f.kind, f.file, f.definition, f.name, f.now) for f in findings)
+        if not findings or key == self._binding_shown:
+            return None
+        self._binding_shown = key
+        confirmed = [f for f in findings if f.kind == "confirmed"]
+        uncertain = [f for f in findings if f.kind == "uncertain"]
+        out = [("Done not yet accepted: the task's checks pass, but names used by code you moved or changed are now "
+                "bound differently than at the start:")]
+        if confirmed:
+            out.append("Changed (each now refers to a different object):")
+            out += [f"- {f.text()}" for f in confirmed[:MAX_NAMED]]
+        if uncertain:
+            out.append("Possibly changed (cannot be decided statically):")
+            out += [f"- {f.text()}" for f in uncertain[:MAX_NAMED]]
+        more = len(confirmed[MAX_NAMED:]) + len(uncertain[MAX_NAMED:])
+        if more:
+            out.append(f"- and {more} more")
+        out.append("If these are intended, call done again; otherwise fix them and then call done.")
+        return "\n".join(out)

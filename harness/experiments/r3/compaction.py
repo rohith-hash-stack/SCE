@@ -91,12 +91,32 @@ def _summary(tool: str, output: str, ntok) -> str | None:
     return "\n".join(lines[:n]) + f"\n(… older output of {tool}: {len(lines) - n} more lines, {ntok(output)} tokens in all, omitted)"
 
 
-def compact(history: list[dict], ntok, keep_recent: int = KEEP_RECENT, whole: tuple = ()) -> tuple[list[dict], dict]:
+def pinned_outputs(history: list[dict]) -> set[int]:
+    """R1 (harness version 2): for every call the loop breaker refused (`refused` on its history entry), the index of
+    the newest entry of that call that holds its answer (an answered call, or the refusal that repeated the answer,
+    `reshow`). These are what a refusal points to, so they are never compacted."""
+    idx = [i for i, m in enumerate(history) if m.get("tool_output")]
+    refused = {_key(history[i]) for i in idx if history[i].get("refused")}
+    pins = set()
+    for k in refused:
+        holders = [i for i in idx if _key(history[i]) == k and (not history[i].get("refused") or history[i].get("reshow"))]
+        if holders:
+            pins.add(holders[-1])
+    return pins
+
+
+def compact(history: list[dict], ntok, keep_recent: int = KEEP_RECENT, whole: tuple = (),
+            pinned: bool = False) -> tuple[list[dict], dict]:
     """A compacted copy of `history` and counts of what was done. History entries are the loop's messages; tool
     outputs carry `tool_output`, `tool`, `args` and `turn`. Outputs of the tools in `whole` are never summarised
-    (rule 4); the window rule still applies to them."""
+    (rule 4); the window rule still applies to them.
+
+    `pinned` (R1, harness version 2): the answer a refusal points to is kept whole (`pinned_outputs`, marked `pinned`
+    in the copy, which the window rule stubs last), and a refused call is not a "later" run of the same search (rule
+    3), so an earlier answer is never replaced by a pointer to a refusal that does not hold it."""
     out = [dict(m) for m in history]
     idx = [i for i, m in enumerate(out) if m.get("tool_output")]
+    pins = pinned_outputs(out) if pinned else set()
     counts = {"superseded": 0, "stale": 0, "repeated": 0, "summarised": 0}
     later_reads: dict[str, list[tuple[int, int, int]]] = {}      # path -> [(turn, a, b)] of reads after this point
     later_edits: dict[str, list[tuple[int, int, int]]] = {}      # path -> [(turn, first, last)] of later edits
@@ -106,6 +126,8 @@ def compact(history: list[dict], ntok, keep_recent: int = KEEP_RECENT, whole: tu
         m = out[i]
         tool, text, turn = m.get("tool"), m["content"], m.get("turn", 0)
         new = None
+        if i in pins:
+            m["pinned"] = True
         if tool in READS:
             r = _read_range(text)
             if r:
@@ -119,7 +141,7 @@ def compact(history: list[dict], ntok, keep_recent: int = KEEP_RECENT, whole: tu
                     new, kind = (f"(stale: `{path}` was edited at turn {edit} after this read of lines {a}-{b}; "
                                  f"read it again for its current text)"), "stale"
                 later_reads.setdefault(path, []).append((turn, a, b))
-        elif tool == "edit_file":
+        elif tool in ("edit_file", "edit_lines"):
             e = _EDIT.match(text)
             if e:
                 first = int(e.group(2))
@@ -128,8 +150,11 @@ def compact(history: list[dict], ntok, keep_recent: int = KEEP_RECENT, whole: tu
             k = _key(m)
             if k in later_keys and len(text) > SHORT_CHARS:
                 new, kind = f"(repeated: the same {tool} was run again at turn {later_keys[k]}; see below)", "repeated"
-            later_keys.setdefault(k, turn)
-        if new is None and i not in recent and tool not in whole:
+            if not (pinned and m.get("refused") and not m.get("reshow")):     # a bare refusal holds no answer
+                later_keys.setdefault(k, turn)
+        if i in pins:
+            new = None
+        if new is None and i not in recent and tool not in whole and i not in pins:
             s = _summary(tool, text, ntok)
             if s is not None:
                 new, kind = s, "summarised"

@@ -45,7 +45,7 @@ import time
 import tomllib
 import xml.etree.ElementTree as ET
 
-from harness.experiments.r3.jsbuild import NETWORK, SetupError, _run
+from harness.experiments.r3.jsbuild import NETWORK, TIMEOUT_STDERR_MARK, SetupError, _run
 
 PY_PREFERENCE = ("3.12", "3.11", "3.13", "3.10")
 TEST_GROUPS = ("test", "tests", "testing", "dev")
@@ -55,6 +55,14 @@ REQ_FILES = ("requirements/test.txt", "requirements/tests.txt", "requirements/te
 NO_EXT = {"AIOHTTP_NO_EXTENSIONS": "1", "MULTIDICT_NO_EXTENSIONS": "1", "YARL_NO_EXTENSIONS": "1",
           "FROZENLIST_NO_EXTENSIONS": "1", "PROPCACHE_NO_EXTENSIONS": "1", "SETUPTOOLS_SCM_PRETEND_VERSION": "0.0.0"}
 INSTALL_TIMEOUT, TEST_TIMEOUT = 1800, 600
+#: R4 (harness version 2): seconds one test may run before pytest's built-in faulthandler writes its stack to stderr
+#: (`faulthandler_timeout`, pytest >= 5.0; nothing is stopped). A fifth of the file timeout: a hung test has been
+#: dumped long before the run is stopped, and a merely slow test only adds a stack that is never shown unless the run
+#: times out.
+FAULTHANDLER_SECONDS = TEST_TIMEOUT // 5
+#: R4: lines of the running test's stack shown (innermost last)
+STACK_LINES = 12
+PLUGIN_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pytest_plugins")
 TEST_PATH = re.compile(r"(^|/)(test_[^/]+|[^/]+_test)\.py$")
 SKIP = re.compile(r"(^|/)([^/]*fixtures?[^/]*|examples?|docs?|bench(mark)?s?|node_modules)/")
 MAX_CANDIDATES = 6
@@ -79,6 +87,8 @@ class PyEnv:
         self.built = False
         self.d = {"runner": "pytest", "package_manager": "uv"}
         self.py = None
+        self.timeout_feedback = False       # R4 (harness version 2, set by the runner): see `run_test`
+        self.pytest_version = None
 
     def _step(self, name, rc, out, secs):
         self.log.append({"step": name, "rc": rc, "seconds": round(secs, 1), "tail": out[-1500:]})
@@ -355,9 +365,30 @@ class PyEnv:
         target = [f"{rel}::{i}" for i in ids] if ids else [rel]
         cmd = [self.py, "-m", "pytest", "-q", "-p", "no:cacheprovider", "-p", "no:randomly", "-o",
                f"addopts={self._addopts()}", f"--junitxml={report}", *target]
-        rc, out, secs = _run(cmd, self.work, self.env, TEST_TIMEOUT)
+        env, running = self.env, None
+        if self.timeout_feedback:
+            # R4: name the running test (a tiny local plugin) and dump its stack after FAULTHANDLER_SECONDS (pytest's
+            # own faulthandler_timeout); the output on success is unchanged.
+            running = os.path.join(self.work, ".r3-running-test")
+            if os.path.exists(running):
+                os.remove(running)
+            env = dict(self.env, R3_RUNNING_TEST_FILE=running,
+                       PYTHONPATH=os.pathsep.join(p for p in (PLUGIN_DIR, self.env.get("PYTHONPATH", "")) if p))
+            cmd[3:3] = ["-p", "r3_running_test"]
+            if self._faulthandler_ok():
+                cmd[3:3] = ["-o", f"faulthandler_timeout={FAULTHANDLER_SECONDS}"]
+        rc, out, secs = _run(cmd, self.work, env, TEST_TIMEOUT, keep_stderr=self.timeout_feedback)
         res = {"file": rel, "rc": rc, "seconds": round(secs, 1), "passed": 0, "failed": 0, "skipped": 0,
                "parsed": False, "tests": {}}
+        if self.timeout_feedback and rc == 124:
+            out, _, err = out.partition(TIMEOUT_STDERR_MARK)
+            res["timeout"] = TEST_TIMEOUT
+            if running and os.path.exists(running):
+                with open(running, encoding="utf8", errors="replace") as fh:
+                    res["running_test"] = fh.read().strip() or None
+            res["stack"] = timeout_stack(err, self.work)
+        if running and os.path.exists(running):
+            os.remove(running)
         if os.path.exists(report):
             try:
                 root = ET.parse(report).getroot()
@@ -373,6 +404,37 @@ class PyEnv:
                 pass
         res["tail"], res["text"] = out[-1200:], out
         return res
+
+    def _faulthandler_ok(self) -> bool:
+        """R4: whether this environment's pytest has `faulthandler_timeout` (pytest >= 5.0); checked once."""
+        if self.pytest_version is None:
+            rc, out, _s = _run([self.py, "-m", "pytest", "--version"], self.work, self.env, 120)
+            m = re.search(r"pytest (\d+)\.(\d+)", out or "")
+            self.pytest_version = f"{m.group(1)}.{m.group(2)}" if m and rc == 0 else "unknown"
+        try:
+            return tuple(int(x) for x in self.pytest_version.split(".")) >= (5, 0)
+        except ValueError:
+            return False
+
+
+def timeout_stack(stderr: str, work: str) -> str | None:
+    """R4: the running test's stack from the last faulthandler dump in a timed-out run's stderr, innermost last: the
+    repository's own frames (paths relative to the working tree), at most STACK_LINES lines. None without a dump."""
+    if not stderr or "Timeout (" not in stderr:
+        return None
+    block = stderr[stderr.rindex("Timeout ("):]
+    frames = []
+    for ln in block.splitlines()[1:]:
+        m = re.match(r'\s*File "([^"]+)", line (\d+) in (\S+)', ln)
+        if not m:
+            if frames and ln.startswith("Thread "):
+                break                                  # only the first thread: the one running the test
+            continue
+        path = m.group(1)
+        if path.startswith(work.rstrip("/") + "/") and "/.venv/" not in path and "site-packages" not in path:
+            frames.append(f"  {os.path.relpath(path, work)}:{m.group(2)} in {m.group(3)}")
+    frames.reverse()                                   # faulthandler prints most recent call first
+    return "\n".join(frames[-STACK_LINES:]) or None
 
 
 def self_check_revision(clone: str, rev: str, cache: str, scratch: str) -> dict:
