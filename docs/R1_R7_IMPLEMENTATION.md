@@ -173,8 +173,14 @@ Other languages are unchanged (Java/C#/TS inner classes are deferred; see sectio
   names they were recorded with; for example, the breadth study's gateway records name
   `sqlglot.dialects.mysql.Parser._parse_partition_bound_values`. Re-running PRISM on them yields the new names; the
   legacy resolver bridges single matches.
-- **Tests:** no existing test or golden fixture depended on the old nested names. The graph, golden, reference and
-  history suites pass unchanged.
+- **Tests:** the graph, golden, reference and history suites pass unchanged. One historical recording depends on the
+  old representation: `harness/experiments/query_to_evidence/nlq/fixtures/lexical_recorded.json`, an earlier study's
+  lexical probe over Django.
+  - R7 changes that probe's chunk pool (19,868 → 19,867) and the tie order in a few top-10 lists.
+  - The recording is left unchanged and stays available for audit; it is reproducible at commit `e01b64bc`.
+  - Its reproduction test (`tests/test_nlq_p0.py::test_lexical_search_reproduces_the_recorded_probe_output`) is
+    marked `xfail(strict=True)` with this reason, by the user's decision. No legacy naming mode was added, and the
+    probe was not regenerated.
 
 ## 5. R2 — uncertainty through the gateway (PRISM-specific)
 

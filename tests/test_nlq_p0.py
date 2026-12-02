@@ -525,6 +525,12 @@ def indexes():
 
 
 @pytest.mark.slow
+@pytest.mark.xfail(strict=True, reason=(
+    "pre-R7 recording: nlq/fixtures/lexical_recorded.json was generated with the pre-R7 index (schema 12); R7 "
+    "intentionally changes Django's nested-class representation (full-path names, nested classes as classes), which "
+    "changes the lexical chunk pool (19,868 -> 19,867) and the tie order of a few top-10 lists. The recording is kept "
+    "unchanged for reproducibility and audit (reproducible at commit e01b64bc); R7's own behaviour is tested in "
+    "tests/test_r7_nested_classes.py. docs/R1_R7_IMPLEMENTATION.md, section 4."))
 def test_lexical_search_reproduces_the_recorded_probe_output(indexes):
     from harness.experiments.query_to_evidence import dataset as D
     _, ix = indexes
