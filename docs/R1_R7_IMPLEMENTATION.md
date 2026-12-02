@@ -134,7 +134,11 @@ All of it was in `src/prism/graph/concrete_builder.py`:
   - Subclass definitions (Fix E, `reason="defined only in subclasses"`) are linked as before.
   - If the class's known hierarchy has an unresolved base, same-named repository methods are linked through the
     existing name-match fallback, with a reason naming the class and its unresolved base.
-  - Otherwise nothing is linked: the method is external or does not exist.
+  - If the hierarchy has an external base (`Exception`, `http.client.HTTPConnection`) and no unresolved one, the method
+    is inherited from outside the repository. The call keeps its previous edge to the external node `Class.m` (marked
+    `external=True`), which the offline summaries resolve through the base's headers. This is not a guess inside the
+    repository, and it is unchanged from before R7.
+  - Otherwise (every base resolved inside the repository and none defines it), only subclass hooks are linked.
 - **Unresolved bases as limits:** a base the repository defines (or a name nothing binds) that does not resolve to a
   known class is recorded on the class node as `unresolved_bases`. External bases (`Exception`, `typing.NamedTuple`)
   are not limits.

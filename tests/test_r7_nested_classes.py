@@ -183,12 +183,20 @@ def test_unresolved_self_call_is_a_possible_edge_with_a_reason(built):
 
 
 def test_no_phantom_confident_references(built):
-    st = built.symbol_table
-    for src, _dst, e in built.graph.edges(data=True):
-        if e.get("relation") == "CALLS" and src.startswith("pkg.") and e.get("kind") != "TENTATIVE_CALL":
-            assert _dst in st.all_qualified_names() or not _dst.startswith("pkg."), (src, _dst)
+    """A confident call to a name the index does not define is allowed only for a method inherited from an external
+    base (`Ext(Exception)`'s `self.with_traceback()`: the external node `pkg.limits.Ext.with_traceback`, as before R7;
+    the offline summaries resolve it through the base's headers). Never for a guess inside the repository."""
+    st = set(built.symbol_table.all_qualified_names())
+    nodes = built.graph.nodes
+    for src, dst, e in built.graph.edges(data=True):
+        if e.get("relation") == "CALLS" and src.startswith("pkg.") and e.get("kind") != "TENTATIVE_CALL" \
+                and dst.startswith("pkg.") and dst not in st:
+            owner = dst.rsplit(".", 1)[0]
+            assert nodes[dst].get("external") and nodes[owner].get("external_bases"), (src, dst)
     assert "pkg.limits.Unknown.only_elsewhere" not in built.graph
-    assert _edges(built, "pkg.limits.Ext.go", "CALLS") == {}             # an external base's method: nothing linked
+    assert "pkg.limits.MissingInRepo.only_elsewhere" not in built.graph
+    assert list(_edges(built, "pkg.limits.Ext.go", "CALLS")) == ["pkg.limits.Ext.with_traceback"]
+    assert built.graph.nodes["pkg.limits.Ext.with_traceback"]["external"] is True
 
 
 def test_legacy_nested_names_still_resolve(built):

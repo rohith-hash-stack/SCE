@@ -2207,6 +2207,10 @@ class ConcreteGraphBuilder:
                     limits = self.graph.nodes[class_qname].setdefault("unresolved_bases", [])
                     if note not in limits:
                         limits.append(note)
+            elif class_qname in self.graph:
+                # R7: an external base (`Exception`, `http.client.HTTPConnection`): its methods are inherited from
+                # outside the repository (recorded so `self.m()` keeps naming them as before)
+                self.graph.nodes[class_qname]["external_bases"] = True
 
     def _is_repo_name(self, qualified_name: str | None) -> bool:
         """R7: whether a dotted name lies in a module this index holds (its own module or one of its packages)."""
@@ -2228,6 +2232,11 @@ class ConcreteGraphBuilder:
             if limits:
                 return cls, limits[0]
         return None
+
+    def _has_external_base(self, class_qname: str) -> bool:
+        """R7: whether `class_qname` or a known ancestor has an external base (its methods may come from there)."""
+        return any(cls in self.graph and self.graph.nodes[cls].get("external_bases")
+                   for cls in (class_qname, *self._mro_ancestors(class_qname)))
 
     def _link_unresolved_self_call(self, caller_qname: str, call_node: Node, parsed: ParsedFile, module: str,
                                    import_map: LocalImportMap, segments: list[str]) -> None:
@@ -4172,10 +4181,13 @@ class ConcreteGraphBuilder:
                     inherited = f"{ancestor}.{method}"
                     if inherited in self.symbol_table:
                         return inherited
-                if lang == LanguageID.PYTHON:
-                    # R7: no class in the known hierarchy defines it - never return the guessed name (it became a
-                    # confident edge to a node that does not exist); the caller links possible targets instead
-                    # (`_link_unresolved_self_call`).
+                if lang == LanguageID.PYTHON and not (self._unresolved_base_of(enclosing_class) is None
+                                                      and self._has_external_base(enclosing_class)):
+                    # R7: no class in the known hierarchy defines it and no external base can - never return the
+                    # guessed name (it became a confident edge to a node that does not exist); the caller links
+                    # possible targets instead (`_link_unresolved_self_call`). With an external base (and no
+                    # unresolved one) the method is inherited from outside the repository: `Class.m` names that
+                    # external method, as before (the offline summaries resolve it through the base's headers).
                     self._last_unresolved_self = (enclosing_class, method)
                     return None
                 return direct
