@@ -152,7 +152,7 @@ If a comparison is wanted later, it belongs in the controlled study, with its ow
 | R1 refusal consistency | bd-move-02 (S1, S2) | both | `refused` / `reshow` turn flags; the re-shown answer once; later refusals point to that turn | no refusal says an answer is "in your history" unless that turn is still in the prompt (checked against the compaction record); at most one re-show per episode |
 | R1 gateway `stall` | bd-move-02 (S2) | PRISM_GW_C | `gateway.by_type.stall` | no `stall` intervention fired by a refusal (V1 S2-equivalent recorded runs: one on every refusal) |
 | R2 resolved vs possible vs limits | bd-delete-07 (S5), bd-signature-07 (S6), bd-delete-03 (S8, optional); wording also in S2 | PRISM_GW_C | gateway messages: "N of M resolved place(s)"; possible references listed with reasons; limits named | possible references never counted in "resolved" and never presented as confirmed; completion unchanged (the gateway still blocks `done` only on resolved places); the counts equal the offline survey's for the same start state |
-| R7 nested classes (live) | bd-delete-07 (S5) | PRISM_GW_C | `.json` `gateway.places` / `start_places` | 2 resolved places, including the Doris override (offline: 2; V1 recorded: 1) |
+| R7 nested classes (live) | bd-delete-07 (S5) | PRISM_GW_C | `.json` `gateway.places` / `start_places` | start places = {`mysql.py:762` (definition), `mysql.py:767`, `doris.py:124`}: 2 resolved references including the Doris override, plus the definition (V1 recorded: 762, 767). Corrected 2026-12-03 before the runs (was "2 resolved places", ambiguous) |
 | R5 edit feedback | bd-move-02 (S1, S2) | both | refused edits carry `[stale]`, `[not contiguous]` or `[differs]` with line and character | every refused `edit_file` / `edit_lines` has a category; none says only "not found" |
 | R5 `edit_lines` | bd-move-02 (S1, S2); any run | both | `edit_lines` in the tool list (system prompt / native tools); calls in `.jsonl`; results | **offered:** in every V2 run's tool list. **Parsed:** any call the model makes is read as a valid call through `--raw-tools` (gap G2). **Validation:** a mismatched expected text is refused with a category and changes nothing |
 | R3 binding challenge | bd-move-05 (S3, S4, S7) | both | the `done` turn's gate message with the binding finding; the next turns | the challenge appears only when the tests pass and a finding exists; once per finding set; the same neutral text in both arms; a second `done` with the same findings is accepted |
@@ -329,7 +329,7 @@ condition that triggers it occurred, or if it is unconditional.
 | A6 | `edit_lines` is offered in every V2 run; any call is parsed as a valid call; a wrong expected text is refused with a category and leaves the file unchanged | offered: yes; the rest conditional | not offered; a call misparsed; a refused edit that changed the file |
 | A7 | every refused edit has a category | conditional | an uncategorised refusal |
 | A8 | gateway (S2, S5, S6): "resolved place(s)" wording; possible references listed separately with reasons; never counted in N of M; `done` blocking unchanged | conditional on possible references for listing; wording unconditional in gateway runs | possible references counted or called confirmed; wording missing |
-| A9 | R7 (S5): `bd-delete-07` start places = 2, equal to the offline survey | yes (deterministic) | ≠ 2 |
+| A9 | R7 (S5): `bd-delete-07` gateway start places = exactly {`mysql.py:762` (definition), `mysql.py:767`, `doris.py:124`} (the definition + 2 resolved references; V1 recorded: 762 and 767 only). **Corrected 2026-12-03, before the smoke runs (user decision):** previously "= 2", an error: that 2 was the V1 gateway count, not the R7 count | yes (deterministic) | any other set |
 | A10 | R3: a challenge only after the tests pass and a finding exists; once per finding set; neutral text (no PRISM terms); a repeated `done` with the same findings is accepted | conditional on a finding | challenge without a finding, a repeat, or PRISM text |
 | A11 | no `stall` intervention caused by a refusal in PRISM_GW_C | conditional on a refusal | any |
 | A12 | R4 isolated check: running test named, stack shown, stderr kept; V1 unchanged | yes (if the check is approved) | any missing |
@@ -409,3 +409,14 @@ Nothing below is started until you approve it explicitly.
 - the breadth study's tasks, answer keys, scoring, configuration, outputs and INCONCLUSIVE verdict;
 - V2 stays opt-in (default 1);
 - nothing is merged.
+
+---
+
+## Correction to A9 (2026-12-03, before any smoke run; user decision)
+
+A model-free dry check of the runner (every pre-model stage, then a refused model connection; no model exists in the
+container) showed the R7 gateway start places for `bd-delete-07` as `mysql.py:762`, `mysql.py:767`, `doris.py:124`.
+The recorded V1 runs (seeds 401-403) list `mysql.py:762`, `mysql.py:767`. A9 said "= 2": that number came from the
+V1 gateway record (`n_gateway` in the offline survey), not from R7, while the investigation itself said "2 resolved
+references (was 1)"; the gateway's list also holds the definition line the delete task removes. A9 now names the
+exact expected set. No other criterion changed.

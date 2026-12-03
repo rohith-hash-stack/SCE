@@ -121,7 +121,7 @@ that rule 9 says needs your approval:
 | A6 | `edit_lines` offered, parsed, validated | **NOT EXECUTED** | |
 | A7 | refused edits categorised | **NOT EXECUTED** | |
 | A8 | gateway resolved / possible / limits | **NOT EXECUTED** (limits: NOT EXERCISED by design) | |
-| A9 | R7: bd-delete-07 start places = 2 | **NOT EXECUTED** (live); offline survey at this commit: 2 | |
+| A9 | R7: bd-delete-07 start places = {`mysql.py:762` (definition), `mysql.py:767`, `doris.py:124`} (corrected 2026-12-03 before the runs; see the plan) | **NOT EXECUTED** (live) | |
 | A10 | R3 challenge | **NOT EXECUTED** | |
 | A11 | no refusal-caused `stall` | **NOT EXECUTED** | |
 | A12 | R4: running test, stack, stderr; V1 unchanged | **INCONCLUSIVE:** V1 unchanged PASS; the V2 pass didn't hit the timeout | section 5 |
