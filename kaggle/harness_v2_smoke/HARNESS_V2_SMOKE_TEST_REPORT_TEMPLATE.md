@@ -75,7 +75,7 @@ hang intermittent (8 / 8 at 150 s, V2 included). If this repeat also does not ti
 | A6 | `edit_lines` offered (unconditional); calls parsed; wrong expected text refused with category, file unchanged | offered: yes | — | prompt.turn1_prompt_matches_v2, r5.edit_lines_rows, refused_but_files_changed | — |
 | A7 | every refused edit has a category | conditional | — | r5.refused_without_category | — |
 | A8 | gateway: "resolved place(s)"; possible listed separately with reasons; never counted; done blocking unchanged | wording: yes in gateway runs | — | r2_r7.* (limits: NOT EXERCISED by design) | — |
-| A9 | R7: bd-delete-07 start places = 2 | yes | — | S5 r2_r7.start_places | — |
+| A9 | R7: bd-delete-07 start places = exactly {`mysql.py:762` (definition), `mysql.py:767`, `doris.py:124`} (corrected before the runs; plan, "Correction to A9") | yes | — | S5 r2_r7.start_places | — |
 | A10 | R3: challenge only after checks pass and a finding exists; once per set; neutral text; repeated done accepted | conditional | — | r3.challenges[] | — |
 | A11 | no refusal-caused `stall` in PRISM_GW_C | conditional | — | r1.gateway_stall_on_refusal_turns | — |
 | A12 | R4: running test named, stack, stderr kept; V1 unchanged | yes | — | r4_repeat/r4_repeat.json (+ the first check) | — |
