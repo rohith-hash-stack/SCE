@@ -5,7 +5,7 @@
 - S7 only if neither S3 nor S4 shows the R3 binding challenge (decided by the cell);
 - one model-free R4 V2 repeat on the recorded `bd-delete-08` final state.
 
-Nothing else. Not breadth-study data. The breadth study's INCONCLUSIVE verdict is unchanged.
+Nothing else. Not breadth-study data. Results are pushed to `reports/harness_v2_smoke/` on the branch. The breadth study's INCONCLUSIVE verdict is unchanged.
 
 ## 1. Files
 
@@ -26,7 +26,8 @@ The plan, the interim report and the first R4 check's evidence are in `docs/harn
 3. **Session options → Internet: On.** Phone verification is required for internet.
 4. **Add-ons → Secrets → Add secret:**
    - name `GITHUB_TOKEN`;
-   - value: a GitHub token of the `rohith-hash-stack` account with **read** access to the SCE repository;
+   - value: a GitHub token of the `rohith-hash-stack` account with **read and write (contents)** access to the SCE
+     repository: the cell pushes its results to the branch;
    - **tick the checkbox to attach it to this notebook**.
 
    The cell reads it through `kaggle_secrets`. It is never printed, placed in a URL or command, or written to disk:
@@ -51,12 +52,23 @@ The plan, the interim report and the first R4 check's evidence are in `docs/harn
    | [8] | evidence, L1–L4, per-run Python check, integrity, manifest, archive | — |
 
 4. **Expected time:** 2–3 hours, including 20–40 minutes of setup and model download.
-5. **If the session is cut or the cell stops:** run the same cell again.
-   - A run with **any** existing output is **skipped**: never re-run, never overwritten.
-   - A run that was cut mid-way therefore stays incomplete and is reported as such. No automatic retry ever happens.
-   - Note: `/kaggle/working` survives only within the same session. A new session starts empty, so download the
-     archive first.
-6. Every stop still writes `smoke_status.json` (`stopped`, `problems`) and the archive, so the cause can be reviewed.
+5. **Pushes to GitHub (user decision, replacing "Kaggle only"):** results go to branch
+   `feature/option3-contract-axis` under **`reports/harness_v2_smoke/`** only:
+   - once after the setup checks pass;
+   - every 15 minutes while a run is in progress;
+   - after each run and after the R4 repeat;
+   - at the end, or when the cell stops on a failed check.
+
+   Before every push, the cell checks that only files under `reports/harness_v2_smoke/` are staged, and refuses the
+   push otherwise. Files containing the token are never pushed. A rejected push (the branch moved) is fetched and
+   pushed again on top; a run is never retried.
+6. **If the session is cut or the cell stops:** run the same cell again, in this or a **new** session.
+   - It first restores `reports/harness_v2_smoke/` from the branch, never overwriting files the session already has.
+   - A run with **any** existing output, restored or local, is **skipped**: never re-run, never overwritten.
+   - A run that was cut mid-way therefore stays incomplete (its last checkpoint) and is reported as such. No automatic
+     retry ever happens.
+7. Every stop still writes `smoke_status.json` (`stopped`, `problems`) and the archive, and pushes them, so the cause
+   can be reviewed.
 
 ## 4. Expected output structure
 
@@ -86,9 +98,10 @@ and removed if found (the manifest lists any removal).
 
 ## 5. Download
 
-When the cell prints `=== DONE ===`: right panel → **Output** → `harness_v2_smoke.tar.gz` → download. Alternatively,
-**Save Version → Save & Run All**: the committed version keeps `/kaggle/working` as the notebook's output. Then share
-the archive for review. Do not push it to the repository.
+When the cell prints `=== DONE ===`, the results are on the branch: `git pull` and look in
+`reports/harness_v2_smoke/`, or just tell me the run finished and I will fetch them. The same files are also in
+`/kaggle/working/harness_v2_smoke.tar.gz` (Output panel) as a backup. The archive itself is not pushed.
+**Save Version → Save & Run All (Commit)** is recommended: it runs in the background, even with the browser closed.
 
 ## 6. What the cell guarantees (by construction)
 
@@ -102,8 +115,9 @@ the archive for review. Do not push it to the repository.
 - **No substitution:** every pinned value is checked, and the cell stops on any difference.
 - **No retries or overwrites:** a run with existing output is skipped, and the R4 repeat is skipped if
   `r4_repeat.json` exists.
-- **Read-only repository:** no commit, no push. The integrity check records `git status`, new files under `reports/`
-  and `harness/experiments/r4/breadth/`, and the frozen hashes.
+- **Read-only code checkout:** the checkout at `6518539d` is never changed. Pushes go through a separate worktree and
+  commit only `reports/harness_v2_smoke/` (refused otherwise). The integrity check records the checkout's
+  `git status`, new files under `reports/` and `harness/experiments/r4/breadth/`, and the frozen hashes.
 - **R4 is isolated:** its outputs are in `r4_repeat/`, its worktree is in `/tmp`, and it is removed afterwards.
 
 ## 7. Validated locally (no model, no Kaggle, no runs)
@@ -119,13 +133,14 @@ the archive for review. Do not push it to the repository.
 | 7 | Sandbox test of the cell's own functions (`validation/test_cell_logic.py`): redaction; skip-existing (no run started); S7 input (challenge, no challenge, missing log = undecidable, so S7 is not run); integrity on the real checkout (HEAD approved, porcelain empty, no new files in reports/breadth, frozen hashes); secret-containing file removed and not archived; manifest; archive | 11 / 11 pass |
 | 8 | Evidence extractor on 24 recorded **V1** breadth runs (read-only): turn-1 prompt rebuilt exactly (24 / 24 `prompt_sha` match with the V1 prompt, 0 with V2); V1's refusal wording and uncategorised edit failures detected; BASELINE_LSP isolation 0 hits; Python 3.12.13 read from every run | pass |
 | 9 | Evidence extractor on a **synthetic** V2-shaped log (`validation/test_evidence_v2_shape.py`; clearly not a run): every branch (V2 prompt verified, edit_lines offered, re-show once, recovery note, `[stale]` edit_lines refusal with no file change, R3 challenge with finding, next actions and accepted second done, R2 possible and limits counts, resolved wording, stall-on-refusal, isolation) | 13 / 13 pass |
+| 9b | Push and restore (`validation/test_push_restore.py`) against a throwaway local bare repository (never GitHub): only `reports/harness_v2_smoke/` committed, the frozen file untouched; a secret-containing file never pushed; a push after the branch moved lands on top and keeps the other commit; "nothing new" handled; a new session restores without overwriting its own files, keeps the earlier status under its own name, and skips the restored run | 13 / 13 pass |
 | 10 | The R4 path (`PyEnv` + `SharedTools._run_tests` on the replayed tree with the pinned Python) | executed earlier in the cloud container (the approved first R4 check) |
 | 11 | Repository after all of the above | `6518539d`, `git status` empty |
 
 **Not validated locally (needs Kaggle):**
 - the GPU, Ollama and model pull;
 - the `kaggle_secrets` read;
-- git authentication through environment configuration against the private repository;
+- git authentication through environment configuration against the private repository (clone and push);
 - the runs themselves.
 
 ## 8. Known limits of the evidence (documented, not fixed: code changes are out of scope)

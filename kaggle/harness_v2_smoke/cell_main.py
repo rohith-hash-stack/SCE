@@ -1,7 +1,7 @@
 # ===== smoke cell (main) =====
 # Everything below runs top to bottom in ONE Kaggle cell. The evidence functions above (smoke_evidence) are used at
 # the end. Nothing is pushed; the repository checkout is only read; the token is never printed or written.
-import base64, glob, subprocess, tarfile, time, urllib.request
+import base64, glob, shutil, subprocess, tarfile, time, urllib.request
 sys.dont_write_bytecode = True                        # no __pycache__ in the checkout
 
 # ---------- Config (the approved plan; do not edit) ----------
@@ -31,9 +31,16 @@ RUNS = [("S1", "bd-move-02", "BASELINE_LSP", 501), ("S2", "bd-move-02", "PRISM_G
 S7 = ("S7", "bd-move-05", "BASELINE_LSP", 502)       # only if neither S3 nor S4 shows the R3 challenge
 RUN_R4_ON_KAGGLE = True                               # the approved single model-free R4 V2 repeat
 R4_RUN = "bd-delete-08__BASELINE_LSP__401"
+# Results pushed to the branch (the user's decision, replacing "Kaggle only"): every PUSH_EVERY_MIN minutes during a
+# run, after every run, and at the end or on a stop. Only RESULTS_PATH is ever committed (checked before each push);
+# never under reports/r4/. A new session restores this folder from the branch first, so finished runs are skipped.
+PUSH_RESULTS = True
+RESULTS_PATH = "reports/harness_v2_smoke"
+PUSH_EVERY_MIN = 15
 PORT, GPU_GROUP = 11434, "0,1"
 WORK = "/kaggle/working"
 SCE_DIR = f"{WORK}/SCE"
+PUSH_WT = f"{WORK}/SCE_results"                       # a separate worktree of the branch, used only for pushing
 OUT = f"{WORK}/harness_v2_smoke"
 RUNS_DIR, LOGS, R4_DIR, EV_DIR = f"{OUT}/runs", f"{OUT}/logs", f"{OUT}/r4_repeat", f"{OUT}/evidence"
 BIG = "/tmp/v2smoke"
@@ -113,6 +120,64 @@ def finish():
         tf.add(OUT, arcname="harness_v2_smoke")
     print(f"[archive] {WORK}/harness_v2_smoke.tar.gz ({len(manifest['files'])} files; "
           f"{len(leaks)} removed for containing a secret)", flush=True)
+    push_results(f"harness_v2_smoke: {'STOPPED' if STATUS.get('stopped') else 'final'} "
+                 f"({sum(1 for r in STATUS['runs'].values() if 'rc' in r)} runs this session) @ {CODE_COMMIT[:8]}")
+
+
+def secret_files():
+    """Files in OUT that contain a secret value (never pushed or archived)."""
+    return [os.path.relpath(p, OUT) for p in sorted(glob.glob(f"{OUT}/**/*", recursive=True))
+            if os.path.isfile(p) and any(s and s.encode() in open(p, "rb").read() for s in _SECRETS)]
+
+
+_LAST_PUSH = [0.0]
+
+
+def push_results(message, max_attempts=10):
+    """Copy OUT to RESULTS_PATH in the push worktree, commit only that folder, push. A rejected push (the branch moved)
+    is fetched and tried again; a run is never retried. Failures are reported, never fatal."""
+    if not PUSH_RESULTS or "GIT_AUTH" not in globals() or not os.path.exists(f"{PUSH_WT}/.git"):
+        return False
+    _LAST_PUSH[0] = time.time()
+    skip = set(secret_files())
+    if skip:
+        STATUS["problems"].append(f"not pushed (contain a secret): {sorted(skip)}")
+        save_status()
+    for attempt in range(max_attempts):
+        sh(["git", "fetch", "-q", "origin", BRANCH], cwd=SCE_DIR, env=GIT_AUTH)
+        rc, out = sh(["git", "checkout", "-q", "-f", "--detach", f"origin/{BRANCH}"], cwd=PUSH_WT)
+        if rc:
+            print(f"[push] checkout failed: {out[-300:]}", flush=True)
+            return False
+        dst = os.path.join(PUSH_WT, RESULTS_PATH)
+        shutil.rmtree(dst, ignore_errors=True)
+        shutil.copytree(OUT, dst, ignore=lambda d, names: [n for n in names if os.path.relpath(
+            os.path.join(d, n), OUT) in skip or n.endswith((".tmp", ".sqlite"))])
+        sh(["git", "add", "-f", "--", RESULTS_PATH], cwd=PUSH_WT)
+        rc, staged = sh(["git", "diff", "--cached", "--name-only"], cwd=PUSH_WT)
+        staged = [ln for ln in staged.splitlines() if ln.strip()]
+        if not staged:
+            print("[push] nothing new", flush=True)
+            return True
+        outside = [p for p in staged if not p.startswith(RESULTS_PATH + "/")]
+        if outside:                                        # never: only the smoke folder may be committed
+            STATUS["problems"].append(f"push refused: staged files outside {RESULTS_PATH}: {outside[:5]}")
+            save_status()
+            sh(["git", "reset", "-q"], cwd=PUSH_WT)
+            print("[push] REFUSED: files outside the smoke folder were staged", flush=True)
+            return False
+        sh(["git", "-c", "user.email=kaggle@local", "-c", "user.name=Kaggle", "commit", "-q", "-m", message],
+           cwd=PUSH_WT)
+        rc, out = sh(["git", "push", "-q", "origin", f"HEAD:refs/heads/{BRANCH}"], cwd=PUSH_WT, env=GIT_AUTH)
+        if rc == 0:
+            print(f"[push] ok: {message}", flush=True)
+            return True
+        print(f"[push] attempt {attempt + 1} rejected: {out[-300:]}", flush=True)
+        time.sleep(min(2 ** (attempt + 1), 60))
+    print(f"[push] FAILED; results remain in {OUT} and the archive", flush=True)
+    STATUS["problems"].append(f"push failed: {message}")
+    save_status()
+    return False
 
 
 def stop(msg):
@@ -197,6 +262,39 @@ check("tasks_sha256", hashlib.sha256(json.dumps(tdoc["tasks"], sort_keys=True).e
 check("answer_keys_tree", sh(["git", "rev-parse", "HEAD:harness/experiments/r4/breadth/gold"],
                              cwd=SCE_DIR)[1].strip() == ANSWER_KEYS_TREE, ANSWER_KEYS_TREE)
 
+# ---------- 2b. the push worktree, and the results of earlier sessions restored from the branch ----------
+def restore_results():
+    """Copy RESULTS_PATH from the branch into OUT (files this session already has are never overwritten); an earlier
+    session's smoke_status.json is kept under its own name. Returns the number of files restored."""
+    if sh(["git", "cat-file", "-e", f"origin/{BRANCH}:{RESULTS_PATH}"], cwd=SCE_DIR)[0] != 0:
+        return 0
+    restore = f"{BIG}/restore"
+    shutil.rmtree(restore, ignore_errors=True)
+    os.makedirs(restore)
+    sh(f"git archive origin/{BRANCH} {RESULTS_PATH} | tar -x -C {restore}", cwd=SCE_DIR, check=True)
+    src_root, restored = os.path.join(restore, RESULTS_PATH), 0
+    for root, _dirs, files in os.walk(src_root):
+        for f in files:
+            rel = os.path.relpath(os.path.join(root, f), src_root)
+            dst = os.path.join(OUT, rel)
+            if rel == "smoke_status.json":
+                dst = os.path.join(OUT, f"smoke_status.previous_{int(time.time())}.json")
+            if not os.path.exists(dst):
+                os.makedirs(os.path.dirname(dst), exist_ok=True)
+                shutil.copy2(os.path.join(root, f), dst)
+                restored += 1
+    shutil.rmtree(restore, ignore_errors=True)
+    return restored
+
+
+if PUSH_RESULTS:
+    if not os.path.exists(f"{PUSH_WT}/.git"):
+        sh(["git", "worktree", "add", "-q", "-f", "--detach", PUSH_WT, f"origin/{BRANCH}"], cwd=SCE_DIR, check=True,
+           log=f"{LOGS}/setup.log")
+    STATUS["restored_from_branch"] = restore_results()
+    save_status()
+    print(f"[resume] restored {STATUS['restored_from_branch']} files from {RESULTS_PATH} on the branch", flush=True)
+
 # ---------- 3. packages, uv and the pinned task Python ----------
 print("[3] packages, uv, Python", flush=True)
 sh([sys.executable, "-m", "pip", "install", "-q", "-e", ".", "tokenizers", f"uv=={UV_PINNED}", "packaging",
@@ -270,6 +368,7 @@ rc, pf_out = sh([sys.executable, "-B", "-m", "harness.experiments.r4.raw_preflig
                  f"http://127.0.0.1:{PORT}", "--model", MODEL, "--out", f"{OUT}/preflight.json", "--versions",
                  "BASELINE_LSP", "PRISM_GW_C", "--guards"], cwd=SCE_DIR, env=child_env, log=f"{LOGS}/preflight.log")
 check("raw_preflight", rc == 0, f"exit {rc}")
+push_results(f"harness_v2_smoke: setup checks passed @ {CODE_COMMIT[:8]}")
 
 # ---------- 6. the runs: S1-S6, then the S7 decision ----------
 by_id = {t["id"]: t for t in tdoc["tasks"]}
@@ -311,13 +410,21 @@ def do_run(label, tid, arm, seed):
            "--base-url", f"http://127.0.0.1:{PORT}", "--turn-cap", str(TURN_CAP), *FLAGS]
     print(f"\n[{label}] {rid}", flush=True)
     t0 = time.time()
+    STATUS["runs"][label] = {"run": rid, "started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "cmd": cmd}
+    save_status()
     with open(f"{LOGS}/{label}_{rid}.log", "w") as log:
         log.write("$ " + " ".join(cmd) + "\n")
         log.flush()
-        rc = subprocess.run(cmd, cwd=SCE_DIR, env=child_env, stdout=log, stderr=subprocess.STDOUT).returncode
-    STATUS["runs"][label] = {"run": rid, "rc": rc, "wall_seconds": round(time.time() - t0), "cmd": cmd}
+        proc = subprocess.Popen(cmd, cwd=SCE_DIR, env=child_env, stdout=log, stderr=subprocess.STDOUT)
+        while proc.poll() is None:                     # a checkpoint push every PUSH_EVERY_MIN minutes
+            time.sleep(20)
+            if time.time() - _LAST_PUSH[0] >= PUSH_EVERY_MIN * 60:
+                push_results(f"harness_v2_smoke: checkpoint during {label} {rid} @ {CODE_COMMIT[:8]}")
+        rc = proc.returncode
+    STATUS["runs"][label].update(rc=rc, wall_seconds=round(time.time() - t0))
     save_status()
     print(f"[{label}] exit {rc} after {(time.time() - t0) / 60:.1f} min", flush=True)
+    push_results(f"harness_v2_smoke: {label} {rid} rc {rc} @ {CODE_COMMIT[:8]}")
 
 
 for label, tid, arm, seed in RUNS:
@@ -395,6 +502,7 @@ if RUN_R4_ON_KAGGLE and not os.path.exists(f"{R4_DIR}/r4_repeat.json"):
         json.dump(r4, fh, indent=1, default=str)
     STATUS["r4_repeat"] = {k: v for k, v in r4.items() if k not in ("stack", "setup_steps")}
     save_status()
+    push_results(f"harness_v2_smoke: R4 repeat (timed out: {r4.get('timed_out')}) @ {CODE_COMMIT[:8]}")
     print(f"[R4] timed out: {r4.get('timed_out')}, running test: {r4.get('running_test')}", flush=True)
 
 # ---------- 8. evidence, metrics, per-run Python (offline; nothing is pushed) ----------
@@ -415,4 +523,4 @@ rc, _ = sh([sys.executable, "-B", "-m", "harness.experiments.r4.pyruntime", "che
 STATUS["python_check_records_exit"] = rc
 save_status()
 finish()
-print(f"\n=== DONE. Download {WORK}/harness_v2_smoke.tar.gz (right panel: Output) and share it for review. ===")
+print(f"\n=== DONE. Results are on branch {BRANCH} under {RESULTS_PATH}/ (and in {WORK}/harness_v2_smoke.tar.gz). ===")
