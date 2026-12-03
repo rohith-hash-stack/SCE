@@ -45,6 +45,7 @@ The plan, the interim report and the first R4 check's evidence are in `docs/harn
    | [1] | 2 × T4, internet, `GITHUB_TOKEN` present, token belongs to `rohith-hash-stack` | any differs |
    | [2] | clone; commit `6518539d443543fadc5f29716b86a0141149ffe7`, `src` and `harness` trees, clean checkout; frozen task-file sha256, task-list sha256 and answer-key tree | any differs |
    | [3] | packages; uv 0.13.10 and CPython 3.12.13 (`pyruntime.prepare`, which verifies both) | not pinned |
+   | [3b] | the Qwen2.5 tokenizer the runner needs (`R3_TOKENIZER`): the breadth cell's npm tarball, sha256 `c0382117…` | sha differs |
    | [4] | Ollama 0.34.0 served; model pulled; its three layer digests equal the frozen ones | any differs |
    | [5] | the raw-tool pre-flight (`raw_preflight`, both arms) | exit ≠ 0 |
    | [6] | S1 → S6 (each ~5–15 min); the S7 decision; S7 if due | Ollama not answering before a run (no run is started) |
@@ -67,6 +68,12 @@ The plan, the interim report and the first R4 check's evidence are in `docs/harn
    - A run with **any** existing output, restored or local, is **skipped**: never re-run, never overwritten.
    - A run that was cut mid-way therefore stays incomplete (its last checkpoint) and is reported as such. No automatic
      retry ever happens.
+   - **The one approved exception** (user decision after the first Kaggle session, where all six runs failed before
+     the model loop because this cell lacked the tokenizer step): a run whose **only** output is an error record from
+     a stage **before the model loop** (`start state`, `environment`, `index`, `injection`, `snapshot`, `gateway`) and
+     that was **never re-run** is handed back to the runner **once**. The runner moves the failed attempt to
+     `runs/attempts/<run>.1/` (its own rule, `attempts.prepare`: `rerun`), so nothing is overwritten or lost. A run
+     that reached the loop, or was already re-run once, is always skipped.
 7. Every stop still writes `smoke_status.json` (`stopped`, `problems`) and the archive, and pushes them, so the cause
    can be reviewed.
 
@@ -134,6 +141,8 @@ When the cell prints `=== DONE ===`, the results are on the branch: `git pull` a
 | 8 | Evidence extractor on 24 recorded **V1** breadth runs (read-only): turn-1 prompt rebuilt exactly (24 / 24 `prompt_sha` match with the V1 prompt, 0 with V2); V1's refusal wording and uncategorised edit failures detected; BASELINE_LSP isolation 0 hits; Python 3.12.13 read from every run | pass |
 | 9 | Evidence extractor on a **synthetic** V2-shaped log (`validation/test_evidence_v2_shape.py`; clearly not a run): every branch (V2 prompt verified, edit_lines offered, re-show once, recovery note, `[stale]` edit_lines refusal with no file change, R3 challenge with finding, next actions and accepted second done, R2 possible and limits counts, resolved wording, stall-on-refusal, isolation) | 13 / 13 pass |
 | 9b | Push and restore (`validation/test_push_restore.py`) against a throwaway local bare repository (never GitHub): only `reports/harness_v2_smoke/` committed, the frozen file untouched; a secret-containing file never pushed; a push after the branch moved lands on top and keeps the other commit; "nothing new" handled; a new session restores without overwriting its own files, keeps the earlier status under its own name, and skips the restored run | 13 / 13 pass |
+| 9c | The re-run rule (`validation/test_rerun_rule.py`): an index-stage error alone is re-run once; a loop or scoring error, a turn log, a final-state record or an earlier re-run each block it | 8 / 8 pass |
+| 9d | The tokenizer: downloaded from the same URL, sha256 equal to the frozen value, extracted at `package/models/tokenizer.json`, opened by `tokenizers.Tokenizer.from_file` (as `ToolLayer`) | pass |
 | 10 | The R4 path (`PyEnv` + `SharedTools._run_tests` on the replayed tree with the pinned Python) | executed earlier in the cloud container (the approved first R4 check) |
 | 11 | Repository after all of the above | `6518539d`, `git status` empty |
 

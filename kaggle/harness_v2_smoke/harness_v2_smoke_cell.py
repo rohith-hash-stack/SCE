@@ -274,6 +274,11 @@ FLAGS = ["--model", MODEL, "--ledger", "--phase1", "--raw-tools", "--feedback", 
          "--gateway-families", "--record-final", "--harness-version", "2"]
 TURN_CAP, BUDGET_TOKENS = 60, "1000000"
 PYTHON_PINNED, UV_PINNED = "3.12.13", "0.13.10"
+# the breadth cell's tokenizer, unchanged (kaggle/r4_breadth_main_cell.py): the runner's ToolLayer needs it (R3_TOKENIZER)
+TOKENIZER_URL = "https://registry.npmjs.org/@lenml/tokenizer-qwen2_5/-/tokenizer-qwen2_5-3.7.2.tgz"
+TOKENIZER_SHA = "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539"
+# the runner's stages before the model loop (runner.run_task): a run that failed in one of these never called the model
+PRE_LOOP_STAGES = ("start state", "environment", "index", "injection", "snapshot", "gateway")
 TASKS = "harness/experiments/r4/breadth/tasks.json"
 TASKS_SHA = "ccd9641d46a05977c5997c41deb2faeb098680d319c780589ab8c9b45d9e4b93"        # frozen task list
 TASKS_FILE_SHA = "b4e4f4f4be8e50d870ee2f499a48402bffb8c15d94f459fd35950c746d583fe4"   # frozen task file
@@ -570,6 +575,19 @@ check("python_3_12_13_uv_0_13_10", py_ok and PY_RUNTIME.get("python_pinned") == 
       and PY_RUNTIME.get("uv_pinned") == UV_PINNED, json.dumps(PY_RUNTIME)[:300])
 child_env = pyruntime.child_env(PY_DIR, child_env)
 
+print("[3b] the Qwen2.5 tokenizer (as the breadth cell: npm registry tarball, sha256-checked)", flush=True)
+TOK_DIR = f"{BIG}/qwen-tokenizer"
+TOKENIZER = f"{TOK_DIR}/package/models/tokenizer.json"
+if not os.path.exists(TOKENIZER):
+    os.makedirs(TOK_DIR, exist_ok=True)
+    tgz = f"{TOK_DIR}/tokenizer.tgz"
+    urllib.request.urlretrieve(TOKENIZER_URL, tgz)
+    with tarfile.open(tgz) as tar:
+        tar.extract("package/models/tokenizer.json", TOK_DIR)
+check("tokenizer_sha256", os.path.exists(TOKENIZER) and sha_file(TOKENIZER) == TOKENIZER_SHA, TOKENIZER_SHA)
+child_env["R3_TOKENIZER"] = TOKENIZER
+ENV_TOKENIZER = {"url": TOKENIZER_URL, "sha256": TOKENIZER_SHA, "path": TOKENIZER}
+
 # ---------- 4. Ollama and the model, against the frozen digests ----------
 print("[4] Ollama and the model", flush=True)
 sh("apt-get update -qq && apt-get install -y -qq zstd curl", log=f"{LOGS}/setup.log")
@@ -611,7 +629,7 @@ check("model_digests", layers == MODEL_LAYERS, json.dumps(layers))
 ENVIRONMENT = {"code_commit": CODE_COMMIT, "code_trees": trees, "model": MODEL, "model_layers": layers,
                "ollama_server": server, "ollama_env": OLLAMA_ENV, "gpus": gpus, "python_runtime": PY_RUNTIME,
                "flags": FLAGS, "turn_cap": TURN_CAP, "budget_tokens": BUDGET_TOKENS, "runs": RUNS, "s7": S7,
-               "r4_repeat": RUN_R4_ON_KAGGLE, "recorded_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+               "r4_repeat": RUN_R4_ON_KAGGLE, "tokenizer": ENV_TOKENIZER, "recorded_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
 with open(f"{OUT}/environment.json", "w") as fh:
     json.dump(ENVIRONMENT, fh, indent=1)
 
@@ -643,10 +661,30 @@ def run_outputs(rid):
     return [p for p in glob.glob(f"{RUNS_DIR}/{rid}.*") + glob.glob(f"{RUNS_DIR}/attempts/{rid}*")]
 
 
+def pre_loop_failure(rid):
+    """The stage, if the run's only output is an error record from before the model loop and it has never been re-run
+    (no attempts/<rid>.*); else None. Such a run never called the model; the user approved ONE re-run of it, in which
+    the runner itself moves the failed attempt to runs/attempts/<rid>.<n>/ (attempts.prepare: 'rerun')."""
+    own = glob.glob(f"{RUNS_DIR}/{rid}.*") + glob.glob(f"{RUNS_DIR}/final_state/{rid}.*")
+    if own != [f"{RUNS_DIR}/{rid}.error.json"] or glob.glob(f"{RUNS_DIR}/attempts/{rid}*"):
+        return None
+    try:
+        stage = json.load(open(own[0])).get("stage")
+    except (OSError, ValueError):
+        return None
+    return stage if stage in PRE_LOOP_STAGES else None
+
+
 def do_run(label, tid, arm, seed):
     rid = f"{tid}__{arm}__{seed}"
     existing = run_outputs(rid)
-    if existing:                                   # never started twice, never overwritten, never retried
+    rerun = pre_loop_failure(rid) if existing else None
+    if rerun:
+        STATUS["runs"].setdefault(label, {})["rerun_of_pre_loop_failure"] = rerun
+        save_status()
+        print(f"[{label}] {rid}: earlier attempt failed before the model loop ({rerun}); the approved single re-run",
+              flush=True)
+    elif existing:                                 # never started twice, never overwritten, never retried
         STATUS["runs"][label] = {"run": rid, "skipped": "output already exists",
                                  "existing": [os.path.relpath(p, OUT) for p in existing]}
         save_status()
@@ -663,7 +701,8 @@ def do_run(label, tid, arm, seed):
            "--base-url", f"http://127.0.0.1:{PORT}", "--turn-cap", str(TURN_CAP), *FLAGS]
     print(f"\n[{label}] {rid}", flush=True)
     t0 = time.time()
-    STATUS["runs"][label] = {"run": rid, "started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "cmd": cmd}
+    STATUS["runs"][label] = {**({"rerun_of_pre_loop_failure": rerun} if rerun else {}), "run": rid,
+                             "started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "cmd": cmd}
     save_status()
     with open(f"{LOGS}/{label}_{rid}.log", "w") as log:
         log.write("$ " + " ".join(cmd) + "\n")
