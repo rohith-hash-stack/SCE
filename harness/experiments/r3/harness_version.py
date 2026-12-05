@@ -18,10 +18,19 @@ PRISM-specific changes are not harness switches: R2's uncertainty wording is the
 the runner sets for the gateway arms in version 2 only; R7 is a change to PRISM's graph itself (versioned by the index
 cache schema, `prism.runtime.index_cache._SCHEMA_VERSION`). Results from version 2 are not equivalent to the breadth
 study's and must not be pooled with them.
+
+**Version 3** = version 2 plus the shared loop breaker (`r3/loop_breaker.py`, `docs/r4/V3_LOOP_BREAKER_SPEC.md`):
+
+| switch | what changes |
+|---|---|
+| `loop_resample` | Step 1: a call made a 4th time with nothing it depends on changed is not executed; the model is sampled again (new seed, temperatures 0.7/0.85/1.0) until a different call; refused repeat pairs are pruned from the history |
+| `loop_mask` | Step 2 (off in `V3`, `--loop-mask on`): if Step 1 fails, one more sample with the stuck call's tool class hidden from the tool schema |
+
+No agent-visible text is added. Version 3 runs are not pooled with version 1 or 2 runs.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 
 #: R1: consecutive calls without new information that make a no-progress episode. 6 = compaction's `KEEP_RECENT`:
 #: after six calls that added nothing, every output the agent still sees in full predates the episode. In the breadth
@@ -34,6 +43,21 @@ RECOVERY_REFUSALS = 2
 #: R1: the calls after a note within which any progress counts as a recovery (the gateway's own `WINDOW` is 3; one
 #: more call allows a read before the edit).
 RECOVERY_WINDOW = 4
+
+
+#: V3 (spec section 3.4): a call is intercepted when this many identical calls already ran with nothing they depend on
+#: changed, i.e. the 4th identical attempt (V2 itself refuses the 3rd)
+LOOP_THRESHOLD = 3
+#: V3 Step 1: one temperature per re-sampling attempt (the run's own setting is 0.2, `loop.TEMPERATURE`)
+RESAMPLE_TEMPERATURES = (0.7, 0.85, 1.0)
+#: V3 Step 2: the masked sample
+MASK_TEMPERATURE = 0.7
+MASK_SAMPLES = 1
+#: V3 per-run caps; past them the run behaves as version 2 (pruning stays on)
+RESAMPLE_RUN_CAP = 30
+MASK_RUN_CAP = 10
+V3_FIELDS = ("loop_resample", "loop_mask", "loop_threshold", "resample_temperatures", "mask_temperature",
+             "mask_samples", "resample_run_cap", "mask_run_cap")
 
 
 @dataclass(frozen=True)
@@ -49,15 +73,39 @@ class HarnessConfig:
     no_progress_calls: int = NO_PROGRESS_CALLS
     recovery_refusals: int = RECOVERY_REFUSALS
     recovery_window: int = RECOVERY_WINDOW
+    # version 3 (the loop breaker); every field is inert while `loop_resample` is off
+    loop_resample: bool = False
+    loop_mask: bool = False
+    loop_threshold: int = LOOP_THRESHOLD
+    resample_temperatures: tuple = RESAMPLE_TEMPERATURES
+    mask_temperature: float = MASK_TEMPERATURE
+    mask_samples: int = MASK_SAMPLES
+    resample_run_cap: int = RESAMPLE_RUN_CAP
+    mask_run_cap: int = MASK_RUN_CAP
+
+    def __post_init__(self):
+        if self.loop_mask and not self.loop_resample:
+            raise ValueError("loop_mask (Step 2) requires loop_resample (Step 1)")
+        if self.loop_threshold < 2:
+            raise ValueError("loop_threshold must be >= 2 (the 3rd identical call is V2's first refusal)")
+        if not self.resample_temperatures or self.mask_samples < 1:
+            raise ValueError("at least one re-sampling temperature and one masked sample")
 
     def record(self) -> dict:
-        return asdict(self)
+        d = asdict(self)
+        if not self.loop_resample:                # versions 1 and 2: the record is exactly as before
+            for k in V3_FIELDS:
+                d.pop(k)
+        else:
+            d["resample_temperatures"] = list(self.resample_temperatures)
+        return d
 
 
 V1 = HarnessConfig()
 V2 = HarnessConfig(version=2, refusal_consistency=True, recovery_note=True, timeout_feedback=True, binding_check=True,
                    edit_feedback=True, line_edit=True, no_git_history=True)
-VERSIONS = {1: V1, 2: V2}
+V3 = replace(V2, version=3, loop_resample=True)
+VERSIONS = {1: V1, 2: V2, 3: V3}
 
 
 def config(version: int) -> HarnessConfig:
@@ -65,3 +113,12 @@ def config(version: int) -> HarnessConfig:
         return VERSIONS[int(version)]
     except (KeyError, ValueError):
         raise ValueError(f"unknown harness version {version!r}; known: {sorted(VERSIONS)}") from None
+
+
+def with_loop_mask(cfg: HarnessConfig, on: bool) -> HarnessConfig:
+    """Version 3 with Step 2 on or off (`--loop-mask`); refused for versions 1 and 2."""
+    if not on:
+        return cfg
+    if not cfg.loop_resample:
+        raise ValueError("--loop-mask on needs --harness-version 3")
+    return replace(cfg, loop_mask=True)

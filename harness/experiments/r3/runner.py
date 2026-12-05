@@ -253,10 +253,11 @@ def run_task(task: dict, version: str, seed: int, clone: str, out: str, cache: s
              score_run: bool = True, plan: bool = False, ledger: bool = False, record_full: bool = False,
              hygiene: bool = False, compact: bool = False, feedback: bool = False, guards: bool = False,
              edit_fix: bool = False, gateway_families: bool = False, record_final: bool = False,
-             harness_version: int = 1) -> dict:
-    from harness.experiments.r3.harness_version import config as harness_config
+             harness_version: int = 1, loop_mask: bool = False) -> dict:
+    from harness.experiments.r3.harness_version import config as harness_config, with_loop_mask
     from harness.experiments.r3.loop import GW_ARMS, AgentRun
     hv = harness_config(harness_version)           # the R1-R7 roadmap: 1 = the breadth study's harness, unchanged
+    hv = with_loop_mask(hv, loop_mask)             # version 3 only: Step 2 of the loop breaker
     from harness.experiments.r3.shared_tools import SharedTools, make_env
     from harness.experiments.r3.tools import ToolLayer
     from harness.experiments.r3.working_index import WorkingIndex
@@ -457,12 +458,18 @@ def main(argv=None) -> int:
     p.add_argument("--record-final", action="store_true",
                    help="the breadth study, every arm: save the run's start and final patches and tree hashes to "
                         "OUT/final_state/ after the loop (r4/final_state.py; recording only)")
-    p.add_argument("--harness-version", type=int, choices=(1, 2), default=1,
+    p.add_argument("--harness-version", type=int, choices=(1, 2, 3), default=1,
                    help="the R1-R7 roadmap (r3/harness_version.py): 1 = the breadth study's harness (default, unchanged); "
                         "2 = refusal consistency and the recovery note (R1), timeout feedback (R4), the binding check "
                         "at done (R3), edit feedback and edit_lines (R5), no git history in run_shell, in every arm; "
-                        "the gateway arms also get R2's uncertainty report")
+                        "the gateway arms also get R2's uncertainty report; 3 = version 2 plus the shared loop breaker "
+                        "(r3/loop_breaker.py: a 4th identical call is re-sampled, not executed; needs --guards)")
+    p.add_argument("--loop-mask", choices=("on", "off"), default="off",
+                   help="harness version 3 only: Step 2 of the loop breaker (the stuck call's tool class hidden for one "
+                        "sample); needs a tool schema (--raw-tools or --native-tools)")
     a = p.parse_args(argv)
+    if a.loop_mask == "on" and a.harness_version != 3:
+        p.error("--loop-mask on needs --harness-version 3")
     if a.guards:
         a.feedback = True
     from harness.experiments.r3.harness_version import config as harness_config
@@ -492,7 +499,7 @@ def main(argv=None) -> int:
     res = run_task(task, a.version, a.seed, os.path.abspath(a.clone), a.out, a.cache, chat, a.turn_cap, plan=a.plan,
                    ledger=a.ledger, hygiene=a.phase1, compact=a.phase1, feedback=a.feedback, guards=a.guards,
                    edit_fix=a.edit_fix, gateway_families=a.gateway_families, record_final=a.record_final,
-                   harness_version=a.harness_version)
+                   harness_version=a.harness_version, loop_mask=a.loop_mask == "on")
     print(json.dumps({k: res.get(k) for k in ("run", "turns", "end", "used_tokens")}, default=str))
     return 0
 

@@ -318,17 +318,20 @@ class OllamaChat:
         final["message"] = {"content": text, "thinking": "".join(thinking) or None}
         return final, meta
 
-    def __call__(self, messages: list[dict], seed: int) -> dict:
+    def __call__(self, messages: list[dict], seed: int, temperature: float | None = None,
+                 exclude_tools: frozenset | None = None) -> dict:
+        """`temperature` and `exclude_tools`: harness version 3's loop breaker only (`r3/loop_breaker.py`); left out,
+        the request is exactly as before."""
         if self.tools:
             messages = native_messages(messages)
         req_body = {"model": self.model, "messages": messages, "stream": self.stream_cut,
-                    "options": {"temperature": TEMPERATURE, "seed": seed,
+                    "options": {"temperature": TEMPERATURE if temperature is None else temperature, "seed": seed,
                                 "num_ctx": NUM_CTX - ANSWER_TOKENS + self.answer_tokens,
                                 "num_predict": self.answer_tokens}}
         if self.json_format:
             req_body["format"] = "json"
         if self.tools:
-            req_body["tools"] = self.tools
+            req_body["tools"] = _without(self.tools, exclude_tools)
         if self.think is not None:
             req_body["think"] = self.think
         body = json.dumps(req_body).encode()
@@ -354,6 +357,14 @@ class OllamaChat:
         if meta:
             out["meta"] = meta
         return out
+
+
+def _without(tools: list[dict], exclude: frozenset | None) -> list[dict]:
+    """The tool schema minus the tools harness version 3's Step 2 hides for one sample (the same list object when
+    nothing is hidden, so earlier versions' requests are unchanged)."""
+    if not exclude:
+        return tools
+    return [t for t in tools if (t.get("function") or {}).get("name") not in exclude]
 
 
 def native_messages(messages: list[dict]) -> list[dict]:
@@ -403,15 +414,17 @@ class OpenAIChat:
         self.json_format = json_format and not tools
         self.sleep = time.sleep                   # replaced in tests
 
-    def payload(self, messages: list[dict], seed: int) -> dict:
-        body = {"model": self.model, "messages": messages, "temperature": TEMPERATURE, "seed": seed,
+    def payload(self, messages: list[dict], seed: int, temperature: float | None = None,
+                exclude_tools: frozenset | None = None) -> dict:
+        body = {"model": self.model, "messages": messages,
+                "temperature": TEMPERATURE if temperature is None else temperature, "seed": seed,
                 "max_tokens": self.answer_tokens}
         if self.json_format:
             body["response_format"] = {"type": "json_object"}
         if self.reasoning_effort:
             body["reasoning_effort"] = self.reasoning_effort
         if self.tools:
-            body.update(tools=self.tools, tool_choice="required", parallel_tool_calls=False)
+            body.update(tools=_without(self.tools, exclude_tools), tool_choice="required", parallel_tool_calls=False)
         return body
 
     @staticmethod
@@ -432,12 +445,13 @@ class OpenAIChat:
             return f'{{"tool": {json.dumps(fn.get("name"))}, "args": {json.dumps(args)}}}', len(calls)
         return json.dumps({"tool": fn.get("name"), "args": args}), len(calls)
 
-    def __call__(self, messages: list[dict], seed: int) -> dict:
+    def __call__(self, messages: list[dict], seed: int, temperature: float | None = None,
+                 exclude_tools: frozenset | None = None) -> dict:
         import urllib.error
         key = os.environ.get(self.api_key_env)
         if not key:
             raise RuntimeError(f"environment variable {self.api_key_env} is not set")
-        data = json.dumps(self.payload(messages, seed)).encode()
+        data = json.dumps(self.payload(messages, seed, temperature, exclude_tools)).encode()
         retries, waited = 0, 0.0
         t = time.time()
         while True:
@@ -615,6 +629,15 @@ class AgentRun:
         from tokenizers import Tokenizer
         self.tok = Tokenizer.from_file(tokenizer_path) if tokenizer_path else None
         self.allowed = set(shared_doc(version, guards, self.harness.line_edit)) | set(index_doc(version))
+        # Harness version 3 (`r3/loop_breaker.py`): the shared loop breaker. Off in versions 1 and 2.
+        self.breaker = None
+        if self.harness.loop_resample:
+            if not (guards and self.repeats is not None):
+                raise ValueError("harness version 3 builds on version 2's loop guards: it needs guards=True")
+            if self.harness.loop_mask and not getattr(model, "tools", None):
+                raise ValueError("loop_mask (Step 2) needs a model client with a tool schema (native or raw tools)")
+            from harness.experiments.r3.loop_breaker import LoopBreaker
+            self.breaker = LoopBreaker(self.harness, seed)
 
     def n(self, text: str) -> int:
         return len(self.tok.encode(text).ids) if self.tok else len(text) // 4
@@ -662,6 +685,112 @@ class AgentRun:
         if h:                                             # POC 2 amendment 1: an answer from PRISM's snapshot
             rec["history"] = h
         return rec
+
+    # ------------------------------------------------------------------ harness version 3: the loop breaker
+    def _break_loop(self, msgs: list[dict], turn: int, est: int, tool: str, args: dict, reply0: dict):
+        """Spec section 4, steps 2-5. Returns (the reply that takes the turn, its call, the `v3` turn record, extra
+        tokens). Discarded samples are never executed and never enter the history; only the accepted call does. If
+        nothing is accepted, the original call (P0) takes the unchanged version 2 path (a refusal, with pruning)."""
+        from harness.experiments.r3.loop_breaker import (MASK_VIOLATION, attempt_seed, canonical_key, mask_for)
+        br, cfg = self.breaker, self.harness
+        br.stats["triggers"] += 1
+        stuck = canonical_key(tool, args)
+        v3 = {"trigger": {"canonical_key": stuck, "prior_count": br.prior(tool, args),
+                          "fingerprint": list(br.fp.of(tool, args))},
+              "original_reply": reply0["text"], "samples": [], "outcome": None, "mask_skipped": None}
+        extra = 0
+
+        def draw(step, attempt, temperature, seed, masked=frozenset()):
+            nonlocal extra
+            t0 = time.time()
+            kw = {"temperature": temperature, **({"exclude_tools": masked} if masked else {})}
+            r = self.model(msgs, seed, **kw)
+            pt = r.get("prompt_tokens") or (est - ANSWER_TOKENS if self.hygiene else 0)
+            at = r.get("answer_tokens") or (self.n(r.get("text") or "") if self.hygiene else 0)
+            extra += pt + at
+            br.stats["retries"] += 1
+            br.stats["extra_prompt_tokens"] += pt
+            br.stats["extra_answer_tokens"] += at
+            br.stats["extra_ms"] += int((time.time() - t0) * 1000)
+            c = parse_call(r.get("text") or "")
+            why = br.judge(c, stuck, masked)
+            v3["samples"].append({"step": step, "attempt": attempt, "temperature": temperature, "seed": seed,
+                                  **({"masked": sorted(masked)} if masked else {}), "parsed": c is not None,
+                                  "canonical_key": canonical_key(*c) if c else None, "rejected": why,
+                                  "prompt_tokens": pt, "answer_tokens": at, "seconds": r.get("seconds"),
+                                  "reply_head": (r.get("text") or "")[:200]})
+            return r, c, why
+
+        n1 = br.step1_budget()
+        if n1 == 0:
+            v3["outcome"] = "cap"
+            br.stats["cap"] += 1
+            return reply0, (tool, args), v3, extra
+        for a in range(1, n1 + 1):                                       # Step 1: re-sampling
+            br.resamples_used += 1
+            r, c, why = draw(1, a, cfg.resample_temperatures[a - 1], attempt_seed(self.seed, turn, a))
+            if why is None:
+                v3["outcome"] = "step1"
+                br.stats["step1"] += 1
+                return r, c, v3, extra
+        if n1 == len(cfg.resample_temperatures) and br.step2_budget() > 0:    # Step 2: one-sample tool mask
+            masked, skipped = mask_for(tool, self.allowed)
+            if skipped:
+                v3["mask_skipped"] = skipped
+                br.stats["mask_skipped"] += 1
+            else:
+                for m in range(1, br.step2_budget() + 1):
+                    br.masks_used += 1
+                    br.stats["mask_samples"] += 1
+                    r, c, why = draw(2, m, cfg.mask_temperature, attempt_seed(self.seed, turn, m, "mask"), masked)
+                    if why is None:
+                        v3["outcome"] = "step2"
+                        br.stats["step2"] += 1
+                        return r, c, v3, extra
+                    if why == MASK_VIOLATION:                # spec 6: straight to the fallback, no further sample
+                        br.stats["mask_violations"] += 1
+                        break
+        v3["outcome"] = "fallback"
+        br.stats["fallback"] += 1
+        return reply0, (tool, args), v3, extra
+
+    def _file_bytes(self, path) -> bytes | None:
+        root = getattr(self.shared, "work", None)
+        if not (root and isinstance(path, str)):
+            return None
+        try:
+            with open(os.path.join(root, path), "rb") as fh:
+                return fh.read()
+        except OSError:
+            return None
+
+    def _after_v3(self, tool, args, res, blocked, before, state, rec, history):
+        """V3 bookkeeping after a call ran: the edit fingerprints, fallback telemetry, and refusal pruning (spec 5)."""
+        from harness.experiments.r3.loop_breaker import prune_refusals
+        br = self.breaker
+        if not blocked and tool in ("edit_file", "edit_lines"):
+            if getattr(self.shared, "work", None):
+                br.edited(args.get("path"), before, self._file_bytes(args.get("path")))
+            elif str(res.get("output", "")).startswith(("edited", "created")) and not (
+                    tool == "edit_file" and args.get("old") == args.get("new")):
+                br.fp.changed(args.get("path"))       # no working tree (test doubles): the tool's own report
+        v3 = rec.get("v3")
+        if v3 and v3["outcome"] in ("fallback", "cap"):
+            refused = bool(res.get("loop_refused"))
+            v3["fallback_refused_by_v2"] = refused
+            br.stats["fallback_refused" if refused else "fallback_answered"] += 1
+        if res.get("loop_refused") and not res.get("reshow"):
+            pruned = prune_refusals(history, state)
+            if pruned is not None:
+                rec["v3_pruned_pair_of_turn"] = pruned
+                br.stats["pruned_pairs"] += 1
+
+    def _v3_summary(self, log_path: str) -> dict:
+        from harness.experiments.r3.loop_breaker import turns_lost_to_loops
+        with open(log_path) as fh:
+            recs = [json.loads(ln) for ln in fh if ln.strip()]
+        return {**self.breaker.summary(), "turns_lost_to_loops": turns_lost_to_loops(recs),
+                "refused_turns": sum(1 for r in recs if r.get("loop_refused")), "harness_config": self.harness.record()}
 
     # ------------------------------------------------------------------ the run
     def run(self, out_dir: str) -> dict:
@@ -738,7 +867,26 @@ class AgentRun:
                     log.write(json.dumps(rec) + "\n")
                     continue
                 tool, args = call
+                if self.breaker is not None and self.breaker.stuck(tool, args):
+                    # V3: the call would be a 4th identical one with nothing changed; it is not executed, and the turn
+                    # does not advance while other samples are drawn (`_break_loop`)
+                    reply, (tool, args), v3, extra = self._break_loop(msgs, turn, est, tool, args, reply)
+                    used += extra
+                    rec.update(used_tokens=used, reply=reply["text"], v3=v3)
+                    if v3["outcome"] in ("step1", "step2"):      # the turn's record describes the accepted reply
+                        if "model_meta" in rec:
+                            v3["original_model_meta"] = rec.pop("model_meta")
+                        if reply.get("meta"):
+                            rec["model_meta"] = reply["meta"]
+                    if self.plan:
+                        plan = _plan_of(reply["text"])
+                        rec.pop("plan", None)
+                        if plan:
+                            rec["plan"] = plan
                 rec.update(tool=tool, args=args)
+                v3_state = self.breaker.state_key(tool, args) if self.breaker is not None else None
+                v3_before = (self._file_bytes(args.get("path"))
+                             if self.breaker is not None and tool in ("edit_file", "edit_lines") else None)
                 t = time.time()
                 blocked = False
                 if self.gateway is not None:              # POC 2, PRISM_GW: PRISM's gateway sees the call first
@@ -749,6 +897,8 @@ class AgentRun:
                 else:
                     run_args = {k: v for k, v in args.items() if k != "confirm"} if self.gateway is not None else args
                     res = self.execute(tool, run_args)
+                if self.breaker is not None and not blocked:       # V3: count it, at the state it ran under
+                    self.breaker.executed(tool, args)
                 if self.repeats is not None and tool != "done" and not blocked:
                     earlier = self.repeats.same(turn, tool, args, res["output"])
                     if earlier and self.guards and len(earlier) >= 2 and self.harness.refusal_consistency:
@@ -807,6 +957,8 @@ class AgentRun:
                 if self.ledger is not None:
                     self.ledger.update(turn, tool, args, res["output"], res.get("gate"))
                     rec["ledger"] = tail
+                if self.breaker is not None:
+                    self._after_v3(tool, args, res, blocked, v3_before, v3_state, rec, history)
                 log.write(json.dumps(rec) + "\n")
                 log.flush()
                 said = {"plan": plan, "tool": tool, "args": args} if plan else {"tool": tool, "args": args}
@@ -814,7 +966,8 @@ class AgentRun:
                             {"role": "user", "content": res["output"], "tool_output": True, "tool": tool,
                              "args": args, "turn": turn,
                              **({"refused": True} if res.get("loop_refused") else {}),
-                             **({"reshow": True} if res.get("reshow") else {})}]
+                             **({"reshow": True} if res.get("reshow") else {}),
+                             **({"v3_state": v3_state} if self.breaker is not None else {})}]
                 if tool == "done" and not blocked and not (res.get("gate") and not res["gate"]["accepted"]):
                     end = "done"
                     break
@@ -828,6 +981,7 @@ class AgentRun:
                    **({"gate_rejections": rejections} if self.gate is not None else {}),
                    **({"gateway": self.gateway.finish()} if self.gateway is not None else {}),
                    **({"harness_version": self.harness.version} if self.harness.version != 1 else {}),
+                   **(self._v3_summary(log_path) if self.breaker is not None else {}),
                    **({"recovery": self.recovery.summary()} if self.recovery is not None else {})}
         with open(summary_path, "w") as fh:
             json.dump(summary, fh, indent=1)

@@ -193,7 +193,9 @@ pruned, so all audits remain possible.
 
 **How the mask is applied:**
 - **Raw-tools path** (the breadth configuration, `--raw-tools`): remove the masked tools from the
-  `[AVAILABLE_TOOLS]` block (`mistral_raw.render`) and from the tool names `parse_raw` accepts.
+  `[AVAILABLE_TOOLS]` block (`mistral_raw.render`).
+  - *Implementation note:* `parse_raw` still accepts every tool name, so a reply that calls a hidden tool is recognised
+    as a **mask violation** rather than misread as a parse error. Either way, it is never executed.
   - **[F]** That block is rendered just before the last user message (`mistral_raw.py:134`), so the prompt prefix,
     including the system prompt, is unchanged and Ollama's prefix cache still applies.
 - **Native tools path** (`OllamaChat(tools=...)`): remove the masked tools from `tools`.
@@ -382,6 +384,30 @@ Unit: paired (task, seed) runs; 30 pairs per comparison. Intervals are 90% boots
 | `harness/experiments/r3/runner.py` | `--harness-version 3`, `--loop-mask` | none |
 | `harness/experiments/r3/feedback.py` | canonical-key helper, alongside `_key` (`_key` itself unchanged) | none |
 | tests | unit tests for trigger/fingerprint, pruning, masking edge cases, caps, determinism of seeds; a V2 replay-equality test | — |
+
+## 12a. Implementation status (revision 1)
+
+**Implemented; no model run.**
+
+| Piece | Where |
+|---|---|
+| Trigger, fingerprints, masking rule, pruning, metrics | `harness/experiments/r3/loop_breaker.py` (new) |
+| `HarnessConfig` fields, `V3`, `with_loop_mask`, validation | `harness/experiments/r3/harness_version.py` |
+| Interception, sampling, Step 2, telemetry, summary fields | `harness/experiments/r3/loop.py` (`AgentRun._break_loop`, `_after_v3`, `_v3_summary`) |
+| Optional `temperature` and `exclude_tools` per call | `OllamaChat`, `OpenAIChat` (`loop.py`), `OllamaRawChat` (`mistral_raw.py`) |
+| `--harness-version 3`, `--loop-mask on\|off` | `harness/experiments/r3/runner.py` |
+| Unit tests (scripted model doubles only) | `tests/test_v3_loop_breaker.py` |
+| V1/V2 golden logs from commit `7fb09952` (before V3) | `tests/fixtures/v3/` |
+
+**Non-interference [F]:**
+- 16 scripted V1/V2 scenarios (both arms; read loops, failing edits, greps, tests, parse errors) produce identical turn
+  logs to the pre-V3 commit: prompt hashes, output hashes, refusals, compaction counts and run summaries.
+- The model clients send byte-identical requests when the new arguments are left out.
+
+**Behaviour to note:**
+- When a refusal pair is pruned, any V2 recovery note attached to that refusal's output leaves the agent-visible history
+  with it.
+- The note is not re-added elsewhere, because V3 adds no text.
 
 ## 13. Review gates
 

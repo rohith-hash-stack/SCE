@@ -192,10 +192,16 @@ class OllamaRawChat:
         self.url, self.model, self.tools, self.timeout = base_url.rstrip("/"), model, tools, timeout
         self.answer_tokens = answer_tokens
 
-    def __call__(self, messages: list[dict], seed: int) -> dict:
-        prompt = render(messages, self.tools)
+    def __call__(self, messages: list[dict], seed: int, temperature: float | None = None,
+                 exclude_tools: frozenset | None = None) -> dict:
+        """`temperature` and `exclude_tools`: harness version 3's loop breaker only. A hidden tool is left out of the
+        rendered `[AVAILABLE_TOOLS]` block, but the reply is still parsed against every tool name, so a reply that
+        calls a hidden tool is recognised (and discarded by the loop breaker as a mask violation)."""
+        shown = self.tools if not exclude_tools else [t for t in self.tools
+                                                      if t["function"]["name"] not in exclude_tools]
+        prompt = render(messages, shown)
         body = {"model": self.model, "prompt": prompt, "raw": True, "stream": False,
-                "options": {"temperature": TEMPERATURE, "seed": seed,
+                "options": {"temperature": TEMPERATURE if temperature is None else temperature, "seed": seed,
                             "num_ctx": NUM_CTX - ANSWER_TOKENS + self.answer_tokens,
                             "num_predict": self.answer_tokens}}
         req = urllib.request.Request(f"{self.url}/api/generate", data=json.dumps(body).encode(),
