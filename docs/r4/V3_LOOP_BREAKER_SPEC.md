@@ -1,6 +1,18 @@
 # Harness V3 loop breaker: design specification (2026-12-05)
 
-**Status: design only, for review.** No code written, no run, no experiment.
+**Status: approved for implementation and unit tests only (revision 1, 2026-12-05).** No model run until approved.
+
+**Revision 1, approved decisions:**
+- threshold: the 4th identical attempt;
+- Step 2: a flag on V3 (`loop_mask`), not version 4;
+- Stage B: BASELINE_LSP only (90 runs), **provided Stage A verifies the dual read mask (`prism_read` + `read_file`)
+  on PRISM_GW_C**;
+- temperatures: 0.7, 0.85, 1.0 with 3 retries.
+
+**Revision 1, two fixes:**
+- the read-mask guard (§6): zero read tools are allowed for the one masked sample; zero edit tools, or zero tools at
+  all, are not;
+- a mask violation goes straight to V2's refusal with pruning (§4 step 3, §6).
 - Harness V2 and every frozen artifact are unchanged.
 - The breadth verdict stays **INCONCLUSIVE**.
 - Implementation starts only after this spec is approved (section 13).
@@ -127,7 +139,9 @@ Let `P0` be the model's reply at the normal settings (temperature 0.2, the run s
                      temperature 0.7 [P]; seed = SHA-256(run_seed ‖ turn ‖ "mask" ‖ m)
            if it parses, names no masked tool, and is not stuck
                → ACCEPT (outcome "step2"); go to 4
-           else discard (reason logged, including "mask violation")
+           if it names a masked tool (MASK VIOLATION)
+               → discard; Step 2 ends at once (no further masked sample); go to 5
+           else discard (reason logged: parse error / another stuck call)
        (the mask is lifted after the sample; the next turn sees the full tool set)
 
 4. If accepted: the accepted call takes the turn.
@@ -205,7 +219,9 @@ pruned, so all audits remain possible.
 | Case | Rule |
 |---|---|
 | Masking would leave **no edit tool** | no mask; go to fallback (logged `mask_skipped: last_edit_path`) |
-| Masking would leave **no read tool** in the arm | no mask; go to fallback (`mask_skipped: last_read_path`) |
+| Masking would leave **no tool at all** besides `done` | no mask; go to fallback (`mask_skipped: no_tools_left`) |
+| Masking leaves **no read tool** (e.g. BASELINE_LSP, whose only read tool is `read_file`) | **allowed**: the mask lasts one sample only, and the full tool set returns on the next turn. *(Revision 1: the first draft skipped the mask here, which contradicted the read-class mask)* |
+| The masked sample names a hidden tool (**mask violation**) | discarded, never executed; Step 2 ends **at once**, even if `mask_samples` > 1; the turn goes straight to the fallback (step 5): V2's normal refusal of P0, with refusal pruning. No further sample is drawn for that turn |
 | The masked sample chooses `done` | accepted; the V2 done gate decides as usual. A rejected `done` counts toward `stuck_done` as in V2 |
 | The masked sample is a call already stuck under another key | discarded (`another stuck call`) |
 | The file is unparseable (loop type C) and the stuck call is a no-op edit | `edit_file` is masked, leaving `edit_lines`. Nothing else is special-cased: no repair is suggested, because that would be added text |
@@ -275,7 +291,7 @@ Fields in the summary:
 
 | Stage | Runs | Purpose |
 |---|---|---|
-| **A. Mechanism check** | 6 looping tasks × 2 arms × V3-S12 × 1 seed (601) = **12** | Both arms exercise Step 1 and Step 2; telemetry complete; invariants hold (9.3). No effect claims |
+| **A. Mechanism check** | 6 looping tasks × 2 arms × V3-S12 × 1 seed (601) = **12** | Both arms exercise Step 1 and Step 2; telemetry complete; invariants hold (9.3). **Required: at least one PRISM_GW_C trigger whose Step 2 masks both `prism_read` and `read_file`, with the masked block verified in the rendered prompt**; if none occurs naturally, Stage B waits for review. No effect claims |
 | **B. Screen** | BASELINE_LSP × 15 looping tasks × 2 seeds (601, 602) × {V2, V3-S1, V3-S12} = **90** | Go/no-go (section 10) |
 
 **Tasks:**
@@ -374,8 +390,8 @@ Unit: paired (task, seed) runs; 30 pairs per comparison. Intervals are 90% boots
 2. **Approve Stage A** (12 runs). Report; stop.
 3. **Approve Stage B** (90 runs). Go/no-go report; stop.
 
-**[Q] items to decide:**
-1. Threshold default 3 (recommended) or 2.
-2. V3-S12 as a flag (recommended) or as version 4.
-3. Stage B: BASELINE_LSP only (recommended), or both arms.
-4. Temperature schedule (0.7, 0.85, 1.0) with r = 3 (recommended), or two steps (0.7, 1.0) with r = 2.
+**[Q] items: decided in revision 1** (see the header):
+1. Threshold 3 (the 4th attempt is caught).
+2. V3-S12 is a flag.
+3. Stage B is BASELINE_LSP only, subject to the Stage A dual-read-mask check.
+4. Temperatures 0.7, 0.85, 1.0, with r = 3.
