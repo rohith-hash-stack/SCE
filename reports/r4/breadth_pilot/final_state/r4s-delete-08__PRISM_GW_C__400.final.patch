@@ -1,0 +1,65 @@
+diff --git a/src/werkzeug/_internal.py b/src/werkzeug/_internal.py
+index 0bbfadcc0708453a7baf42649154329eb7723a81..7622a042b2410c29a38d18f020f6ff6afdaecd11 100644
+--- a/src/werkzeug/_internal.py
++++ b/src/werkzeug/_internal.py
+@@ -32,12 +32,7 @@ def _wsgi_encoding_dance(s: str) -> str:
+     return s.encode().decode("latin1")
+ 
+ 
+-def _get_environ(obj: wt.WSGIEnvironment | Request) -> wt.WSGIEnvironment:
+-    env = getattr(obj, "environ", obj)
+-    assert isinstance(env, dict), (
+-        f"{type(obj).__name__!r} is not a WSGI environment (has to be a dict)"
+-    )
+-    return env
++
+ 
+ 
+ def _has_level_handler(logger: logging.Logger) -> bool:
+diff --git a/src/werkzeug/exceptions.py b/src/werkzeug/exceptions.py
+index 43681c6ee660e43b97d018dfa61e64172815a38b..5f9ba84386b7aba1abe62144875a15f20f3e0984 100644
+--- a/src/werkzeug/exceptions.py
++++ b/src/werkzeug/exceptions.py
+@@ -8,7 +8,7 @@ from http import HTTPStatus
+ from markupsafe import escape
+ from markupsafe import Markup
+ 
+-from ._internal import _get_environ
++
+ 
+ if t.TYPE_CHECKING:
+     from .datastructures.auth import WWWAuthenticate
+@@ -182,7 +182,10 @@ class HTTPException(Exception):
+                 DeprecationWarning,
+                 stacklevel=2,
+             )
+-            environ = _get_environ(environ)
++            environ = getattr(environ, "environ", environ)
++            assert isinstance(environ, dict), (
++                f"{type(environ).__name__!r} is not a WSGI environment (has to be a dict)"
++            )
+ 
+         if scope is not None:
+             import warnings
+diff --git a/src/werkzeug/test.py b/src/werkzeug/test.py
+index d9d003ef841e478bd9e74bb39046d0dbdac35891..1aae4becdfd4994bab9e420a7101b0e6c54ccdaf 100644
+--- a/src/werkzeug/test.py
++++ b/src/werkzeug/test.py
+@@ -18,7 +18,7 @@ from urllib.parse import unquote
+ from urllib.parse import urlsplit
+ from urllib.parse import urlunsplit
+ 
+-from ._internal import _get_environ
++
+ from ._internal import _wsgi_decoding_dance
+ from ._internal import _wsgi_encoding_dance
+ from .datastructures.auth import Authorization
+@@ -1249,7 +1249,7 @@ def run_wsgi_app(
+     """
+     # Copy environ to ensure any mutations by the app (ProxyFix, for
+     # example) don't affect subsequent requests (such as redirects).
+-    environ = _get_environ(environ).copy()
++    environ = getattr(environ, "environ", environ).copy()
+     status: str
+     response: tuple[str, list[tuple[str, str]]] | None = None
+     buffer: list[bytes] = []

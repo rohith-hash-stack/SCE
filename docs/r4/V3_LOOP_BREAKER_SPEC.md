@@ -1,0 +1,423 @@
+# Harness V3 loop breaker: design specification (2026-12-05)
+
+**Status: approved for implementation and unit tests only (revision 1, 2026-12-05).** No model run until approved.
+
+**Revision 1, approved decisions:**
+- threshold: the 4th identical attempt;
+- Step 2: a flag on V3 (`loop_mask`), not version 4;
+- Stage B: BASELINE_LSP only (90 runs), **provided Stage A verifies the dual read mask (`prism_read` + `read_file`)
+  on PRISM_GW_C**;
+- temperatures: 0.7, 0.85, 1.0 with 3 retries.
+
+**Revision 1, two fixes:**
+- the read-mask guard (§6): zero read tools are allowed for the one masked sample; zero edit tools, or zero tools at
+  all, are not;
+- a mask violation goes straight to V2's refusal with pruning (§4 step 3, §6).
+- Harness V2 and every frozen artifact are unchanged.
+- The breadth verdict stays **INCONCLUSIVE**.
+- Implementation starts only after this spec is approved (section 13).
+
+**Labels:**
+- **[F]** fact verified in code or logs;
+- **[P]** parameter fixed here (pre-registered, not tuned during the pilot);
+- **[Q]** open decision for the reviewer.
+
+**Relation to earlier documents:** this spec **supersedes the mechanism in section 7.2 of
+`NEXT_CONTROLLED_STUDY_DESIGN_PROPOSAL.md`**, which re-sampled at the same temperature and had no pruning or masking.
+That proposal's gates (G1 approval before any code, pilot data never pooled with the main study) still apply.
+
+## 1. Why: the evidence
+
+| Finding | Source |
+|---|---|
+| **[F]** In the 28 turn-exhausted V1 runs, 717 of 1,680 turns (43%) were refused repeats (554) or failed edits (163) | `OFFLINE_CONSUMPTION_AUDIT.md` |
+| **[F]** 78% of those wasted turns were one identical call repeated; 0% were spread over several files | `THRASHING_VS_STALL_AUDIT.md` |
+| **[F]** After a refusal, the next call was the same refused call 85% (BASELINE_LSP) and 92% (PRISM_GW_C) of the time. The refusal text does not change behaviour | `LOOP_NODES_WITH_CODE.md` |
+| **[F]** Every model call in a run uses the same seed at temperature 0.2 (`loop.py:43`, `loop.py:701`; `mistral_raw.py:198`). An unchanged prompt therefore tends to reproduce the same reply | code |
+| **[F]** The trigger in section 3.4 (prior identical calls ≥ 3, file-scoped fingerprint) fires on **1,128** calls in the 192 V1 runs. **All 1,128 were refused by V1**, so the predictor has precision 1.00 on V1 data. It covers **90%** of all 1,248 refusals; in the 28 runs, 498 of 554 | computed from `reports/r4/breadth_shard*/*.jsonl` |
+
+**What this implies for the design:**
+- **Do not add text.** Prose evidently does not move this 24B model (`devstral-small-2:24b`, q4_K_M).
+- **Change the sample instead:** a new seed and a higher temperature.
+- **Stop growing the "scratched record" in the context:** prune repeated refusal pairs.
+- **If sampling alone fails, remove the stuck action class for one sample.**
+
+## 2. Scope and invariants
+
+1. **V2 is frozen.**
+   - V3 is a new harness version, **V3 = V2 + the switches below**.
+   - With the new switches off, a run in this tree must be byte-identical to V2: the same prompt hashes on replay of
+     recorded V2 runs (section 9.3).
+   - V1 is likewise unchanged.
+2. **Shared harness only.**
+   - The identical rule applies in BASELINE_LSP and PRISM_GW_C.
+   - No PRISM state, graph or gateway output is read by the mechanism.
+   - The arms differ only in which tools exist, as they already do.
+3. **No new agent-visible text.**
+   - No reflection prompt, note, hint or warning is added.
+   - V2's existing texts (refusal wording, the R1 recovery note, R5 edit errors) are kept exactly as they are; V3
+     neither adds to nor rewrites them.
+4. **Discarded samples are invisible.** A rejected sample is never added to the history, never executed, and never
+   seen by the progress ledger, the PRISM gateway, R1's recovery tracker, or the done gate.
+5. **Separately switchable.**
+   - Step 1 (pruning plus re-sampling) is one switch.
+   - Step 2 (masking) is a second switch that requires Step 1.
+   - Two pilot configurations: **V3-S1** (Step 1 only) and **V3-S12** (Step 1 + Step 2).
+
+## 3. Definitions
+
+### 3.1 Call key
+`tool + "|" + json.dumps(args, sort_keys=True)`, exactly V2's `Repeats._key` (`feedback.py:113`) **[F]**. The `confirm`
+argument is dropped, as the gateway path already does.
+
+### 3.2 Canonical key (read equivalence) [P]
+- **Reads:** `read_file`, `prism_read` and the V2 read path all canonicalise to `("read", path, start, end)`.
+  - Defaults are filled in: `start` defaults to 1, `end` to null (the file's end).
+- **Everything else:** the canonical key is the call key.
+
+**Purpose:** switching tools to re-read the same lines (e.g. `prism_read` to `read_file`) is not counted as a different
+action. The PRISM arm has both read tools, so masking one alone would otherwise invite an equivalent re-read.
+
+### 3.3 Dependency fingerprint [P]
+The state an identical call's answer depends on:
+
+| Calls | Fingerprint |
+|---|---|
+| `read_file`, `prism_read`, `edit_file`, `edit_lines` (single path) | that file's **edit count**: the number of applied edits that changed its content |
+| All other tools (`grep`, `list_dir`, PRISM queries, LSP queries) | the **tree edit count**: the number of applied, content-changing edits anywhere |
+
+**Rules:**
+- An edit counts only if the file's bytes changed.
+  - A no-op edit (old = new, as in `bd-move-02`) does not count.
+  - A failed edit does not count.
+- **Excluded from the mechanism:** `run_tests` (output can vary with timing) and `done` (the done gate owns it).
+
+### 3.4 Prior count and stuck key
+**Prior count** of a proposed call = the number of earlier executed calls in the run with the same canonical key **and**
+the same fingerprint.
+
+A proposal is **stuck** when its prior count ≥ `loop_threshold` (**default 3 [P]**, configurable ≥ 2).
+
+**Timeline with the default** (fingerprint unchanged throughout):
+
+| Attempt of the same call | V2 (unchanged) | V3 |
+|---|---|---|
+| 1st | executed, answered | same |
+| 2nd | executed, answered + V2 "same call" note | same |
+| 3rd | executed, **refused**: V2/R1 refusal, re-showing the answer once (pinned) | same (V2 path; this pair is kept) |
+| **4th and later** | executed, refused again; each refusal pair added to the history | **intercepted before execution** (section 4) |
+
+**Notes:**
+- The predictor is file-scoped and therefore **more conservative** than V2's answer-digest rule: any edit to the file
+  resets the count. That loses some recall (90%) but keeps precision 1.00 on V1 data.
+- **[Q]** threshold 2, which intercepts the 3rd attempt and so removes V2's first refusal, is allowed by config. It is
+  not the default, because the first refusal carries R1's re-shown answer.
+
+## 4. Runtime behaviour on each turn
+
+Let `P0` be the model's reply at the normal settings (temperature 0.2, the run seed), parsed into a call.
+
+```text
+1. Parse P0.
+   - Parse error, `done`, `run_tests`, or not stuck → the V2 path, unchanged (end).
+   - Stuck → TRIGGER. Do not execute. The turn number does not advance.
+
+2. STEP 1 (switch `loop_resample`):
+   for attempt a = 1 .. r                                   (r = 3 [P])
+       sample again: the identical message list
+                     (raw-tools path: the identical rendered prompt and tool block),
+                     temperature T[a] with T = (0.7, 0.85, 1.0) [P],
+                     seed = int(SHA-256(run_seed ‖ turn ‖ a))  mod 2^31 [P]
+       if the sample parses AND is not stuck AND its canonical key ≠ P0's
+           → ACCEPT (outcome "step1"); go to 4
+       else discard (reason logged: parse error / same call / another stuck call)
+
+3. STEP 2 (switch `loop_mask`; only if all r attempts were discarded):
+   if masking is allowed (section 6)
+       for m = 1 .. mask_samples                            (default 1 [P])
+           sample with the mask: the stuck call's tool(s) removed from the tool schema for this sample only;
+                     temperature 0.7 [P]; seed = SHA-256(run_seed ‖ turn ‖ "mask" ‖ m)
+           if it parses, names no masked tool, and is not stuck
+               → ACCEPT (outcome "step2"); go to 4
+           if it names a masked tool (MASK VIOLATION)
+               → discard; Step 2 ends at once (no further masked sample); go to 5
+           else discard (reason logged: parse error / another stuck call)
+       (the mask is lifted after the sample; the next turn sees the full tool set)
+
+4. If accepted: the accepted call takes the turn.
+   - It goes through the normal V2 path: gateway (PRISM arm), execution, V2's repeat/refusal logic, R1, ledger.
+   - It enters the history as an ordinary turn; the agent-visible record is only `{"tool", "args"}`.
+   - Its temperature and seed are not shown to the agent.
+
+5. If nothing was accepted (outcome "fallback"): execute P0 through the unchanged V2 path.
+   - V2 refuses it and the turn advances, exactly as in V2.
+   - Refusal pruning applies to the pair (section 5).
+   - The turn is counted as **lost to a loop**.
+```
+
+**Caps [P]:**
+
+| Cap | Value | After the cap |
+|---|---|---|
+| Re-sampling attempts per run | 30 (as in proposal §7.2) | Step 1 stops; the turn takes the fallback path; pruning stays on |
+| Masked samples per run | 10 | Step 2 stops |
+
+**Turn and budget accounting:**
+- **Turns:** only accepted or fallback calls consume a turn; the turn cap stays 60.
+- **Tokens:** every sample's server-reported prompt and answer tokens count toward the existing 1,000,000-token
+  budget, and are also reported separately.
+  - **[F]** No V1 breadth run ended on the budget (132 `done`, 60 `turn_cap`; median 154,521 tokens, max 751,203).
+  - So budget interaction is expected to be negligible, but it is logged.
+- **Everything else:** `stuck_done` and test timeouts are unchanged.
+
+## 5. Refusal pruning (part of Step 1)
+
+**Goal:** stop identical refusal pairs from accumulating in the 20,480-token window.
+
+**Rules:**
+1. **Intercepted samples** (steps 1–3) are never appended; they leave no trace in the history.
+2. **Fallback refusals:**
+   - The **first** refusal pair for a canonical key (V2's 3rd attempt, carrying R1's re-shown answer, `pinned`) is
+     always kept.
+   - For any **later** refusal pair of the same canonical key and fingerprint, the new pair **replaces** the previous
+     non-pinned refusal pair of that key, rather than being added after it.
+   - So each stuck key has at most **two** pairs in the history: the pinned first refusal and the most recent one.
+   - Turn numbers in V2's refusal text stay correct, because the refusal points to the pinned turn (`refusal_pointing`).
+3. **Unchanged:** no other history entry is removed or edited, and compaction and the window rule run as in V2,
+   after pruning.
+
+**Logging:** the turn log keeps every executed turn, including pruned refusals. Only the **agent-visible** history is
+pruned, so all audits remain possible.
+
+## 6. Step 2 masking: scope and edge cases [P]
+
+**How the mask is applied:**
+- **Raw-tools path** (the breadth configuration, `--raw-tools`): remove the masked tools from the
+  `[AVAILABLE_TOOLS]` block (`mistral_raw.render`).
+  - *Implementation note:* `parse_raw` still accepts every tool name, so a reply that calls a hidden tool is recognised
+    as a **mask violation** rather than misread as a parse error. Either way, it is never executed.
+  - **[F]** That block is rendered just before the last user message (`mistral_raw.py:134`), so the prompt prefix,
+    including the system prompt, is unchanged and Ollama's prefix cache still applies.
+- **Native tools path** (`OllamaChat(tools=...)`): remove the masked tools from `tools`.
+- **The system prompt's text tool list is not edited.**
+  - Editing it would change the cached prefix.
+  - Masking is enforced at the schema and parser instead: a reply naming a masked tool is a **mask violation**, and is
+    discarded, never executed.
+- **Text-JSON mode** (no tool schema): Step 2 is unavailable, and the configuration is rejected at start.
+
+**What is masked:**
+
+| Stuck call | Mask | Reason |
+|---|---|---|
+| A read (`read_file`, `prism_read`) | **the read class**: `read_file` and `prism_read`, whichever the arm has | blocks the equivalent re-read by the other tool (§3.2). Other information tools stay available (`grep`, `prism_read_code`, PRISM/LSP queries) |
+| `grep` | `grep` only | other search and read tools stay available |
+| `list_dir` or a PRISM/LSP query tool | that tool only | — |
+| `edit_file` | `edit_file` only, **and only if `edit_lines` is available** (V2 has it **[F]**) | the agent keeps an edit path. For a failing text-copy edit (loop type B), line-number editing is exactly the alternative |
+| `edit_lines` | `edit_lines` only, and only if `edit_file` is available | same rule, reversed |
+| `done`, `run_tests` | never: they are not triggers | — |
+
+**Edge cases:**
+
+| Case | Rule |
+|---|---|
+| Masking would leave **no edit tool** | no mask; go to fallback (logged `mask_skipped: last_edit_path`) |
+| Masking would leave **no tool at all** besides `done` | no mask; go to fallback (`mask_skipped: no_tools_left`) |
+| Masking leaves **no read tool** (e.g. BASELINE_LSP, whose only read tool is `read_file`) | **allowed**: the mask lasts one sample only, and the full tool set returns on the next turn. *(Revision 1: the first draft skipped the mask here, which contradicted the read-class mask)* |
+| The masked sample names a hidden tool (**mask violation**) | discarded, never executed; Step 2 ends **at once**, even if `mask_samples` > 1; the turn goes straight to the fallback (step 5): V2's normal refusal of P0, with refusal pruning. No further sample is drawn for that turn |
+| The masked sample chooses `done` | accepted; the V2 done gate decides as usual. A rejected `done` counts toward `stuck_done` as in V2 |
+| The masked sample is a call already stuck under another key | discarded (`another stuck call`) |
+| The file is unparseable (loop type C) and the stuck call is a no-op edit | `edit_file` is masked, leaving `edit_lines`. Nothing else is special-cased: no repair is suggested, because that would be added text |
+
+## 7. Configuration
+
+New fields on `HarnessConfig` (`harness_version.py`); all are off or absent in V1 and V2:
+
+| Field | V3 default | Meaning |
+|---|---|---|
+| `loop_resample` | `True` | Step 1: interception, pruning, re-sampling |
+| `loop_mask` | `False` | Step 2 (requires `loop_resample`) |
+| `loop_threshold` | `3` | prior identical calls at which a proposal is intercepted |
+| `resample_temperatures` | `(0.7, 0.85, 1.0)` | one per attempt; length = r |
+| `mask_temperature` / `mask_samples` | `0.7` / `1` | Step 2 sampling |
+| `resample_run_cap` / `mask_run_cap` | `30` / `10` | per-run caps |
+
+**Registered configurations:**
+- `V3 = V2 + loop_resample` is **V3-S1**;
+- `V3` with `loop_mask=True` is **V3-S12**.
+
+**Runner:**
+- `--harness-version 3` (choices 1/2/3), plus `--loop-mask on|off` (default off; accepted only with version 3).
+- The run summary records the full config (`HarnessConfig.record()`), as it does in V2.
+
+**[Q]** Register **V3-S12 as version 4** instead of a flag, if version numbers must map one-to-one to configurations.
+
+## 8. Telemetry
+
+### 8.1 Per triggered turn
+A `v3` object in that turn's record. Additive: existing fields are untouched, so V1/V2 parsers still work.
+
+```json
+{"trigger": {"canonical_key": "...", "prior_count": 4, "fingerprint": ["path", 2]},
+ "samples": [{"step": 1, "attempt": 1, "temperature": 0.7, "seed": 123, "parsed": true,
+              "canonical_key": "...", "rejected": "same call", "prompt_tokens": 31, "answer_tokens": 28,
+              "seconds": 3.9},
+             {"step": 2, "attempt": 1, "masked": ["read_file", "prism_read"], "...": "..."}],
+ "outcome": "step1 | step2 | fallback | cap",
+ "mask_skipped": null, "pruned_pair_of_turn": null}
+```
+
+### 8.2 Per run
+Fields in the summary:
+
+| Field | Definition |
+|---|---|
+| `v3_triggers` | triggered turns |
+| `v3_step1_recoveries` / `v3_step2_recoveries` | accepted at Step 1 / Step 2 |
+| `v3_fallbacks` | triggers ending in the V2 refusal path, including those after a cap |
+| `v3_retries_spent` | all extra samples (Step 1 + Step 2) |
+| `v3_mask_violations` | masked samples naming a masked tool |
+| `v3_extra_prompt_tokens` / `v3_extra_answer_tokens` / `v3_extra_seconds` | overhead from the extra samples |
+| `v3_pruned_pairs` | refusal pairs replaced in the agent-visible history |
+| `turns_lost_to_loops` | refused turns + failed-edit turns inside wasted streaks of ≥ 3, the `THRASHING_VS_STALL_AUDIT.md` definition (computed for every version, so V2 and V3 are comparable) |
+| `refused_turns` | `loop_refused` turns |
+
+### 8.3 Offline, at analysis time (not in the harness)
+- **Productive recovery:** a Step 1/2 acceptance followed within **4 turns** by an applied, content-changing edit, or an
+  output not seen before in the run.
+- **Answer-key conversion:** an applied edit at an answer-key place that was unfinished at the trigger.
+- **Recycled waste:** the accepted call or its next 3 turns are themselves refused, failed edits, or a stuck key.
+
+## 9. Pilot plan [P unless marked]
+
+### 9.1 Stages
+
+| Stage | Runs | Purpose |
+|---|---|---|
+| **A. Mechanism check** | 6 looping tasks × 2 arms × V3-S12 × 1 seed (601) = **12** | Both arms exercise Step 1 and Step 2; telemetry complete; invariants hold (9.3). **Required: at least one PRISM_GW_C trigger whose Step 2 masks both `prism_read` and `read_file`, with the masked block verified in the rendered prompt**; if none occurs naturally, Stage B waits for review. No effect claims |
+| **B. Screen** | BASELINE_LSP × 15 looping tasks × 2 seeds (601, 602) × {V2, V3-S1, V3-S12} = **90** | Go/no-go (section 10) |
+
+**Tasks:**
+- The 15 BASELINE-loop tasks computed in proposal §7.3: bd-delete-01, -05, -06, -07, -08; bd-move-02, -03, -04;
+  bd-signature-04, -07; p3-hidden-05, -07, -10, -12, -14.
+- Stage A uses 6 of them, chosen to include one example of each loop type, A–D (`LOOP_NODES_WITH_CODE.md`):
+  bd-delete-01, bd-delete-05, bd-move-02, p3-hidden-05, p3-hidden-07, p3-hidden-12.
+- The list is regenerated by a committed script before the runs.
+
+**Seeds and settings:**
+- Seeds 601 and 602 are disjoint from all breadth and main-study seeds.
+- Model, Ollama version, turn cap 60, budget and repositories are as in the V2 smoke test.
+
+**Isolation:** pilot tasks are development tasks; their data are never pooled with the main study or used to select its
+tasks.
+
+**[Q]** Add PRISM_GW_C to Stage B, which would make 180 runs. Recommended: no. The loop mechanism is arm-neutral, and
+Stage A checks it in PRISM.
+
+### 9.2 Comparisons
+- V3-S1 vs V2 tests **Step 1**.
+- V3-S12 vs V3-S1 tests **Step 2's added value**.
+- All are paired by (task, seed).
+
+### 9.3 Invariant checks (Stage A and B; any failure stops the pilot)
+1. **V2 unchanged:** replaying recorded V2 smoke runs on the V3 code with the V3 switches off gives identical prompt
+   hashes, turn by turn.
+2. **No discarded sample in the history:** on Stage A runs with `record_full`, the prompt sent after each triggered
+   turn contains no rejected sample.
+3. **No interception executed:** no tool execution, gateway call or ledger update for a rejected sample. Checked from
+   the per-turn tool timing and the gateway and ledger logs.
+4. **Predictor precision:** on fallback executions, the share actually refused by V2's own rule must be **≥ 0.95**.
+5. **Parity:** the same configuration record in both arms of Stage A.
+
+## 10. Go / no-go criteria for V3 (Stage B, frozen before any run) [P]
+
+Unit: paired (task, seed) runs; 30 pairs per comparison. Intervals are 90% bootstraps clustered by task.
+
+| # | Criterion | Threshold for GO (V3-S1 vs V2) |
+|---|---|---|
+| G-1 | **Loop reduction:** refused-repeat turns per run | ≥ 50% lower (ratio of means), and the interval excludes 0% reduction |
+| G-2 | **Turns lost to loops** (§8.2) | ≥ 40% lower |
+| G-3 | **Conversion:** productive recoveries ÷ Step 1 recoveries | ≥ 0.50 |
+| G-4 | **No recycling:** recycled-waste share of recoveries | ≤ 0.35 |
+| G-5 | **Real edits:** applied, content-changing edits per run | V3-S1 ≥ V2 (point estimate), and answer-key conversions > 0 in ≥ 4 runs |
+| G-6 | **Resolution, no harm** (descriptive; underpowered) | V3-S1 − V2 ≥ −0.05 point estimate; turn-cap rate not higher by > 0.10 |
+| G-7 | **Overhead** | median extra samples per run ≤ 15; extra tokens ≤ 15% of the run's tokens (median); extra wall time ≤ 20% (median); no run exceeds the caps |
+| G-8 | **Sample quality** | parse failures among re-samples ≤ 30%; no rise in broken-file edits (`edit_broke_syntax`) per run > 0.5 |
+
+**Decisions:**
+- **V3-S1: GO** if G-1 to G-8 all pass; it is then eligible as the conditional fourth arm (proposal §5), subject to
+  explicit G2 approval.
+- **V3-S1: NO-GO** if G-1 or G-2 fails: the mechanism does not break loops.
+- **V3-S1: STOP-AND-REVIEW** if G-1 and G-2 pass but G-3, G-4 or G-5 fail: loops break, but the freed turns are
+  wasted elsewhere. That is the type-A outcome; see section 11.
+- **Step 2 is kept** (V3-S12 replaces V3-S1) only if all of these hold:
+  - Step 2 recovers ≥ 30% of the triggers where Step 1 failed;
+  - its productive-recovery rate is ≥ 0.8 × Step 1's;
+  - mask violations are ≤ 20% of masked samples;
+  - V3-S12 is no worse than V3-S1 on G-5, G-6 and G-8.
+  
+  Otherwise V3 = V3-S1.
+- **Resolution** is reported with its interval, but **is not a GO criterion** at n = 30 pairs: a +0.10 difference is
+  not detectable at this size. The resolution question belongs to the main study.
+
+## 11. Expected limits and risks
+
+- **Loop type A** (the agent reads the line but does not know the replacement, e.g. `get_type_ref` in `bd-delete-01`)
+  is a capability limit.
+  - Re-sampling can break the read loop.
+  - It may only move the agent to another non-productive call, or a wrong edit; G-3 to G-5 are there to detect that.
+- **Higher temperature** may raise malformed calls or careless edits (G-8). The schedule is fixed, not tuned.
+- **The decoding distribution is truncated:** stuck repeats are rejected. Transcripts become less often identical
+  across seeds, so the main study must report results with and without identical-transcript deduplication (as in
+  proposal §9).
+- **Seed determinism:** Ollama's sampling with a given seed and temperature is assumed reproducible on the same server
+  version. Stage A records the seeds so any replay can check this.
+- **Prefix cache:** re-samples reuse the cached prompt, so latency should be dominated by answer tokens (~30–40 per
+  call). G-7 measures it rather than assuming it.
+
+## 12. Implementation outline (for approval; not started)
+
+| File | Change | V1/V2 effect |
+|---|---|---|
+| `harness/experiments/r3/harness_version.py` | new fields; `V3` registered; validation (`loop_mask` requires `loop_resample`; Step 2 requires a tool schema) | none: defaults off |
+| `harness/experiments/r3/loop.py` | trigger, re-sampling, masking and pruning in `AgentRun.run`; fingerprint tracking; `v3` record and summary fields | none with the switches off (checked in §9.3.1) |
+| `harness/experiments/r3/mistral_raw.py`, `loop.py` (`OllamaChat`, `OpenAIChat`) | optional per-call `temperature` and `tools` overrides; the defaults are today's values | none |
+| `harness/experiments/r3/runner.py` | `--harness-version 3`, `--loop-mask` | none |
+| `harness/experiments/r3/feedback.py` | canonical-key helper, alongside `_key` (`_key` itself unchanged) | none |
+| tests | unit tests for trigger/fingerprint, pruning, masking edge cases, caps, determinism of seeds; a V2 replay-equality test | — |
+
+## 12a. Implementation status (revision 1)
+
+**Implemented; no model run.**
+
+| Piece | Where |
+|---|---|
+| Trigger, fingerprints, masking rule, pruning, metrics | `harness/experiments/r3/loop_breaker.py` (new) |
+| `HarnessConfig` fields, `V3`, `with_loop_mask`, validation | `harness/experiments/r3/harness_version.py` |
+| Interception, sampling, Step 2, telemetry, summary fields | `harness/experiments/r3/loop.py` (`AgentRun._break_loop`, `_after_v3`, `_v3_summary`) |
+| Optional `temperature` and `exclude_tools` per call | `OllamaChat`, `OpenAIChat` (`loop.py`), `OllamaRawChat` (`mistral_raw.py`) |
+| `--harness-version 3`, `--loop-mask on\|off` | `harness/experiments/r3/runner.py` |
+| Unit tests (scripted model doubles only) | `tests/test_v3_loop_breaker.py` |
+| V1/V2 golden logs from commit `7fb09952` (before V3) | `tests/fixtures/v3/` |
+
+**Non-interference [F]:**
+- 16 scripted V1/V2 scenarios (both arms; read loops, failing edits, greps, tests, parse errors) produce identical turn
+  logs to the pre-V3 commit: prompt hashes, output hashes, refusals, compaction counts and run summaries.
+- The model clients send byte-identical requests when the new arguments are left out.
+
+**Behaviour to note:**
+- When a refusal pair is pruned, any V2 recovery note attached to that refusal's output leaves the agent-visible history
+  with it.
+- The note is not re-added elsewhere, because V3 adds no text.
+
+## 13. Review gates
+
+1. **Approve this spec,** including the [Q] items below. Then implementation (section 12) plus unit tests, with no
+   model runs.
+2. **Approve Stage A** (12 runs). Report; stop.
+3. **Approve Stage B** (90 runs). Go/no-go report; stop.
+
+**[Q] items: decided in revision 1** (see the header):
+1. Threshold 3 (the 4th attempt is caught).
+2. V3-S12 is a flag.
+3. Stage B is BASELINE_LSP only, subject to the Stage A dual-read-mask check.
+4. Temperatures 0.7, 0.85, 1.0, with r = 3.

@@ -1,0 +1,54 @@
+diff --git a/src/werkzeug/_reloader.py b/src/werkzeug/_reloader.py
+index dcc1697ccd5580abde14ab0b3ef1ac49ecadb72e..5d9097b2f285872c60d4806181b01917b2d58798 100644
+--- a/src/werkzeug/_reloader.py
++++ b/src/werkzeug/_reloader.py
+@@ -166,7 +166,7 @@ def _find_common_roots(paths: t.Iterable[str]) -> t.Iterable[str]:
+     return rv
+ 
+ 
+-def _get_args_for_reloading() -> list[str]:
++def get_args_for_reloading() -> list[str]:
+     """Determine how the script was executed, and return the args needed
+     to execute it again in a new process.
+     """
+@@ -225,6 +225,9 @@ def _get_args_for_reloading() -> list[str]:
+     return rv
+ 
+ 
++
++
++
+ class ReloaderLoop:
+     name = ""
+ 
+@@ -269,7 +272,7 @@ class ReloaderLoop:
+         """
+         while True:
+             _log("info", f" * Restarting with {self.name}")
+-            args = _get_args_for_reloading()
++            args = get_args_for_reloading()
+             new_environ = os.environ.copy()
+             new_environ["WERKZEUG_RUN_MAIN"] = "true"
+             exit_code = subprocess.call(args, env=new_environ, close_fds=False)
+diff --git a/tests/test_serving.py b/tests/test_serving.py
+index 5a3b35dc7269766f6dac2c1a69bf7ffc13d9fbff..629141e4daae23ca9a5bff3cf9dcdc6704628849 100644
+--- a/tests/test_serving.py
++++ b/tests/test_serving.py
+@@ -21,7 +21,7 @@ import pytest
+ from werkzeug import run_simple
+ from werkzeug._reloader import _find_stat_paths
+ from werkzeug._reloader import _find_watchdog_paths
+-from werkzeug._reloader import _get_args_for_reloading
++from werkzeug._reloader import get_args_for_reloading
+ from werkzeug._reloader import WatchdogReloaderLoop
+ from werkzeug.datastructures import FileStorage
+ from werkzeug.serving import make_ssl_devcert
+@@ -193,7 +193,7 @@ def test_windows_get_args_for_reloading(
+     monkeypatch.setattr("sys.argv", argv)
+     monkeypatch.setattr("__main__.__package__", None)
+     monkeypatch.setattr("os.name", "nt")
+-    rv = _get_args_for_reloading()
++    rv = get_args_for_reloading()
+     assert rv == argv
+ 
+ 

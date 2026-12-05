@@ -1,0 +1,63 @@
+diff --git a/src/packaging/dependency_groups.py b/src/packaging/dependency_groups.py
+index ec8f2c49eac18617ee2f390a4e622281907351c5..58c3677438797d31af81df42214e679f464f5fa1 100644
+--- a/src/packaging/dependency_groups.py
++++ b/src/packaging/dependency_groups.py
+@@ -237,7 +237,7 @@ class DependencyGroupResolver:
+             return self._parsed_groups[group]
+ 
+         if group not in self.dependency_groups:
+-            errors.error(LookupError(f"Dependency group '{group}' not found"))
++            errors.error(error=LookupError(f"Dependency group '{group}' not found"))
+             return ()
+ 
+         raw_group = self.dependency_groups[group]
+@@ -278,13 +278,13 @@ class DependencyGroupResolver:
+                             "Dependency group include-group value is not a string: "
+                             f"{item!r}"
+                         )
+-                        errors.error(TypeError(msg))
++                        errors.error(error=TypeError(msg))
+                     else:
+                         elements.append(
+                             DependencyGroupInclude(include_group=include_group)
+                         )
+             else:
+-                errors.error(TypeError(f"Invalid dependency group item: {item!r}"))
++                errors.error(error=TypeError(f"Invalid dependency group item: {item!r}"))
+ 
+         # If errors were detected while parsing this group, present the
+         # group as empty and do not cache the result.
+diff --git a/src/packaging/errors.py b/src/packaging/errors.py
+index 912da38366447e5d212525c9a6270d4304670392..2498250c11d2c7fa75838b95cc4fc0529b91349f 100644
+--- a/src/packaging/errors.py
++++ b/src/packaging/errors.py
+@@ -88,6 +88,7 @@ class _ErrorCollector:
+ 
+     def error(
+         self,
++        *, 
+         error: Exception,
+     ) -> None:
+         """Add an error to the list."""
+diff --git a/src/packaging/metadata.py b/src/packaging/metadata.py
+index b94c2a2ea7722b0c9dfefeda3d9d32cf70ff5bb8..2c009b4a0e5affee69873baa638f32a5211713cf 100644
+--- a/src/packaging/metadata.py
++++ b/src/packaging/metadata.py
+@@ -863,7 +863,7 @@ class Metadata:
+                             field_metadata_version = cls.__dict__[key].added
+                         except KeyError:
+                             exc = InvalidMetadata(key, f"unrecognized field: {key!r}")
+-                            collector.error(exc)
++                            collector.error(error=exc)
+                             continue
+                         field_age = _VALID_METADATA_VERSIONS.index(
+                             field_metadata_version
+@@ -915,7 +915,7 @@ class Metadata:
+                             and exc.field in unparsed
+                             and _EMAIL_TO_RAW_MAPPING.get(exc.field) not in raw
+                         ):
+-                            collector.error(exc)
++                            collector.error(error=exc)
+                 else:
+                     if not collector.errors:  # pragma: no branch
+                         return validated

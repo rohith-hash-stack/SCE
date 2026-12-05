@@ -1,0 +1,224 @@
+diff --git a/litestar/params.py b/litestar/params.py
+index 99b3d350c9a63eed97d61804871d9725ca235bda..076f4d58c27c3bd43752225568812b721971579d 100644
+--- a/litestar/params.py
++++ b/litestar/params.py
+@@ -13,7 +13,7 @@ __all__ = (
+     "Body",
+     "BodyKwarg",
+     "CookieParameter",
+-    "Dependency",
++
+     "DependencyKwarg",
+     "FromCookie",
+     "FromHeader",
+@@ -552,15 +552,7 @@ class DependencyKwarg:
+             )
+ 
+ 
+-@deprecated("2.23.0", removal_in="3.0", alternative="di.NamedDependency")
+-def Dependency(*, default: Any = Empty, skip_validation: bool = False) -> Any:
+-    """Create a dependency kwarg definition.
+ 
+-    Args:
+-        default: A default value to use in case a dependency is not provided.
+-        skip_validation: If `True` provided dependency values are not validated by signature model.
+-    """
+-    return DependencyKwarg(default=default, skip_validation=skip_validation)
+ 
+ 
+ class SkipValidationMarker:
+diff --git a/tests/unit/test_kwargs/test_param_markers.py b/tests/unit/test_kwargs/test_param_markers.py
+index bb54bc647fc3151361fe3d04b4134dde26fcc715..a2f754514141349c69705e4b5430fcd58a7cecf1 100644
+--- a/tests/unit/test_kwargs/test_param_markers.py
++++ b/tests/unit/test_kwargs/test_param_markers.py
+@@ -13,7 +13,6 @@ from litestar.exceptions.base_exceptions import LitestarDeprecationWarning
+ from litestar.openapi.spec import Parameter as OpenAPIParameter
+ from litestar.params import (
+     CookieParameter,
+-    Dependency,
+     FromCookie,
+     FromHeader,
+     FromPath,
+@@ -344,14 +343,7 @@ def test_annotated_metadata_does_not_shadow_path_param() -> None:
+         assert res.json() == 7
+ 
+ 
+-def test_deprecated_dependency_marker() -> None:
+-    with pytest.warns(LitestarDeprecationWarning, match="Call to deprecated function 'Dependency'"):
+ 
+-        @get("/")
+-        async def handler(foo: Annotated[int, Dependency()] = 1) -> None:
+-            pass
+-
+-        Litestar([handler])
+ 
+ 
+ def test_named_dependency_explicit_marker() -> None:
+diff --git a/tests/unit/test_kwargs/test_reserved_kwargs_injection.py b/tests/unit/test_kwargs/test_reserved_kwargs_injection.py
+index b2cc6fe03ab2cc7c07b25dfb80de2500c7441d24..a6ef4332d151d2a54aa88433d0d6bbfa001e5832 100644
+--- a/tests/unit/test_kwargs/test_reserved_kwargs_injection.py
++++ b/tests/unit/test_kwargs/test_reserved_kwargs_injection.py
+@@ -20,7 +20,7 @@ from litestar import (
+ from litestar.datastructures.state import ImmutableState, State
+ from litestar.di import Provide
+ from litestar.exceptions import ImproperlyConfiguredException
+-from litestar.params import Dependency, FromPath, FromQuery
++from litestar.params import FromPath, FromQuery
+ from litestar.status_codes import (
+     HTTP_200_OK,
+     HTTP_201_CREATED,
+@@ -350,7 +350,7 @@ def test_data_kwarg_in_dependency(decorator: Any, http_method: Any, expected_sta
+         path = test_path
+ 
+         @decorator(dependencies={"person_name": Provide(dependency_with_data)})
+-        async def test_method(self, data: DataclassPerson, person_name: Annotated[str, Dependency()]) -> None:
++        async def test_method(self, data: DataclassPerson, person_name: Annotated[str, Empty]) -> None:
+             assert data == person_instance
+             assert person_name == f"{person_instance.first_name} {person_instance.last_name}"
+ 
+diff --git a/tests/unit/test_openapi/test_parameters.py b/tests/unit/test_openapi/test_parameters.py
+index b6471af69f616876e3b67d574224e3b107a0f135..aafdd72614f5666e6012d01aa5969d0545d007a2 100644
+--- a/tests/unit/test_openapi/test_parameters.py
++++ b/tests/unit/test_openapi/test_parameters.py
+@@ -18,7 +18,6 @@ from litestar.openapi.spec import Example, OpenAPI, Reference, Schema
+ from litestar.openapi.spec.enums import OpenAPIType
+ from litestar.params import (
+     CookieParameter,
+-    Dependency,
+     FromCookie,
+     FromHeader,
+     FromPath,
+@@ -210,7 +209,7 @@ def test_dependency_params_in_docs_if_dependency_provided_deprecated() -> None:
+         return 13
+ 
+     @get(dependencies={"dep": Provide(produce_dep)})
+-    def handler(dep: Optional[int] = Dependency()) -> None:
++    def handler(dep: Optional[int] = Empty) -> None:
+         return None
+ 
+     app = Litestar(route_handlers=[handler])
+@@ -235,7 +234,7 @@ def test_dependency_params_in_docs_if_dependency_provided() -> None:
+ 
+ def test_dependency_not_in_doc_params_if_not_provided() -> None:
+     @get()
+-    def handler(dep: Annotated[Optional[int], Dependency()]) -> None:
++    def handler(dep: Annotated[Optional[int], Empty]) -> None:
+         return None
+ 
+     app = Litestar(route_handlers=[handler])
+diff --git a/tests/unit/test_params.py b/tests/unit/test_params.py
+index 5e02468bedfe7d8293e199c5d5bb156a84b60f8a..dc8a0c64fa06ce999cd4d2bf4ff031511c035419 100644
+--- a/tests/unit/test_params.py
++++ b/tests/unit/test_params.py
+@@ -6,7 +6,7 @@ import pytest
+ from litestar import Controller, Litestar, MediaType, get, post
+ from litestar.di import NamedDependency, Provide
+ from litestar.exceptions import ImproperlyConfiguredException, LitestarDeprecationWarning
+-from litestar.params import Body, Dependency, FromQuery, Parameter, QueryParameter, SkipValidation
++from litestar.params import Body, FromQuery, Parameter, QueryParameter, SkipValidation
+ from litestar.status_codes import HTTP_200_OK, HTTP_201_CREATED, HTTP_400_BAD_REQUEST, HTTP_500_INTERNAL_SERVER_ERROR
+ from litestar.testing import TestClient, create_test_client
+ 
+@@ -67,7 +67,7 @@ def test_parsing_of_body_as_default() -> None:
+ 
+ def test_parsing_of_dependency_as_annotated_deprecated() -> None:
+     @get(path="/", dependencies={"dep": Provide(lambda: None, sync_to_thread=False)})
+-    def handler(dep: Annotated[None, Dependency()]) -> None:
++    def handler(dep: Annotated[None, Empty]) -> None:
+         return dep
+ 
+     with create_test_client(handler) as client:
+@@ -87,7 +87,7 @@ def test_parsing_of_dependency_as_annotated() -> None:
+ 
+ def test_parsing_of_dependency_as_default() -> None:
+     @get(path="/", dependencies={"dep": Provide(lambda: None, sync_to_thread=False)})
+-    def handler(dep: None = Dependency()) -> None:
++    def handler(dep: None = Empty) -> None:
+         return dep
+ 
+     with create_test_client(handler) as client:
+@@ -98,7 +98,7 @@ def test_parsing_of_dependency_as_default() -> None:
+ @pytest.mark.parametrize("dependency_default", [None, 13])
+ def test_dependency_defaults_deprecated(dependency_default: Any) -> None:
+     with pytest.warns(LitestarDeprecationWarning):
+-        dependency = Dependency(default=dependency_default) if dependency_default is not ... else Dependency()
++        dependency = dependency_default
+ 
+     @get("/")
+     def handler(value: Optional[int] = dependency) -> dict[str, Optional[int]]:
+@@ -122,7 +122,7 @@ def test_dependency_defaults(dependency_default: Any) -> None:
+ 
+ def test_dependency_non_optional_with_default_deprecated() -> None:
+     @get("/")
+-    def handler(value: int = Dependency(default=13)) -> dict[str, int]:
++    def handler(value: int = 13) -> dict[str, int]:
+         return {"value": value}
+ 
+     with create_test_client(route_handlers=[handler]) as client:
+@@ -142,7 +142,7 @@ def test_dependency_non_optional_with_default() -> None:
+ 
+ def test_dependency_no_default_deprecated() -> None:
+     @get(dependencies={"value": Provide(lambda: 13, sync_to_thread=False)})
+-    def test(value: int = Dependency()) -> dict[str, int]:
++    def test(value: int) -> dict[str, int]:
+         return {"value": value}
+ 
+     with create_test_client(route_handlers=[test]) as client:
+@@ -193,7 +193,7 @@ def test_dependency_skip_validation_deprecated() -> None:
+         return {"value": value}
+ 
+     @get("/skipped")
+-    def skipped(value: Annotated[int, Dependency(skip_validation=True)]) -> dict[str, int]:
++    def skipped(value: int) -> dict[str, int]:
+         return {"value": value}
+ 
+     with create_test_client(
+@@ -238,7 +238,7 @@ def test_dependency_skip_validation_with_default() -> None:
+ 
+ def test_dependency_default_is_not_treated_as_query_parameter() -> None:
+     @get("/")
+-    def handler(value: int = Dependency(default=42)) -> dict[str, int]:
++    def handler(value: int = 42) -> dict[str, int]:
+         return {"value": value}
+ 
+     with create_test_client(route_handlers=[handler]) as client:
+@@ -255,7 +255,7 @@ def test_dependency_default_does_not_collide_with_query_param_of_same_name() ->
+     the handler's query parameter.
+     """
+ 
+-    def provide_value(value: int = Dependency(default=7)) -> int:
++    def provide_value(value: int = 7) -> int:
+         return value * 10
+ 
+     @get("/", dependencies={"computed": Provide(provide_value, sync_to_thread=False)})
+diff --git a/tests/unit/test_signature/test_validation.py b/tests/unit/test_signature/test_validation.py
+index cfff1db101210446aa33ea9d14b94fa7783635da..735cab49efefacd8f3b0ffcab342eb84c1b6c6b9 100644
+--- a/tests/unit/test_signature/test_validation.py
++++ b/tests/unit/test_signature/test_validation.py
+@@ -12,7 +12,7 @@ from litestar._signature import SignatureModel
+ from litestar.di import NamedDependency, Provide
+ from litestar.enums import ParamType
+ from litestar.exceptions import ImproperlyConfiguredException, ValidationException
+-from litestar.params import CookieParameter, Dependency, FromQuery, HeaderParameter, PathParameter, QueryParameter
++from litestar.params import CookieParameter, FromQuery, HeaderParameter, PathParameter, QueryParameter
+ from litestar.status_codes import HTTP_400_BAD_REQUEST, HTTP_500_INTERNAL_SERVER_ERROR
+ from litestar.testing import RequestFactory, create_test_client
+ from litestar.utils.signature import ParsedSignature
+@@ -52,7 +52,7 @@ def test_dependency_validation_failure_raises_500() -> None:
+     dependencies = {"dep": Provide(lambda: "thirteen", sync_to_thread=False)}
+ 
+     @get("/")
+-    def test(dep: int, param: FromQuery[int], optional_dep: Annotated[Optional[int], Dependency()]) -> None: ...
++    def test(dep: int, param: FromQuery[int], optional_dep: Annotated[Optional[int], Empty]) -> None: ...
+ 
+     with create_test_client(
+         route_handlers=[test],
+@@ -68,7 +68,7 @@ def test_validation_failure_raises_400() -> None:
+     dependencies = {"dep": Provide(lambda: 13, sync_to_thread=False)}
+ 
+     @get("/")
+-    def test(dep: int, param: FromQuery[int], optional_dep: Annotated[Optional[int], Dependency()] = None) -> None: ...
++    def test(dep: int, param: FromQuery[int], optional_dep: Annotated[Optional[int], Empty] = None) -> None: ...
+ 
+     with create_test_client(route_handlers=[test], dependencies=dependencies) as client:
+         response = client.get("/?param=thirteen")
