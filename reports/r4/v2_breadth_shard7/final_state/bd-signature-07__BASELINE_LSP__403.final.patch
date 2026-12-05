@@ -1,0 +1,59 @@
+diff --git a/src/packaging/dependency_groups.py b/src/packaging/dependency_groups.py
+index ec8f2c49eac18617ee2f390a4e622281907351c5..4fcde11db45176cc3f7afe6e8f12ea4ab9f34d0f 100644
+--- a/src/packaging/dependency_groups.py
++++ b/src/packaging/dependency_groups.py
+@@ -200,7 +200,7 @@ class DependencyGroupResolver:
+                 # presence of errors
+                 if include_group in self._include_graph_ancestors.get(group, ()):
+                     errors.error(
+-                        CyclicDependencyGroup(
++                        error=CyclicDependencyGroup(
+                             requested_group, group, item.include_group
+                         )
+                     )
+@@ -237,13 +237,13 @@ class DependencyGroupResolver:
+             return self._parsed_groups[group]
+ 
+         if group not in self.dependency_groups:
+-            errors.error(LookupError(f"Dependency group '{group}' not found"))
++            errors.error(error=LookupError(f"Dependency group '{group}' not found"))
+             return ()
+ 
+         raw_group = self.dependency_groups[group]
+         if isinstance(raw_group, str):
+             errors.error(
+-                TypeError(
++                error=TypeError(
+                     f"Dependency group {group!r} contained a string rather than a list."
+                 )
+             )
+@@ -251,7 +251,7 @@ class DependencyGroupResolver:
+ 
+         if not isinstance(raw_group, Sequence):
+             errors.error(
+-                TypeError(f"Dependency group {group!r} is not a sequence type.")
++                error=TypeError(f"Dependency group {group!r} is not a sequence type.")
+             )
+             return ()
+ 
+@@ -267,7 +267,7 @@ class DependencyGroupResolver:
+             elif isinstance(item, Mapping):
+                 if tuple(item.keys()) != ("include-group",):
+                     errors.error(
+-                        InvalidDependencyGroupObject(
++                        error=InvalidDependencyGroupObject(
+                             f"Invalid dependency group item: {item!r}"
+                         )
+                     )
+diff --git a/src/packaging/errors.py b/src/packaging/errors.py
+index 912da38366447e5d212525c9a6270d4304670392..1632513359961a3bc99f3341a47c478fee0708f4 100644
+--- a/src/packaging/errors.py
++++ b/src/packaging/errors.py
+@@ -88,6 +88,7 @@ class _ErrorCollector:
+ 
+     def error(
+         self,
++        *,  # keyword-only marker
+         error: Exception,
+     ) -> None:
+         """Add an error to the list."""
