@@ -78,7 +78,8 @@ def test_versions_and_records():
     assert V3.mask_temperature == 0.7 and V3.mask_samples == 1 and V3.mask_run_cap == 10
     # V3 = V2 plus the loop breaker: every V2 switch kept
     assert all(getattr(V3, k) == getattr(V2, k) for k in ("refusal_consistency", "recovery_note", "timeout_feedback",
-                                                          "binding_check", "edit_feedback", "line_edit", "no_git_history"))
+                                                          "binding_check", "edit_feedback", "no_git_history"))
+    assert V2.line_edit and not V3.line_edit              # revision 3: V3's base drops R5's edit_lines
     # versions 1 and 2 record exactly the fields they recorded before version 3 existed
     before = {"version", "refusal_consistency", "recovery_note", "timeout_feedback", "binding_check", "edit_feedback",
               "line_edit", "no_git_history", "no_progress_calls", "recovery_refusals", "recovery_window"}
@@ -243,7 +244,7 @@ def test_an_edit_to_the_file_resets_the_count(tmp_path):
 
 def test_a_repeated_failing_edit_is_caught(tmp_path):
     m = Model([E, E, E, E, D], extra=[E, EL])
-    log, _, shared = run(tmp_path, m)
+    log, _, shared = run(tmp_path, m, harness=replace(V3, line_edit=True))     # edit_lines available here
     assert log[3]["v3"]["outcome"] == "step1" and log[3]["tool"] == "edit_lines"
     assert [c[0] for c in shared.calls].count("edit_file") == 3
 
@@ -331,6 +332,7 @@ def test_raw_client_hides_masked_tools_but_parses_all(monkeypatch):
     tools = tools_of("read_file", "grep")
     c = M.OllamaRawChat("http://x", "m", tools)
     out = c([{"role": "system", "content": "s"}, {"role": "user", "content": "u"}], 1)
+    assert "tools_offered" not in out["meta"]              # unmasked calls (and V1/V2): reply metadata unchanged
     base = seen["body"]
     assert base["options"]["temperature"] == L.TEMPERATURE and '"read_file"' in base["prompt"]
     out = c([{"role": "system", "content": "s"}, {"role": "user", "content": "u"}], 2, temperature=0.7,
@@ -338,6 +340,7 @@ def test_raw_client_hides_masked_tools_but_parses_all(monkeypatch):
     assert seen["body"]["options"]["temperature"] == 0.7
     assert '"read_file"' not in seen["body"]["prompt"] and '"grep"' in seen["body"]["prompt"]
     assert L.parse_call(out["text"])[0] == "read_file"   # recognised, so the loop breaker can discard it
+    assert out["meta"]["tools_offered"] == ["grep"]       # Stage A checks the dual read mask from this
 
 
 def test_chat_clients_unchanged_without_the_new_arguments(monkeypatch):

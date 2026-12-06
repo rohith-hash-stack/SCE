@@ -733,7 +733,9 @@ class AgentRun:
                                   **({"masked": sorted(masked)} if masked else {}), "parsed": c is not None,
                                   "canonical_key": canonical_key(*c) if c else None, "rejected": why,
                                   "prompt_tokens": pt, "answer_tokens": at, "seconds": r.get("seconds"),
-                                  "reply_head": (r.get("text") or "")[:200]})
+                                  "reply_head": (r.get("text") or "")[:200],
+                                  **({"tools_offered": (r.get("meta") or {})["tools_offered"]}
+                                     if "tools_offered" in (r.get("meta") or {}) else {})})
             return r, c, why
 
         prefix = "broken_" if broken else ""
@@ -807,6 +809,12 @@ class AgentRun:
             if pruned is not None:
                 rec["v3_pruned_pair_of_turn"] = pruned
                 br.stats["pruned_pairs"] += 1
+
+    def _overridden(self) -> bool:
+        """The run's harness differs from its registered version (e.g. V2 with `--line-edit off`, V3 Stage B): its
+        summary then records the full config. A registered version's summary is unchanged."""
+        from harness.experiments.r3.harness_version import VERSIONS
+        return self.harness != VERSIONS.get(self.harness.version)
 
     def _v3_summary(self, log_path: str) -> dict:
         from harness.experiments.r3.loop_breaker import turns_lost_to_loops
@@ -1037,6 +1045,7 @@ class AgentRun:
                    **({"gateway": self.gateway.finish()} if self.gateway is not None else {}),
                    **({"harness_version": self.harness.version} if self.harness.version != 1 else {}),
                    **(self._v3_summary(log_path) if self.breaker is not None else {}),
+                   **({"harness_config": self.harness.record()} if self.breaker is None and self._overridden() else {}),
                    **({"recovery": self.recovery.summary()} if self.recovery is not None else {})}
         with open(summary_path, "w") as fh:
             json.dump(summary, fh, indent=1)

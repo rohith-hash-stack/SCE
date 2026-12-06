@@ -212,6 +212,8 @@ class OllamaRawChat:
         raw = data.get("response") or ""
         text, meta = parse_raw(raw, [t["function"]["name"] for t in self.tools])
         meta["raw_chars"] = len(raw)
+        if exclude_tools:                  # V3 Step 2: the tools the rendered [AVAILABLE_TOOLS] block offered
+            meta["tools_offered"] = [t["function"]["name"] for t in shown]
         if text != raw.strip() or meta.get("malformed"):
             meta["raw_head"] = raw[:600]
         return {"text": text, "thinking": None, "prompt_tokens": data.get("prompt_eval_count", 0),

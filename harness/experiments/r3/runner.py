@@ -253,11 +253,12 @@ def run_task(task: dict, version: str, seed: int, clone: str, out: str, cache: s
              score_run: bool = True, plan: bool = False, ledger: bool = False, record_full: bool = False,
              hygiene: bool = False, compact: bool = False, feedback: bool = False, guards: bool = False,
              edit_fix: bool = False, gateway_families: bool = False, record_final: bool = False,
-             harness_version: int = 1, loop_mask: bool = False) -> dict:
-    from harness.experiments.r3.harness_version import config as harness_config, with_loop_mask
+             harness_version: int = 1, loop_mask: bool = False, line_edit: bool | None = None) -> dict:
+    from harness.experiments.r3.harness_version import config as harness_config, with_line_edit, with_loop_mask
     from harness.experiments.r3.loop import GW_ARMS, AgentRun
     hv = harness_config(harness_version)           # the R1-R7 roadmap: 1 = the breadth study's harness, unchanged
     hv = with_loop_mask(hv, loop_mask)             # version 3 only: Step 2 of the loop breaker
+    hv = with_line_edit(hv, line_edit)             # versions 2 and 3: R5's edit_lines forced on/off (None: as the version)
     from harness.experiments.r3.shared_tools import SharedTools, make_env
     from harness.experiments.r3.tools import ToolLayer
     from harness.experiments.r3.working_index import WorkingIndex
@@ -467,15 +468,21 @@ def main(argv=None) -> int:
     p.add_argument("--loop-mask", choices=("on", "off"), default="off",
                    help="harness version 3 only: Step 2 of the loop breaker (the stuck call's tool class hidden for one "
                         "sample); needs a tool schema (--raw-tools or --native-tools)")
+    p.add_argument("--line-edit", choices=("on", "off"), default=None,
+                   help="harness versions 2 and 3: R5's edit_lines tool on or off (default: the version's own setting: "
+                        "on in 2, off in 3). Stage B of the V3 pilot runs every arm with it off")
     a = p.parse_args(argv)
     if a.loop_mask == "on" and a.harness_version != 3:
         p.error("--loop-mask on needs --harness-version 3")
+    if a.line_edit is not None and a.harness_version < 2:
+        p.error("--line-edit needs --harness-version 2 or 3")
+    line_edit_override = None if a.line_edit is None else a.line_edit == "on"
     if a.guards:
         a.feedback = True
-    from harness.experiments.r3.harness_version import config as harness_config
+    from harness.experiments.r3.harness_version import config as harness_config, with_line_edit
     from harness.experiments.r3.loop import ANSWER_TOKENS, MODEL, OllamaChat, OpenAIChat
     from harness.experiments.r3.loop import native_tools as _native_tools
-    line_edit = harness_config(a.harness_version).line_edit       # R5: edit_lines in the native tool list too
+    line_edit = with_line_edit(harness_config(a.harness_version), line_edit_override).line_edit   # R5: tool list too
     native_tools = lambda version, guards: _native_tools(version, guards, line_edit)   # noqa: E731
     task = json.load(open(a.task))
     if a.provider == "openai":
@@ -499,7 +506,7 @@ def main(argv=None) -> int:
     res = run_task(task, a.version, a.seed, os.path.abspath(a.clone), a.out, a.cache, chat, a.turn_cap, plan=a.plan,
                    ledger=a.ledger, hygiene=a.phase1, compact=a.phase1, feedback=a.feedback, guards=a.guards,
                    edit_fix=a.edit_fix, gateway_families=a.gateway_families, record_final=a.record_final,
-                   harness_version=a.harness_version, loop_mask=a.loop_mask == "on")
+                   harness_version=a.harness_version, loop_mask=a.loop_mask == "on", line_edit=line_edit_override)
     print(json.dumps({k: res.get(k) for k in ("run", "turns", "end", "used_tokens")}, default=str))
     return 0
 

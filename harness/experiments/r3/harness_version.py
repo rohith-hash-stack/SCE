@@ -27,7 +27,9 @@ study's and must not be pooled with them.
 | `loop_mask` | Step 2 (off in `V3`, `--loop-mask on`): if Step 1 fails, one more sample with the stuck call's tool class hidden from the tool schema |
 | `loop_broken` | revision 2: the 2nd identical unparsable reply, or the 3rd unparsable reply in a row, is not appended; Step 1 samples again (its own cap of 15); if that fails, V2's parse-error path runs and repeated unparsable pairs are pruned from the history. No Step 2 |
 
-No agent-visible text is added. Version 3 runs are not pooled with version 1 or 2 runs.
+Version 3 also turns R5's `edit_lines` off (`line_edit=False`; spec revision 3). `--line-edit on|off` overrides
+either version 2 or 3 (Stage B runs V2 with it off too). No agent-visible text is added. Version 3 runs are not pooled
+with version 1 or 2 runs.
 """
 from __future__ import annotations
 
@@ -122,7 +124,9 @@ class HarnessConfig:
 V1 = HarnessConfig()
 V2 = HarnessConfig(version=2, refusal_consistency=True, recovery_note=True, timeout_feedback=True, binding_check=True,
                    edit_feedback=True, line_edit=True, no_git_history=True)
-V3 = replace(V2, version=3, loop_resample=True, loop_broken=True)
+# V3's base drops R5's `edit_lines` (V2_RUN_REPORT.md addendum: 35 of the 43 BASELINE edits that left a file
+# unparsable were `edit_lines`); R5's edit feedback for `edit_file` stays. V2's own defaults are unchanged.
+V3 = replace(V2, version=3, loop_resample=True, loop_broken=True, line_edit=False)
 VERSIONS = {1: V1, 2: V2, 3: V3}
 
 
@@ -131,6 +135,16 @@ def config(version: int) -> HarnessConfig:
         return VERSIONS[int(version)]
     except (KeyError, ValueError):
         raise ValueError(f"unknown harness version {version!r}; known: {sorted(VERSIONS)}") from None
+
+
+def with_line_edit(cfg: HarnessConfig, on: bool | None) -> HarnessConfig:
+    """R5's `edit_lines` tool forced on or off (`--line-edit`); None keeps the version's own setting. Versions 2 and 3
+    only: version 1 (the frozen breadth harness) never had it. Stage B runs every arm, V2 included, with it off."""
+    if on is None:
+        return cfg
+    if cfg.version < 2:
+        raise ValueError("--line-edit needs --harness-version 2 or 3")
+    return cfg if on == cfg.line_edit else replace(cfg, line_edit=on)
 
 
 def with_loop_mask(cfg: HarnessConfig, on: bool) -> HarnessConfig:

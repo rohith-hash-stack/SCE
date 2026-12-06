@@ -1,6 +1,17 @@
 # Harness V3 loop breaker: design specification (2026-12-05)
 
-**Status: revision 2 (2026-12-06), implemented with unit tests; no model run.**
+**Status: revision 3 (2026-12-06), implemented with unit tests; Stage A cell ready; no model run yet.**
+
+**Revision 3, approved decisions** (after `V2_RUN_REPORT.md`'s regression addendum):
+- **V3's base turns R5's `edit_lines` off** (§2a). R1 stays as it is: V3's refusal pruning already caps R1's footprint
+  in the history. V2's frozen defaults are untouched.
+- With `edit_lines` off, `edit_file` is the only edit tool, so Step 2 never masks it (`last_edit_path`, §6). Step 2
+  works on read and search loops. Step 1 handles `edit_file` repeats and broken replies.
+- **Stage A** (12 runs, V3-S12) includes the shard 8 broken-JSON task `p3-hidden-14` (§9.1).
+- **Stage B** runs all three arms (V2, V3-S1, V3-S12) with `edit_lines` off, so V3's effect is not confounded with
+  removing `edit_lines` (§9.1). Not built yet.
+
+**Earlier status:** revision 2 (2026-12-06), implemented with unit tests.
 - Revision 1 was approved and is implemented with unit tests (section 12a).
 - Revision 2 was approved as "Step 1 re-sampling and parse-error pruning on the 3rd consecutive failure (or identical
   raw output)". It is implemented with unit tests (section 12b), **without Step 2** for broken replies.
@@ -88,6 +99,24 @@ That proposal's gates (G1 approval before any code, pilot data never pooled with
    - Step 1 (pruning plus re-sampling) is one switch.
    - Step 2 (masking) is a second switch that requires Step 1.
    - Two pilot configurations: **V3-S1** (Step 1 only) and **V3-S12** (Step 1 + Step 2).
+
+## 2a. Base configuration: `edit_lines` off (revision 3) [P]
+
+**[F] Why:** in V2, 35 of the 43 BASELINE edits that left a file unparsable were `edit_lines`. It started the
+trouble in 5 of the 11 BASELINE cells lost from V1 to V2 (`V2_RUN_REPORT.md`, addendum).
+
+**What changes:**
+- `V3` = V2 + loop breaker (`loop_resample`, `loop_broken`) with **`line_edit=False`**.
+- The `edit_lines` tool is absent from the system prompt's tool list, from the tool schema, and from R1's recovery-note
+  tool list. A call to it gets the harness's ordinary "unknown tool" error.
+- R5's `edit_feedback` (why an `edit_file` failed and where it first differs) stays on.
+- Everything else in V2 is unchanged, including R1.
+
+**`--line-edit on|off`** (runner) forces the tool on or off for harness version 2 or 3. The default is the version's
+own setting: on in V2, off in V3. Version 1 refuses it.
+- A run whose config differs from its registered version (e.g. V2 with `--line-edit off`) records the full config in
+  its summary (`harness_config`).
+- The registered versions' summaries are unchanged.
 
 ## 3. Definitions
 
@@ -282,7 +311,7 @@ pruned, so all audits remain possible.
 | A read (`read_file`, `prism_read`) | **the read class**: `read_file` and `prism_read`, whichever the arm has | blocks the equivalent re-read by the other tool (§3.2). Other information tools stay available (`grep`, `prism_read_code`, PRISM/LSP queries) |
 | `grep` | `grep` only | other search and read tools stay available |
 | `list_dir` or a PRISM/LSP query tool | that tool only | — |
-| `edit_file` | `edit_file` only, **and only if `edit_lines` is available** (V2 has it **[F]**) | the agent keeps an edit path. For a failing text-copy edit (loop type B), line-number editing is exactly the alternative |
+| `edit_file` | `edit_file` only, **and only if `edit_lines` is available** (V2 has it **[F]**; V3's base does not, revision 3: so in V3 a stuck `edit_file` is never masked: `mask_skipped: last_edit_path`, and Step 1 is its only re-sampling) | the agent keeps an edit path. For a failing text-copy edit (loop type B), line-number editing is exactly the alternative |
 | `edit_lines` | `edit_lines` only, and only if `edit_file` is available | same rule, reversed |
 | `done`, `run_tests` | never: they are not triggers | — |
 | A broken reply (revision 2) | **never masked** (decided: Step 1 only). After Step 1, the fallback is V2's parse-error path with pruning | revisit only if Stage A/B shows broken triggers that Step 1 cannot recover |
@@ -377,14 +406,25 @@ same way for V1 and V2, so versions stay comparable, and it is reported both wit
 
 | Stage | Runs | Purpose |
 |---|---|---|
-| **A. Mechanism check** | 6 looping tasks × 2 arms × V3-S12 × 1 seed (601) = **12** | Both arms exercise Step 1 and Step 2; telemetry complete; invariants hold (9.3). **Required: at least one PRISM_GW_C trigger whose Step 2 masks both `prism_read` and `read_file`, with the masked block verified in the rendered prompt**; if none occurs naturally, Stage B waits for review. No effect claims |
-| **B. Screen** | BASELINE_LSP × 15 looping tasks × 2 seeds (601, 602) × {V2, V3-S1, V3-S12} = **90** | Go/no-go (section 10) |
+| **A. Mechanism check** | 6 looping tasks × 2 arms × V3-S12 (`edit_lines` off) × 1 seed (601) = **12** | Both arms exercise Step 1 and Step 2; telemetry complete; invariants hold (9.3). **Required: at least one PRISM_GW_C trigger whose Step 2 masks both `prism_read` and `read_file`, with the masked block verified in the rendered prompt**; if none occurs naturally, Stage B waits for review. No effect claims |
+| **B. Screen** (not built yet) | BASELINE_LSP × 15 looping tasks × 2 seeds (601, 602) × {V2, V3-S1, V3-S12}, **every arm with `edit_lines` off** (V2 with `--line-edit off`) = **90** | Go/no-go (section 10). The V2 arm without `edit_lines` isolates V3's own effect from removing `edit_lines` (revision 3) |
 
 **Tasks:**
 - The 15 BASELINE-loop tasks computed in proposal §7.3: bd-delete-01, -05, -06, -07, -08; bd-move-02, -03, -04;
   bd-signature-04, -07; p3-hidden-05, -07, -10, -12, -14.
 - Stage A uses 6 of them, chosen to include one example of each loop type, A–D (`LOOP_NODES_WITH_CODE.md`):
-  bd-delete-01, bd-delete-05, bd-move-02, p3-hidden-05, p3-hidden-07, p3-hidden-12.
+  bd-delete-01, bd-delete-05, bd-move-02, p3-hidden-07, p3-hidden-12, **p3-hidden-14**.
+  - Revision 3: `p3-hidden-14` (the shard 8 broken-JSON task, also a type-B task) replaces `p3-hidden-05`, which only
+    looped by search (D), already covered by bd-move-02, p3-hidden-07 and p3-hidden-12.
+  - **[F]** Loop types in V1/V2: BASELINE: A (bd-delete-01, -05), B (p3-hidden-12, -14), C (bd-delete-05 V1,
+    p3-hidden-07 V2), D (bd-move-02, p3-hidden-07, -12). PRISM read loops (A, needed for the dual-mask check):
+    bd-delete-01, bd-delete-05, bd-move-02.
+  - **Broken JSON live:** whether `p3-hidden-14` produces broken replies again at seed 601 without `edit_lines` cannot
+    be forced. The recorded-reply replay (§12b) remains the mechanism check. If no broken trigger occurs live, Stage A
+    reports that and is not failed for it.
+- **Stage A cell:** `kaggle/r4_v3_stage_a_cell.py`. One Kaggle session; results go to `reports/r4/v3_stage_a/`.
+  - **Dual-mask check from the logs:** each masked sample records the tool names the rendered `[AVAILABLE_TOOLS]` block
+    offered (`tools_offered`, from the raw client).
 - The list is regenerated by a committed script before the runs.
 
 **Broken replies in the pilot** (revision 2):
@@ -532,6 +572,19 @@ Unit: paired (task, seed) runs; 30 pairs per comparison. Intervals are 90% boots
 - The V1/V2 golden logs are unchanged.
 - 263 tests across every test file that uses the harness loop pass.
 - With `loop_broken` off, V3 handles broken replies exactly as V2.
+
+## 12c. Revision 3: implementation status
+
+| Piece | Where |
+|---|---|
+| `V3.line_edit = False`; `with_line_edit(cfg, on)` (versions 2 and 3 only) | `harness/experiments/r3/harness_version.py` |
+| `--line-edit on\|off` → the tool schema and the run's harness config, from one value | `harness/experiments/r3/runner.py` |
+| A run's summary records `harness_config` when its config differs from its registered version | `harness/experiments/r3/loop.py` (`AgentRun._overridden`) |
+| Masked samples record `tools_offered` (the raw client's rendered tool block); unmasked calls unchanged | `harness/experiments/r3/mistral_raw.py`, `loop.py` |
+| Tests: config, tool lists without `edit_lines`, V3 run, Step 2's `last_edit_path` skip while read loops are still masked, V2 with `--line-edit off` recording its config, runner flag | `tests/test_v3_line_edit_off.py`; `tests/test_v3_loop_breaker.py` updated |
+| Stage A Kaggle cell | `kaggle/r4_v3_stage_a_cell.py` |
+
+**[F]** 269 tests across every test file that uses the harness loop pass, including the V1/V2 golden logs.
 
 ## 13. Review gates
 
