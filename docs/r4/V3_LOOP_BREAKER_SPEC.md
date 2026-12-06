@@ -1,6 +1,13 @@
 # Harness V3 loop breaker: design specification (2026-12-05)
 
-**Status: approved for implementation and unit tests only (revision 1, 2026-12-05).** No model run until approved.
+**Status: revision 2 (2026-12-06), awaiting review.**
+- Revision 1 was approved and is implemented with unit tests (section 12a).
+- Revision 2 is **design only**: no code has been written for it, and no model run.
+
+**Revision 2 adds the broken-reply trigger** (§3.5). This covers replies that cannot be parsed into a tool call, repeated
+again and again. It is the loop shape the V2 run found outside types A–D (`V2_RUN_REPORT.md` §2): one run spent 52
+turns resending the same unparsable call. Revision 1 could not see it, because its trigger runs only after a reply
+parses. Changes: §1, §3.5, §4, §5, §6, §7, §8, §9, §10 (G-9), §11, §12b, §13.
 
 **Revision 1, approved decisions:**
 - threshold: the 4th identical attempt;
@@ -35,6 +42,23 @@ That proposal's gates (G1 approval before any code, pilot data never pooled with
 | **[F]** After a refusal, the next call was the same refused call 85% (BASELINE_LSP) and 92% (PRISM_GW_C) of the time. The refusal text does not change behaviour | `LOOP_NODES_WITH_CODE.md` |
 | **[F]** Every model call in a run uses the same seed at temperature 0.2 (`loop.py:43`, `loop.py:701`; `mistral_raw.py:198`). An unchanged prompt therefore tends to reproduce the same reply | code |
 | **[F]** The trigger in section 3.4 (prior identical calls ≥ 3, file-scoped fingerprint) fires on **1,128** calls in the 192 V1 runs. **All 1,128 were refused by V1**, so the predictor has precision 1.00 on V1 data. It covers **90%** of all 1,248 refusals; in the 28 runs, 498 of 554 | computed from `reports/r4/breadth_shard*/*.jsonl` |
+
+**Revision 2 evidence: broken replies** (computed from `reports/r4/breadth_shard*/` and `v2_breadth_shard*/*.jsonl`):
+
+| Finding | V1 | V2 |
+|---|---|---|
+| **[F]** Turns whose reply did not parse into a tool call | 22, in 9 runs | 61, in 8 runs |
+| **[F]** … that repeated an earlier broken reply of the run exactly (whitespace-normalised) | 1 | 47 |
+| **[F]** … followed by another broken reply on the next turn | 9 | 46 |
+| **[F]** Longest streak of consecutive broken replies | 4 | 20 |
+
+- **[F]** In `p3-hidden-14__BASELINE_LSP__403` (V2 shard 8), 48 of 60 turns were broken replies, and 38 of them were
+  byte-identical. The model wanted to edit a docstring containing `{title="format_as_xml_example.py" lint="skip"}`, and
+  never escaped those inner quotes in the JSON arguments.
+- **[F]** V2's handling (`loop.py:858-867`): the broken reply is not executed. The reply (cut to
+  `PARSE_ERROR_KEEP_CHARS`) and the fixed `FORMAT_REMINDER` are appended to the history, and the turn advances. So
+  each repeat costs a turn and adds another identical pair to the context, the same "scratched record" effect as
+  repeated refusals.
 
 **What this implies for the design:**
 - **Do not add text.** Prose evidently does not move this 24B model (`devstral-small-2:24b`, q4_K_M).
@@ -113,14 +137,44 @@ A proposal is **stuck** when its prior count ≥ `loop_threshold` (**default 3 [
 - **[Q]** threshold 2, which intercepts the 3rd attempt and so removes V2's first refusal, is allowed by config. It is
   not the default, because the first refusal carries R1's re-shown answer.
 
+### 3.5 Broken-reply trigger (revision 2) [P]
+A **broken reply** is a reply that V2's `parse_call` cannot turn into a tool call: V2 marks the turn `parse_error`.
+
+**Broken key:** SHA-256 of the reply text after whitespace normalisation: every run of whitespace becomes one space,
+and the text is trimmed. Two broken replies are **identical** when their broken keys are equal.
+
+**A broken reply is stuck when either holds:**
+1. **Exact repeat:** an earlier broken reply in the run has the same broken key, i.e. prior identical broken replies
+   ≥ `broken_repeat_threshold` (**default 1**). This catches the 2nd identical broken reply.
+2. **Streak:** the immediately preceding turns were all broken replies, `broken_streak_threshold` of them
+   (**default 2**). This catches the 3rd broken reply in a row, even if its text differs.
+
+**Rules:**
+- **The first broken reply of a run is never stuck,** so V2's format reminder is always shown at least once. A single
+  slip goes through V2's path unchanged.
+- **No fingerprint:** a broken reply executes nothing, so no file state can make a repeat useful. Edits between broken
+  replies reset neither count; only a successfully parsed turn ends a streak.
+- **Coverage on recorded runs** [F]: rule 1 or rule 2 would fire on **48 of V2's 61** broken replies and on **5 of
+  V1's 22**.
+- **Separate switch:** `loop_broken`, on by default in V3. It requires `loop_resample`, because it reuses Step 1's
+  sampling.
+
+**Why the thresholds are lower than for executed calls (§3.4):**
+- An executed repeat can still return something new, which is why V2 answers it twice before refusing.
+- A broken reply never returns anything. After one format reminder, an identical second reply shows the reminder did
+  not work.
+
 ## 4. Runtime behaviour on each turn
 
 Let `P0` be the model's reply at the normal settings (temperature 0.2, the run seed), parsed into a call.
 
 ```text
 1. Parse P0.
-   - Parse error, `done`, `run_tests`, or not stuck → the V2 path, unchanged (end).
-   - Stuck → TRIGGER. Do not execute. The turn number does not advance.
+   - `done`, `run_tests`, or not stuck → the V2 path, unchanged (end).
+   - Parse error:
+       - with `loop_broken` off, or not stuck under §3.5 → the V2 path, unchanged (end);
+       - stuck under §3.5 → BROKEN TRIGGER. Nothing is appended. The turn number does not advance.
+   - Stuck executed call (§3.4) → TRIGGER. Do not execute. The turn number does not advance.
 
 2. STEP 1 (switch `loop_resample`):
    for attempt a = 1 .. r                                   (r = 3 [P])
@@ -131,6 +185,8 @@ Let `P0` be the model's reply at the normal settings (temperature 0.2, the run s
        if the sample parses AND is not stuck AND its canonical key ≠ P0's
            → ACCEPT (outcome "step1"); go to 4
        else discard (reason logged: parse error / same call / another stuck call)
+       (broken trigger: P0 has no canonical key, so a sample is accepted if it parses and is not stuck;
+        a sample that is itself a broken reply is discarded as "parse error")
 
 3. STEP 2 (switch `loop_mask`; only if all r attempts were discarded):
    if masking is allowed (section 6)
@@ -153,6 +209,8 @@ Let `P0` be the model's reply at the normal settings (temperature 0.2, the run s
    - V2 refuses it and the turn advances, exactly as in V2.
    - Refusal pruning applies to the pair (section 5).
    - The turn is counted as **lost to a loop**.
+   - Broken trigger: P0 takes V2's parse-error path (broken reply + FORMAT_REMINDER appended; the turn advances).
+     Broken-pair pruning applies (section 5).
 ```
 
 **Caps [P]:**
@@ -161,6 +219,7 @@ Let `P0` be the model's reply at the normal settings (temperature 0.2, the run s
 |---|---|---|
 | Re-sampling attempts per run | 30 (as in proposal §7.2) | Step 1 stops; the turn takes the fallback path; pruning stays on |
 | Masked samples per run | 10 | Step 2 stops |
+| Re-sampling attempts per run for **broken triggers** (revision 2) | 15, counted separately from the 30 | broken triggers take the fallback path; pruning stays on. Separate so that one broken-reply run cannot use up the samples meant for read and edit loops |
 
 **Turn and budget accounting:**
 - **Turns:** only accepted or fallback calls consume a turn; the turn cap stays 60.
@@ -183,7 +242,13 @@ Let `P0` be the model's reply at the normal settings (temperature 0.2, the run s
      non-pinned refusal pair of that key, rather than being added after it.
    - So each stuck key has at most **two** pairs in the history: the pinned first refusal and the most recent one.
    - Turn numbers in V2's refusal text stay correct, because the refusal points to the pinned turn (`refusal_pointing`).
-3. **Unchanged:** no other history entry is removed or edited, and compaction and the window rule run as in V2,
+3. **Broken-reply pairs** (revision 2): a pair here is a broken reply plus V2's FORMAT_REMINDER.
+   - The **first** broken pair of the run is always kept.
+   - A later broken pair that takes the fallback path **replaces** the previous non-first broken pair, rather than being
+     added after it.
+   - So the history holds at most **two** broken pairs: the first and the most recent.
+   - The reminder text is V2's own, unchanged; nothing is added.
+4. **Unchanged:** no other history entry is removed or edited, and compaction and the window rule run as in V2,
    after pruning.
 
 **Logging:** the turn log keeps every executed turn, including pruned refusals. Only the **agent-visible** history is
@@ -215,6 +280,7 @@ pruned, so all audits remain possible.
 | `edit_file` | `edit_file` only, **and only if `edit_lines` is available** (V2 has it **[F]**) | the agent keeps an edit path. For a failing text-copy edit (loop type B), line-number editing is exactly the alternative |
 | `edit_lines` | `edit_lines` only, and only if `edit_file` is available | same rule, reversed |
 | `done`, `run_tests` | never: they are not triggers | — |
+| A broken reply (revision 2) | the tool the broken reply was trying to call, using the same row of this table as for an executed call of that tool (for example `edit_lines` → mask `edit_lines` only if `edit_file` is available). The name is recovered from the raw text: an identifier directly before `{` at the start (`edit_lines{…`), or the value of `"tool"`. It must be one of the arm's tools | the model keeps choosing a call it cannot write correctly, so a different tool may avoid the broken argument shape. If no tool name can be recovered: no mask (`mask_skipped: unknown_tool`), go to fallback |
 
 **Edge cases:**
 
@@ -240,6 +306,9 @@ New fields on `HarnessConfig` (`harness_version.py`); all are off or absent in V
 | `resample_temperatures` | `(0.7, 0.85, 1.0)` | one per attempt; length = r |
 | `mask_temperature` / `mask_samples` | `0.7` / `1` | Step 2 sampling |
 | `resample_run_cap` / `mask_run_cap` | `30` / `10` | per-run caps |
+| `loop_broken` (revision 2) | `True` | the broken-reply trigger, §3.5 (requires `loop_resample`) |
+| `broken_repeat_threshold` / `broken_streak_threshold` (revision 2) | `1` / `2` | §3.5 rules 1 and 2 |
+| `broken_resample_run_cap` (revision 2) | `15` | per-run cap on samples for broken triggers |
 
 **Registered configurations:**
 - `V3 = V2 + loop_resample` is **V3-S1**;
@@ -255,6 +324,10 @@ New fields on `HarnessConfig` (`harness_version.py`); all are off or absent in V
 
 ### 8.1 Per triggered turn
 A `v3` object in that turn's record. Additive: existing fields are untouched, so V1/V2 parsers still work.
+
+For a broken trigger (revision 2), `trigger` is
+`{"kind": "broken", "broken_key": "...", "rule": "repeat | streak", "prior_identical": 3, "streak": 2, "tool_guess": "edit_lines"}`.
+For an executed-call trigger, `"kind": "executed"` is added to the trigger shown below.
 
 ```json
 {"trigger": {"canonical_key": "...", "prior_count": 4, "fingerprint": ["path", 2]},
@@ -280,6 +353,12 @@ Fields in the summary:
 | `v3_pruned_pairs` | refusal pairs replaced in the agent-visible history |
 | `turns_lost_to_loops` | refused turns + failed-edit turns inside wasted streaks of ≥ 3, the `THRASHING_VS_STALL_AUDIT.md` definition (computed for every version, so V2 and V3 are comparable) |
 | `refused_turns` | `loop_refused` turns |
+| `v3_broken_triggers` / `v3_broken_recoveries` / `v3_broken_fallbacks` (revision 2) | broken triggers; those recovered at Step 1 or 2; those ending in V2's parse-error path |
+| `v3_pruned_broken_pairs` (revision 2) | broken pairs replaced in the agent-visible history |
+| `broken_turns` / `broken_streak_turns` (revision 2) | turns with `parse_error`; those inside a streak of ≥ 3 consecutive broken replies (computed for every version) |
+
+**`turns_lost_to_loops` from revision 2 on** also counts parse-error turns inside wasted streaks. It is recomputed the
+same way for V1 and V2, so versions stay comparable, and it is reported both with and without them.
 
 ### 8.3 Offline, at analysis time (not in the harness)
 - **Productive recovery:** a Step 1/2 acceptance followed within **4 turns** by an applied, content-changing edit, or an
@@ -302,6 +381,15 @@ Fields in the summary:
 - Stage A uses 6 of them, chosen to include one example of each loop type, A–D (`LOOP_NODES_WITH_CODE.md`):
   bd-delete-01, bd-delete-05, bd-move-02, p3-hidden-05, p3-hidden-07, p3-hidden-12.
 - The list is regenerated by a committed script before the runs.
+
+**Broken replies in the pilot** (revision 2):
+- Both V2 runs with broken-reply streaks are on tasks already in the Stage B list: `p3-hidden-14` and `bd-delete-01`.
+  Stage A includes `bd-delete-01`.
+- Broken replies are rare and do not reproduce on demand (the V1 runs of both cells had 0 broken replies) [F]. So
+  Stage A **must also verify the broken trigger with a recorded-reply replay**: the 60 recorded replies of
+  `p3-hidden-14__BASELINE_LSP__403` are replayed through the V3 loop with a scripted model double. This checks
+  interception, pruning and the separate cap. No effect claim is drawn from it.
+- If a natural broken trigger happens in Stage A or B, its telemetry is reported. Its absence is not a failure.
 
 **Seeds and settings:**
 - Seeds 601 and 602 are disjoint from all breadth and main-study seeds.
@@ -342,9 +430,10 @@ Unit: paired (task, seed) runs; 30 pairs per comparison. Intervals are 90% boots
 | G-6 | **Resolution, no harm** (descriptive; underpowered) | V3-S1 − V2 ≥ −0.05 point estimate; turn-cap rate not higher by > 0.10 |
 | G-7 | **Overhead** | median extra samples per run ≤ 15; extra tokens ≤ 15% of the run's tokens (median); extra wall time ≤ 20% (median); no run exceeds the caps |
 | G-8 | **Sample quality** | parse failures among re-samples ≤ 30%; no rise in broken-file edits (`edit_broke_syntax`) per run > 0.5 |
+| G-9 | **Broken replies** (revision 2; descriptive unless at least 3 runs in either configuration have a broken streak ≥ 3) | no run in V3-S1 has a broken streak > `broken_streak_threshold` + 1 before the broken-reply cap is spent; when the gate applies, `broken_streak_turns` per run is ≥ 50% lower than V2 |
 
 **Decisions:**
-- **V3-S1: GO** if G-1 to G-8 all pass; it is then eligible as the conditional fourth arm (proposal §5), subject to
+- **V3-S1: GO** if G-1 to G-9 all pass (G-9 only where it applies); it is then eligible as the conditional fourth arm (proposal §5), subject to
   explicit G2 approval.
 - **V3-S1: NO-GO** if G-1 or G-2 fails: the mechanism does not break loops.
 - **V3-S1: STOP-AND-REVIEW** if G-1 and G-2 pass but G-3, G-4 or G-5 fail: loops break, but the freed turns are
@@ -371,6 +460,13 @@ Unit: paired (task, seed) runs; 30 pairs per comparison. Intervals are 90% boots
   proposal §9).
 - **Seed determinism:** Ollama's sampling with a given seed and temperature is assumed reproducible on the same server
   version. Stage A records the seeds so any replay can check this.
+- **Broken replies may be a capability limit** (revision 2). In the shard 8 run, the model could not write JSON
+  arguments containing nested quotes. A new seed and a higher temperature may produce the same escaping error. If so,
+  the broken trigger only saves context (through pruning) and not turns, and G-9 reports it. No escaping help or hint
+  is added, because that would be new agent-visible text (§2.3).
+- **Higher temperature on a broken trigger** may produce a different but still broken reply. These are discarded as
+  parse errors and count toward G-8's re-sample parse-failure rate, reported separately for broken and executed
+  triggers.
 - **Prefix cache:** re-samples reuse the cached prompt, so latency should be dominated by answer tokens (~30–40 per
   call). G-7 measures it rather than assuming it.
 
@@ -409,12 +505,32 @@ Unit: paired (task, seed) runs; 30 pairs per comparison. Intervals are 90% boots
   with it.
 - The note is not re-added elsewhere, because V3 adds no text.
 
+## 12b. Revision 2: implementation outline (not started)
+
+| File | Change | V1/V2 effect |
+|---|---|---|
+| `harness/experiments/r3/loop_breaker.py` | `broken_key`, `tool_guess`; `LoopBreaker.broken_stuck`, which tracks prior identical broken replies and the current streak; the separate broken cap; `prune_broken` alongside `prune_refusals` | none (V3 only) |
+| `harness/experiments/r3/harness_version.py` | `loop_broken`, `broken_repeat_threshold`, `broken_streak_threshold`, `broken_resample_run_cap`; validation (`loop_broken` requires `loop_resample`); `record()` drops them for V1/V2 | none: defaults off |
+| `harness/experiments/r3/loop.py` | in the `parse_call(...) is None` branch: if the breaker says stuck, call `_break_loop` in broken mode before V2's append; telemetry kind `broken` | none with the switch off |
+| tests | trigger rules 1 and 2, first-broken-reply exemption, streak reset on a parsed turn, broken-pair pruning, mask from `tool_guess`, `unknown_tool`, separate cap; replay of the recorded `p3-hidden-14__BASELINE_LSP__403` replies; V1/V2 golden logs unchanged | — |
+
 ## 13. Review gates
 
 1. **Approve this spec,** including the [Q] items below. Then implementation (section 12) plus unit tests, with no
    model runs.
 2. **Approve Stage A** (12 runs). Report; stop.
 3. **Approve Stage B** (90 runs). Go/no-go report; stop.
+
+**Revision 2 gate:** approve §3.5 and the related changes. Then implementation (§12b) plus unit tests, with no model
+runs, before Stage A.
+
+**[Q] items for revision 2:**
+1. Thresholds: catch the **2nd identical** broken reply or the **3rd in a row** (defaults 1 / 2). The alternative is
+   2 / 3, which is more conservative: in V2 data it would fire on 43 instead of 48 broken replies, and leave 2 more
+   turns per streak to V2.
+2. Masking on broken triggers (§6), recommended. The alternative is Step 1 only for broken triggers, which is simpler
+   and leaves Step 2 to executed-call loops.
+3. A separate cap of 15 samples, as against sharing the 30.
 
 **[Q] items: decided in revision 1** (see the header):
 1. Threshold 3 (the 4th attempt is caught).
