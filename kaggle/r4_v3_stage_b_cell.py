@@ -41,6 +41,9 @@ STAGE_B_TASKS = ["bd-delete-01", "bd-delete-05", "bd-delete-06", "bd-delete-07",
                  "bd-move-03", "bd-move-04", "bd-signature-04", "bd-signature-07", "p3-hidden-05", "p3-hidden-07",
                  "p3-hidden-10", "p3-hidden-12", "p3-hidden-14"]
 STAGE_B_TASKS_FILE = "docs/r4/v3_stage_b/stage_b_tasks.json"   # the committed selection; must list the same tasks
+# that file was committed after the code pin, so it is read from the commit that added it (never from the checkout)
+STAGE_B_TASKS_COMMIT = "04e30df2a83e0ebd6e7574a300e9e2c5e72ddf6a"
+STAGE_B_TASKS_FILE_SHA = "4370957b8c7ec2060a70bf9b7a254c3880b5951fac04569219bb10b39322db05"
 SEEDS_B = [601, 602]
 SEEDS_FROZEN = [401, 402, 403]        # the task file's own (breadth) seeds: checked, never run here
 TOTAL_RUNS = 192                      # the task file's breadth plan size: checked only
@@ -85,7 +88,7 @@ PY_DIR = f"{BIG}/python"              # the managed interpreter's own install di
 GIT_ENV = dict(os.environ, GIT_TERMINAL_PROMPT="0")
 CONFIG = {"code": CODE_COMMIT, "trees": CODE_TREES, "harness_version": HARNESS_VERSION, "tasks": TASKS, "tasks_sha256": TASKS_SHA,
           "tasks_file_sha256": TASKS_FILE_SHA, "stage_b_tasks": STAGE_B_TASKS, "seeds": SEEDS_B, "agent_arm": AGENT_ARM,
-          "configs": CONFIGS, "n_shards": N_SHARDS,
+          "configs": CONFIGS, "n_shards": N_SHARDS, "stage_b_tasks_file_sha256": STAGE_B_TASKS_FILE_SHA,
           "model": SUMMARIZER, "model_flags": MODEL_FLAGS, "turn_cap": TURN_CAP, "budget_tokens": BUDGET_TOKENS,
           "ollama": OLLAMA_VERSION, "model_layers": MODEL_LAYERS,
           "python": PYTHON_PINNED, "uv": UV_PINNED,
@@ -251,7 +254,10 @@ if (doc.get("design") != "breadth_main" or tuple(doc.get("arms", ())) != ARMS or
         or doc.get("expected_runs") != TOTAL_RUNS):
     stop("the task file is not the breadth main study's (2 arms, seeds 401-403, 192 runs)")
 TASK_BY_ID = {t["id"]: t for t in doc["tasks"]}
-selected = json.load(open(os.path.join(SCE_DIR, STAGE_B_TASKS_FILE)))["tasks"]
+_sel = run(["git", "show", f"{STAGE_B_TASKS_COMMIT}:{STAGE_B_TASKS_FILE}"], cwd=SCE_DIR, check=False, capture=True)
+if _sel.returncode != 0 or hashlib.sha256(_sel.stdout.encode()).hexdigest() != STAGE_B_TASKS_FILE_SHA:
+    stop(f"the committed Stage B task selection ({STAGE_B_TASKS_COMMIT[:8]}:{STAGE_B_TASKS_FILE}) is missing or changed")
+selected = json.loads(_sel.stdout)["tasks"]
 if sorted(selected) != sorted(STAGE_B_TASKS) or len(set(STAGE_B_TASKS)) != 15 or any(
         t not in TASK_BY_ID for t in STAGE_B_TASKS) or set(SEEDS_B) & set(SEEDS_FROZEN):
     stop("Stage B is the 15 committed tasks of the breadth task file, at seeds outside the breadth seeds")
