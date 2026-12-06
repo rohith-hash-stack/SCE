@@ -204,11 +204,13 @@ The frozen evaluator (`394b44f3`, quality tree `25c461f2`) was run locally, not 
 | 1, 2, 5, 6, 7 | 192/192 `ok` each |
 | 3 | 191 `ok` + 1 `error` |
 | 4 | 191 `ok` + 1 `error` |
-| 8 | see `reports/r4/v2_breadth_shard8_quality/` (evaluated with its health waiver recorded) |
+| 8 | 191 `ok` + 1 `error` (health waiver recorded in its `cell_run.json`) |
 
-The two errors are bandit failing to parse a file the agent left with a syntax error:
+All 8 evaluations are complete. The three errors are bandit failing to parse a file the agent left with a syntax
+error:
 - `bd-signature-03__BASELINE_LSP__401`: `tests/test_factory.py`;
-- `bd-delete-05__BASELINE_LSP__401`: `src/packaging/specifiers.py`.
+- `bd-delete-05__BASELINE_LSP__401`: `src/packaging/specifiers.py`;
+- `bd-move-08__BASELINE_LSP__401`: `sqlglot/generators/materialize.py`.
 
 The quality metrics do not feed items 1–4.
 
