@@ -1,0 +1,162 @@
+diff --git a/docs/topics/spiders.rst b/docs/topics/spiders.rst
+index 95c80d5dcc2d9a963aee635475f6315db7dc94e6..67f3a703d88502826ff9444a6e732fc299e73e23 100644
+--- a/docs/topics/spiders.rst
++++ b/docs/topics/spiders.rst
+@@ -570,9 +570,9 @@ Let's now take a look at an example CrawlSpider with rules:
+         rules = (
+             # Extract links matching 'category.php' (but not matching 'subsection.php')
+             # and follow links from them (since no callback means follow=True by default).
+-            Rule(LinkExtractor(allow=(r"category\.php",), deny=(r"subsection\.php",))),
++            RuleImpl(LinkExtractor(allow=(r"category\.php",), deny=(r"subsection\.php",))),
+             # Extract links matching 'item.php' and parse them with the spider's method parse_item
+-            Rule(LinkExtractor(allow=(r"item\.php",)), callback="parse_item"),
++            RuleImpl(LinkExtractor(allow=(r"item\.php",)), callback="parse_item"),
+         )
+ 
+         def parse_item(self, response):
+diff --git a/scrapy/spiders/crawl.py b/scrapy/spiders/crawl.py
+index 373c0b8b5e2d38e88797ed69da01ac6d42368673..9c9fd5715ca14184f8a02acc8a12669d2e600ce9 100644
+--- a/scrapy/spiders/crawl.py
++++ b/scrapy/spiders/crawl.py
+@@ -60,7 +60,7 @@ def _get_method(
+ _default_link_extractor = LinkExtractor()
+ 
+ 
+-class Rule:
++class RuleImpl:
+     def __init__(
+         self,
+         link_extractor: LinkExtractor | None = None,
+diff --git a/scrapy/templates/spiders/crawl.tmpl b/scrapy/templates/spiders/crawl.tmpl
+index 36d05e43a210982bc59b455753444d4c8f4fcf58..57559f0d61b624d8a87b3e4a11e67bcbdc54e9fc 100644
+--- a/scrapy/templates/spiders/crawl.tmpl
++++ b/scrapy/templates/spiders/crawl.tmpl
+@@ -8,7 +8,7 @@ class $classname(CrawlSpider):
+     allowed_domains = ["$domain"]
+     start_urls = ["$url"]
+ 
+-    rules = (Rule(LinkExtractor(allow=r"Items/"), callback="parse_item", follow=True),)
++    rules = (RuleImpl(LinkExtractor(allow=r"Items/"), callback="parse_item", follow=True),)
+ 
+     def parse_item(self, response):
+         item = {}
+diff --git a/sep/sep-014.rst b/sep/sep-014.rst
+index 0a2e6b51e114e3d7024eb22eda99a96244d28edd..039787dd74f0ec9f7410a982b09d4a3797a2895c 100644
+--- a/sep/sep-014.rst
++++ b/sep/sep-014.rst
+@@ -101,9 +101,9 @@ Basic Crawling
+    class SampleSpider(CrawlSpider):
+        rules = [
+            # The dispatcher uses first-match policy
+-           Rule(UrlRegexMatch(r"product\.html\?id=\d+"), "parse_item", follow=False),
++           RuleImpl(UrlRegexMatch(r"product\.html\?id=\d+"), "parse_item", follow=False),
+            # by default, if the first param is string is wrapped into UrlRegexMatch
+-           Rule(r".+", "parse_page"),
++           RuleImpl(r".+", "parse_page"),
+        ]
+ 
+        request_extractors = [
+@@ -151,7 +151,7 @@ Custom Processor and External Callback
+    class SampleSpider(CrawlSpider):
+        rules = [
+            # The dispatcher uses first-match policy
+-           Rule(UrlRegexMatch(r"/news/(.+)/"), my_external_callback),
++           RuleImpl(UrlRegexMatch(r"/news/(.+)/"), my_external_callback),
+        ]
+ 
+        request_extractors = [
+diff --git a/tests/spiders.py b/tests/spiders.py
+index 3ff30ce03a31b3b53f22cfe55e9557020e2c5f3f..97791d93aa589776f6121cbc3c12e8ff33c3ec24 100644
+--- a/tests/spiders.py
++++ b/tests/spiders.py
+@@ -478,7 +478,7 @@ class CrawlSpiderWithParseMethod(MockServerSpider, CrawlSpider):
+     custom_settings: dict[str, Any] = {
+         "RETRY_HTTP_CODES": [],  # no need to retry
+     }
+-    rules = (Rule(LinkExtractor(), callback="parse", follow=True),)
++    rules = (RuleImpl(LinkExtractor(), callback="parse", follow=True),)
+ 
+     async def start(self) -> AsyncIterator[Any]:
+         test_body = b"""
+@@ -506,7 +506,7 @@ class CrawlSpiderWithAsyncCallback(CrawlSpiderWithParseMethod):
+     """A CrawlSpider with an async def callback"""
+ 
+     name = "crawl_spider_with_async_callback"
+-    rules = (Rule(LinkExtractor(), callback="parse_async", follow=True),)
++    rules = (RuleImpl(LinkExtractor(), callback="parse_async", follow=True),)
+ 
+     async def parse_async(self, response: Response, foo: str | None = None) -> Request:
+         self.logger.info("[parse_async] status %i (foo: %s)", response.status, foo)
+@@ -522,7 +522,7 @@ class CrawlSpiderWithAsyncGeneratorCallback(CrawlSpiderWithParseMethod):
+     """A CrawlSpider with an async generator callback"""
+ 
+     name = "crawl_spider_with_async_generator_callback"
+-    rules = (Rule(LinkExtractor(), callback="parse_async_gen", follow=True),)
++    rules = (RuleImpl(LinkExtractor(), callback="parse_async_gen", follow=True),)
+ 
+     async def parse_async_gen(
+         self, response: Response, foo: str | None = None
+@@ -538,7 +538,7 @@ class CrawlSpiderWithAsyncGeneratorCallback(CrawlSpiderWithParseMethod):
+ 
+ class CrawlSpiderWithErrback(CrawlSpiderWithParseMethod):
+     name = "crawl_spider_with_errback"
+-    rules = (Rule(LinkExtractor(), callback="parse", errback="errback", follow=True),)
++    rules = (RuleImpl(LinkExtractor(), callback="parse", errback="errback", follow=True),)
+ 
+     async def start(self) -> AsyncIterator[Any]:
+         test_body = b"""
+@@ -583,7 +583,7 @@ class CrawlSpiderWithoutErrback(CrawlSpiderWithParseMethod):
+ class CrawlSpiderWithProcessRequestCallbackKeywordArguments(CrawlSpiderWithParseMethod):
+     name = "crawl_spider_with_process_request_cb_kwargs"
+     rules = (
+-        Rule(
++        RuleImpl(
+             LinkExtractor(),
+             callback="parse",
+             follow=True,
+diff --git a/tests/test_command_parse.py b/tests/test_command_parse.py
+index f06816b8c0f014c8b252151a13aff1ea63fb3bc6..22d8812cd9967ee51814e4d2e000173132d983d4 100644
+--- a/tests/test_command_parse.py
++++ b/tests/test_command_parse.py
+@@ -161,8 +161,8 @@ class MyGoodCrawlSpider(CrawlSpider):
+     }}
+ 
+     rules = (
+-        Rule(LinkExtractor(allow=r'/html'), callback='parse_item', follow=True),
+-        Rule(LinkExtractor(allow=r'/text'), follow=True),
++        RuleImpl(LinkExtractor(allow=r'/html'), callback='parse_item', follow=True),
++        RuleImpl(LinkExtractor(allow=r'/text'), follow=True),
+     )
+ 
+     def parse_item(self, response):
+diff --git a/tests/test_spider_crawl.py b/tests/test_spider_crawl.py
+index ce556d0d15c5926f02fcfebe5af9246f9d4a0807..a4ebe12d661fcacdab700929a9240843a363a915 100644
+--- a/tests/test_spider_crawl.py
++++ b/tests/test_spider_crawl.py
+@@ -43,7 +43,7 @@ class TestCrawlSpider(TestSpiderBase):
+         class _CrawlSpider(self.spider_class):  # type: ignore[name-defined,misc]
+             name = "test"
+             allowed_domains = ["example.org"]
+-            rules = (Rule(),)
++            rules = (RuleImpl(),)
+ 
+         spider = _CrawlSpider()
+         output = list(spider._requests_to_follow(response))
+@@ -63,7 +63,7 @@ class TestCrawlSpider(TestSpiderBase):
+         class _CrawlSpider(self.spider_class):  # type: ignore[name-defined,misc]
+             name = "test"
+             allowed_domains = ["example.org"]
+-            rules = (Rule(LinkExtractor(), process_links="dummy_process_links"),)
++            rules = (RuleImpl(LinkExtractor(), process_links="dummy_process_links"),)
+ 
+             def dummy_process_links(self, links):
+                 return links
+@@ -86,7 +86,7 @@ class TestCrawlSpider(TestSpiderBase):
+         class _CrawlSpider(self.spider_class):  # type: ignore[name-defined,misc]
+             name = "test"
+             allowed_domains = ["example.org"]
+-            rules = (Rule(LinkExtractor(), process_links="filter_process_links"),)
++            rules = (RuleImpl(LinkExtractor(), process_links="filter_process_links"),)
+             _test_regex = re.compile("nofollow")
+ 
+             def filter_process_links(self, links):
