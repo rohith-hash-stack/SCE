@@ -1,8 +1,9 @@
 # Harness V3 loop breaker: design specification (2026-12-05)
 
-**Status: revision 2 (2026-12-06), awaiting review.**
+**Status: revision 2 (2026-12-06), implemented with unit tests; no model run.**
 - Revision 1 was approved and is implemented with unit tests (section 12a).
-- Revision 2 is **design only**: no code has been written for it, and no model run.
+- Revision 2 was approved as "Step 1 re-sampling and parse-error pruning on the 3rd consecutive failure (or identical
+  raw output)". It is implemented with unit tests (section 12b), **without Step 2** for broken replies.
 
 **Revision 2 adds the broken-reply trigger** (§3.5). This covers replies that cannot be parsed into a tool call, repeated
 again and again. It is the loop shape the V2 run found outside types A–D (`V2_RUN_REPORT.md` §2): one run spent 52
@@ -244,9 +245,13 @@ Let `P0` be the model's reply at the normal settings (temperature 0.2, the run s
    - Turn numbers in V2's refusal text stay correct, because the refusal points to the pinned turn (`refusal_pointing`).
 3. **Broken-reply pairs** (revision 2): a pair here is a broken reply plus V2's FORMAT_REMINDER.
    - The **first** broken pair of the run is always kept.
-   - A later broken pair that takes the fallback path **replaces** the previous non-first broken pair, rather than being
-     added after it.
-   - So the history holds at most **two** broken pairs: the first and the most recent.
+   - When a broken trigger ends in the fallback (or its cap), its new pair **replaces** the most recent earlier broken
+     pair other than the run's first, rather than being added after it.
+   - Broken replies that were not triggers (a new text right after a parsed turn) take V2's path unchanged and are not
+     pruned. So a triggered streak leaves only the first pair and its newest pair; the history no longer grows with
+     the streak.
+   - In the replay of the shard 8 run (§12b), V3's prompts held at most 4 broken pairs; the same replies through V2
+     accumulated over 40.
    - The reminder text is V2's own, unchanged; nothing is added.
 4. **Unchanged:** no other history entry is removed or edited, and compaction and the window rule run as in V2,
    after pruning.
@@ -280,7 +285,7 @@ pruned, so all audits remain possible.
 | `edit_file` | `edit_file` only, **and only if `edit_lines` is available** (V2 has it **[F]**) | the agent keeps an edit path. For a failing text-copy edit (loop type B), line-number editing is exactly the alternative |
 | `edit_lines` | `edit_lines` only, and only if `edit_file` is available | same rule, reversed |
 | `done`, `run_tests` | never: they are not triggers | — |
-| A broken reply (revision 2) | the tool the broken reply was trying to call, using the same row of this table as for an executed call of that tool (for example `edit_lines` → mask `edit_lines` only if `edit_file` is available). The name is recovered from the raw text: an identifier directly before `{` at the start (`edit_lines{…`), or the value of `"tool"`. It must be one of the arm's tools | the model keeps choosing a call it cannot write correctly, so a different tool may avoid the broken argument shape. If no tool name can be recovered: no mask (`mask_skipped: unknown_tool`), go to fallback |
+| A broken reply (revision 2) | **never masked** (decided: Step 1 only). After Step 1, the fallback is V2's parse-error path with pruning | revisit only if Stage A/B shows broken triggers that Step 1 cannot recover |
 
 **Edge cases:**
 
@@ -326,7 +331,7 @@ New fields on `HarnessConfig` (`harness_version.py`); all are off or absent in V
 A `v3` object in that turn's record. Additive: existing fields are untouched, so V1/V2 parsers still work.
 
 For a broken trigger (revision 2), `trigger` is
-`{"kind": "broken", "broken_key": "...", "rule": "repeat | streak", "prior_identical": 3, "streak": 2, "tool_guess": "edit_lines"}`.
+`{"kind": "broken", "broken_key": "...", "rule": "repeat | streak", "prior_identical": 3, "streak": 2}`.
 For an executed-call trigger, `"kind": "executed"` is added to the trigger shown below.
 
 ```json
@@ -353,7 +358,7 @@ Fields in the summary:
 | `v3_pruned_pairs` | refusal pairs replaced in the agent-visible history |
 | `turns_lost_to_loops` | refused turns + failed-edit turns inside wasted streaks of ≥ 3, the `THRASHING_VS_STALL_AUDIT.md` definition (computed for every version, so V2 and V3 are comparable) |
 | `refused_turns` | `loop_refused` turns |
-| `v3_broken_triggers` / `v3_broken_recoveries` / `v3_broken_fallbacks` (revision 2) | broken triggers; those recovered at Step 1 or 2; those ending in V2's parse-error path |
+| `v3_broken_triggers` / `v3_broken_recoveries` / `v3_broken_fallbacks` (revision 2) | broken triggers; those recovered at Step 1; those ending in V2's parse-error path (`v3_broken_cap_fallbacks`: after the cap) |
 | `v3_pruned_broken_pairs` (revision 2) | broken pairs replaced in the agent-visible history |
 | `broken_turns` / `broken_streak_turns` (revision 2) | turns with `parse_error`; those inside a streak of ≥ 3 consecutive broken replies (computed for every version) |
 
@@ -505,14 +510,28 @@ Unit: paired (task, seed) runs; 30 pairs per comparison. Intervals are 90% boots
   with it.
 - The note is not re-added elsewhere, because V3 adds no text.
 
-## 12b. Revision 2: implementation outline (not started)
+## 12b. Revision 2: implementation status
 
-| File | Change | V1/V2 effect |
-|---|---|---|
-| `harness/experiments/r3/loop_breaker.py` | `broken_key`, `tool_guess`; `LoopBreaker.broken_stuck`, which tracks prior identical broken replies and the current streak; the separate broken cap; `prune_broken` alongside `prune_refusals` | none (V3 only) |
-| `harness/experiments/r3/harness_version.py` | `loop_broken`, `broken_repeat_threshold`, `broken_streak_threshold`, `broken_resample_run_cap`; validation (`loop_broken` requires `loop_resample`); `record()` drops them for V1/V2 | none: defaults off |
-| `harness/experiments/r3/loop.py` | in the `parse_call(...) is None` branch: if the breaker says stuck, call `_break_loop` in broken mode before V2's append; telemetry kind `broken` | none with the switch off |
-| tests | trigger rules 1 and 2, first-broken-reply exemption, streak reset on a parsed turn, broken-pair pruning, mask from `tool_guess`, `unknown_tool`, separate cap; replay of the recorded `p3-hidden-14__BASELINE_LSP__403` replies; V1/V2 golden logs unchanged | — |
+**Implemented; no model run.**
+
+| Piece | Where |
+|---|---|
+| `broken_key`; `LoopBreaker.broken_stuck`, `broken`, `parsed`, `broken_budget`; `prune_broken`; `turns_lost_to_loops(broken=True)`; summary fields | `harness/experiments/r3/loop_breaker.py` |
+| `loop_broken` (on in `V3`), `broken_repeat_threshold` 1, `broken_streak_threshold` 2, `broken_resample_run_cap` 15; validation; dropped from V1/V2 records | `harness/experiments/r3/harness_version.py` |
+| The broken trigger in the `parse_call(...) is None` branch; `_break_loop(..., broken=rule)`, which runs Step 1 only under its own cap; pruning on fallback; telemetry `trigger.kind` `broken` / `executed` | `harness/experiments/r3/loop.py` |
+| Unit tests: config; whitespace-insensitive key; both rules, first-reply exemption, streak reset; pruning; V2 and switch-off unchanged; identical and in-a-row recoveries; fallback with pruning; separate cap | `tests/test_v3_broken_replies.py` |
+| **Replay of the recorded V2 run** (Stage A's required check): the 60 replies of `p3-hidden-14__BASELINE_LSP__403` | `tests/fixtures/v3/p3_hidden_14_baseline_403_replies.json` |
+
+**What the replay shows:**
+- **When the samples keep failing too:** 5 triggers fall back after 3 samples each; the cap of 15 is then spent and
+  later triggers take V2's path. The prompt holds at most 4 broken pairs, against more than 40 through V2.
+- **When a sample parses:** every trigger is recovered when the cap allows. With the default cap of 15, 15 triggers
+  recover.
+
+**Non-interference [F]:**
+- The V1/V2 golden logs are unchanged.
+- 263 tests across every test file that uses the harness loop pass.
+- With `loop_broken` off, V3 handles broken replies exactly as V2.
 
 ## 13. Review gates
 
@@ -521,16 +540,13 @@ Unit: paired (task, seed) runs; 30 pairs per comparison. Intervals are 90% boots
 2. **Approve Stage A** (12 runs). Report; stop.
 3. **Approve Stage B** (90 runs). Go/no-go report; stop.
 
-**Revision 2 gate:** approve §3.5 and the related changes. Then implementation (§12b) plus unit tests, with no model
-runs, before Stage A.
+**Revision 2: decided and implemented:**
+1. Thresholds: catch the **2nd identical** broken reply or the **3rd in a row** (1 / 2).
+2. **Step 1 only** for broken triggers; no masking.
+3. A separate cap of 15 samples.
 
-**[Q] items for revision 2:**
-1. Thresholds: catch the **2nd identical** broken reply or the **3rd in a row** (defaults 1 / 2). The alternative is
-   2 / 3, which is more conservative: in V2 data it would fire on 43 instead of 48 broken replies, and leave 2 more
-   turns per streak to V2.
-2. Masking on broken triggers (§6), recommended. The alternative is Step 1 only for broken triggers, which is simpler
-   and leaves Step 2 to executed-call loops.
-3. A separate cap of 15 samples, as against sharing the 30.
+**Open before Stage A:** whether V3 runs on top of V2 as-is, or with R1 trimmed. See `V2_RUN_REPORT.md`, addendum:
+the regression traces mainly to R5's `edit_lines`, and R1 mainly prolongs loops.
 
 **[Q] items: decided in revision 1** (see the header):
 1. Threshold 3 (the 4th attempt is caught).

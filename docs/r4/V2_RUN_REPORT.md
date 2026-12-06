@@ -227,3 +227,41 @@ These are facts for the scoping decision, not a recommendation.
   keys on executed calls, so as written it would not see this streak.
 - **The V2 arm gap (GO) comes from BASELINE regressing,** not from PRISM improving. Any V3 pilot should report each
   arm's change from V2, not only the paired d.
+
+## Addendum: what drove the BASELINE regression (read-only check)
+
+**The net −7 is 11 runs lost and 4 gained.** These are BASELINE (task, seed) cells resolved in V1 and not in V2, against
+cells resolved only in V2. PRISM lost 3 and gained 4. All 11 lost runs ended at the 60-turn cap.
+
+**The 11 lost runs, by what consumed their turns** (from the V2 turn logs):
+
+| Mechanism | Runs | Evidence |
+|---|---|---|
+| **R5 `edit_lines` started the trouble** | 5 | `bd-move-08` 401: two applied `edit_lines` edits broke the file (turns 9, 17), and then the same `edit_file` was refused 33 times. `bd-move-08` 403: 7 failed `edit_lines`, then 31 refused `edit_file` repeats. `p3-hidden-10` 401: an `edit_lines` broke the file (turn 15), then 22 refused greps. `bd-delete-08` 402: an off-by-one `edit_lines` was rejected `[stale]`, then a 57-line deletion moved the code; the agent then re-read the *old* line range 265–280 and was refused 41 times. In V1 this cell finished in 13 turns with text-based `edit_file`. `bd-delete-01` 403: `[stale]` `edit_lines`, then a read loop |
+| Broken-JSON loop | 1 | `p3-hidden-14` 403: 48 unparsable replies (section 0) |
+| Already near the cap in V1 | 5 | `bd-delete-08` 403 and `p3-hidden-14` 401 hit the cap in V1 too. `p3-hidden-05` 402 and `p3-hidden-09` 402 needed 57 and 52 turns in V1. `bd-signature-05` 401 has no loop in V2 (24 applied edits) and simply ran out of turns. Small per-turn slowdowns tip these over |
+
+**The three candidate causes:**
+- **R5 (`edit_lines`): the main driver.**
+  - BASELINE applied edits that left a file unparsable rose from **19 to 43**; **35** of the 43 were `edit_lines`.
+  - Its new error kinds add 151 failed edits: 78 `[mismatch]` and 73 `[stale]`.
+  - Line-number editing also leaves the agent navigating by line numbers that shift after its own edits (the
+    `bd-delete-08` read loop).
+- **R1 (refusal that re-shows the answer): sustains loops, does not start them.**
+  - In every lost run, the first refusal comes after the trouble has already begun (turn 11 or later).
+  - V2's first refusal re-shows the previous answer. For a failed edit, that answer is the same error text with the
+    nearest-lines excerpt, and later refusals point back to it. The next prompt therefore differs very little.
+  - After an `edit_file` refusal, the agent repeated the identical call 122 of 135 times (V1: 66 of 103). A refusal turn
+    costs about 1.8 times V1's tokens (for example `bd-delete-08` 403: 187 against 103 tokens per refusal).
+  - This raises how long a loop lasts. It is not why one begins.
+- **Compaction at the 20,480-token window: no evidence.**
+  - BASELINE prompts in V2: median 5,106 tokens (V1: 4,644), maximum 18,320. Only 17 turns in all 96 runs were
+    trimmed by the window (V1: 0).
+  - Summarised old outputs did rise, from 1.51 to 1.93 per turn, but no lost run shows a loop starting at a
+    summarised read.
+
+**Implication for Stage A** (for the decision, not a recommendation):
+- Trimming R1 would mainly shorten loops, which V3's re-sampling and pruning also target.
+- It would not remove the R5 effect, which acts before the first refusal.
+- A cleaner comparison would separate the two: for example V3 on V2 as-is, against V3 on V2 with `edit_lines`
+  disabled. That choice is yours.

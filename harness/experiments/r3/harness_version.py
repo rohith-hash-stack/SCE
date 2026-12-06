@@ -25,6 +25,7 @@ study's and must not be pooled with them.
 |---|---|
 | `loop_resample` | Step 1: a call made a 4th time with nothing it depends on changed is not executed; the model is sampled again (new seed, temperatures 0.7/0.85/1.0) until a different call; refused repeat pairs are pruned from the history |
 | `loop_mask` | Step 2 (off in `V3`, `--loop-mask on`): if Step 1 fails, one more sample with the stuck call's tool class hidden from the tool schema |
+| `loop_broken` | revision 2: the 2nd identical unparsable reply, or the 3rd unparsable reply in a row, is not appended; Step 1 samples again (its own cap of 15); if that fails, V2's parse-error path runs and repeated unparsable pairs are pruned from the history. No Step 2 |
 
 No agent-visible text is added. Version 3 runs are not pooled with version 1 or 2 runs.
 """
@@ -56,8 +57,16 @@ MASK_SAMPLES = 1
 #: V3 per-run caps; past them the run behaves as version 2 (pruning stays on)
 RESAMPLE_RUN_CAP = 30
 MASK_RUN_CAP = 10
+#: V3 revision 2 (spec 3.5): an unparsable reply is intercepted when this many identical (whitespace-normalised)
+#: unparsable replies came before it in the run (1: the 2nd identical one) ...
+BROKEN_REPEAT_THRESHOLD = 1
+#: ... or when this many turns in a row before it were unparsable replies (2: the 3rd in a row)
+BROKEN_STREAK_THRESHOLD = 2
+#: re-samples for unparsable-reply triggers, counted apart from RESAMPLE_RUN_CAP
+BROKEN_RESAMPLE_RUN_CAP = 15
 V3_FIELDS = ("loop_resample", "loop_mask", "loop_threshold", "resample_temperatures", "mask_temperature",
-             "mask_samples", "resample_run_cap", "mask_run_cap")
+             "mask_samples", "resample_run_cap", "mask_run_cap", "loop_broken", "broken_repeat_threshold",
+             "broken_streak_threshold", "broken_resample_run_cap")
 
 
 @dataclass(frozen=True)
@@ -82,10 +91,19 @@ class HarnessConfig:
     mask_samples: int = MASK_SAMPLES
     resample_run_cap: int = RESAMPLE_RUN_CAP
     mask_run_cap: int = MASK_RUN_CAP
+    # version 3, revision 2: repeated unparsable replies (spec 3.5)
+    loop_broken: bool = False
+    broken_repeat_threshold: int = BROKEN_REPEAT_THRESHOLD
+    broken_streak_threshold: int = BROKEN_STREAK_THRESHOLD
+    broken_resample_run_cap: int = BROKEN_RESAMPLE_RUN_CAP
 
     def __post_init__(self):
         if self.loop_mask and not self.loop_resample:
             raise ValueError("loop_mask (Step 2) requires loop_resample (Step 1)")
+        if self.loop_broken and not self.loop_resample:
+            raise ValueError("loop_broken requires loop_resample (it reuses Step 1's re-sampling)")
+        if self.broken_repeat_threshold < 1 or self.broken_streak_threshold < 1:
+            raise ValueError("broken-reply thresholds must be >= 1 (the first unparsable reply keeps V2's reminder)")
         if self.loop_threshold < 2:
             raise ValueError("loop_threshold must be >= 2 (the 3rd identical call is V2's first refusal)")
         if not self.resample_temperatures or self.mask_samples < 1:
@@ -104,7 +122,7 @@ class HarnessConfig:
 V1 = HarnessConfig()
 V2 = HarnessConfig(version=2, refusal_consistency=True, recovery_note=True, timeout_feedback=True, binding_check=True,
                    edit_feedback=True, line_edit=True, no_git_history=True)
-V3 = replace(V2, version=3, loop_resample=True)
+V3 = replace(V2, version=3, loop_resample=True, loop_broken=True)
 VERSIONS = {1: V1, 2: V2, 3: V3}
 
 

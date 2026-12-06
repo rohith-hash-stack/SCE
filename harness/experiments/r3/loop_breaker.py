@@ -1,4 +1,4 @@
-"""Harness version 3: the shared loop breaker (`docs/r4/V3_LOOP_BREAKER_SPEC.md`, revision 1).
+"""Harness version 3: the shared loop breaker (`docs/r4/V3_LOOP_BREAKER_SPEC.md`, revisions 1 and 2).
 
 Every arm, the identical rule; no agent-visible text is added. Used by `loop.AgentRun` only when the harness config
 has `loop_resample` (Step 1: interception, refusal pruning, re-sampling) and, optionally, `loop_mask` (Step 2: the stuck
@@ -12,12 +12,18 @@ Definitions (spec section 3):
 - prior count: earlier executed calls with the same canonical key and the same fingerprint;
 - stuck: prior count >= `loop_threshold` (default 3: the 4th identical attempt is intercepted). `done` and
   `run_tests` are never stuck.
+
+Revision 2 (`loop_broken`, spec 3.5): an unparsable reply (V2's `parse_error`) is "broken-stuck" when an identical one
+(whitespace-normalised) came earlier in the run (`broken_repeat_threshold`, default 1) or when the turns just before it
+were all unparsable (`broken_streak_threshold`, default 2: the 3rd in a row). The run's first unparsable reply is never
+stuck, so V2's format reminder is always shown once. Only Step 1 applies (its own cap); there is no Step 2.
 """
 from __future__ import annotations
 
 import hashlib
 import json
 import os
+import re
 from collections import Counter
 
 READ_TOOLS = ("read_file", "prism_read")
@@ -37,6 +43,11 @@ def canonical_key(tool: str, args: dict) -> str:
         return json.dumps(["read", args.get("path"), 1 if start in (None, "") else start, args.get("end")],
                           default=str)
     return tool + "|" + json.dumps(args, sort_keys=True, default=str)
+
+
+def broken_key(text: str) -> str:
+    """Identity of an unparsable reply (spec 3.5): SHA-256 of its text with every whitespace run made one space."""
+    return hashlib.sha256(re.sub(r"\s+", " ", text or "").strip().encode()).hexdigest()
 
 
 def attempt_seed(run_seed: int, turn: int, attempt, step: str = "") -> int:
@@ -87,6 +98,34 @@ class LoopBreaker:
         self.resamples_used = 0
         self.masks_used = 0
         self.stats = Counter()
+        # revision 2: unparsable replies that entered the history (V2's parse-error path), and the current streak
+        self.broken_seen: Counter = Counter()
+        self.broken_streak = 0
+        self.broken_resamples_used = 0
+
+    # ---------------------------------------------------------------- revision 2: unparsable replies
+    def broken_stuck(self, text: str) -> str | None:
+        """The rule ("repeat" / "streak") that makes this unparsable reply stuck, or None (spec 3.5)."""
+        if not self.cfg.loop_broken:
+            return None
+        if self.broken_seen[broken_key(text)] >= self.cfg.broken_repeat_threshold:
+            return "repeat"
+        if self.broken_streak >= self.cfg.broken_streak_threshold:
+            return "streak"
+        return None
+
+    def broken(self, text: str):
+        """An unparsable reply took V2's parse-error path (it is in the history and used a turn)."""
+        self.broken_seen[broken_key(text)] += 1
+        self.broken_streak += 1
+
+    def parsed(self):
+        """A turn's reply parsed into a call: the unparsable streak ends."""
+        self.broken_streak = 0
+
+    def broken_budget(self) -> int:
+        return max(0, min(len(self.cfg.resample_temperatures),
+                          self.cfg.broken_resample_run_cap - self.broken_resamples_used))
 
     # ---------------------------------------------------------------- the trigger
     def state_key(self, tool: str, args: dict) -> str:
@@ -138,7 +177,10 @@ class LoopBreaker:
                 "v3_mask_violations": s["mask_violations"], "v3_mask_skipped": s["mask_skipped"],
                 "v3_extra_prompt_tokens": s["extra_prompt_tokens"], "v3_extra_answer_tokens": s["extra_answer_tokens"],
                 "v3_extra_seconds": round(s["extra_ms"] / 1000, 1), "v3_pruned_pairs": s["pruned_pairs"],
-                "v3_fallback_refused_by_v2": s["fallback_refused"], "v3_fallback_answered_by_v2": s["fallback_answered"]}
+                "v3_fallback_refused_by_v2": s["fallback_refused"], "v3_fallback_answered_by_v2": s["fallback_answered"],
+                "v3_broken_triggers": s["broken_triggers"], "v3_broken_recoveries": s["broken_step1"],
+                "v3_broken_fallbacks": s["broken_fallback"] + s["broken_cap"], "v3_broken_cap_fallbacks": s["broken_cap"],
+                "v3_pruned_broken_pairs": s["pruned_broken_pairs"]}
 
 
 # -------------------------------------------------------------------- refusal pruning (spec 5)
@@ -156,13 +198,29 @@ def prune_refusals(history: list[dict], state_key: str) -> int | None:
     return None
 
 
+def prune_broken(history: list[dict]) -> int | None:
+    """Revision 2 (spec 5.3): after an unparsable-reply trigger fell back to V2's path, its new pair (the reply + V2's
+    format reminder, the last two history entries) replaces the most recent earlier unparsable pair - except the run's
+    first, which is always kept. Pairs are the assistant entries marked `v3_broken` (their turn) plus the next entry.
+    Returns the removed pair's turn, or None."""
+    marks = [i for i in range(len(history) - 1) if history[i].get("v3_broken") is not None]
+    if len(marks) < 3 or marks[-1] != len(history) - 2:      # the run's first, an earlier one, and the new one
+        return None
+    i = marks[-2]
+    turn = history[i]["v3_broken"]
+    del history[i:i + 2]
+    return turn
+
+
 # -------------------------------------------------------------------- offline/summary metric (spec 8.2)
-def turns_lost_to_loops(records: list[dict], min_streak: int = 3) -> int:
+def turns_lost_to_loops(records: list[dict], min_streak: int = 3, broken: bool = False) -> int:
     """Refused turns plus failed-edit turns inside wasted streaks of >= `min_streak` consecutive turns (the
-    THRASHING_VS_STALL_AUDIT definition). Works on any version's turn log."""
+    THRASHING_VS_STALL_AUDIT definition). With `broken` (revision 2), unparsable-reply turns count as wasted too. Works
+    on any version's turn log."""
     def wasted(t):
-        return bool(t.get("loop_refused")) or (t.get("tool") in EDIT_TOOLS and
-                                              (t.get("output_head") or "").startswith(("error", "the text to replace")))
+        return (bool(t.get("loop_refused")) or (broken and bool(t.get("parse_error")))
+                or (t.get("tool") in EDIT_TOOLS
+                    and (t.get("output_head") or "").startswith(("error", "the text to replace"))))
     lost, run = 0, 0
     for t in records:
         if wasted(t):

@@ -687,18 +687,33 @@ class AgentRun:
         return rec
 
     # ------------------------------------------------------------------ harness version 3: the loop breaker
-    def _break_loop(self, msgs: list[dict], turn: int, est: int, tool: str, args: dict, reply0: dict):
+    def _break_loop(self, msgs: list[dict], turn: int, est: int, tool: str | None, args: dict | None, reply0: dict,
+                    broken: str | None = None):
         """Spec section 4, steps 2-5. Returns (the reply that takes the turn, its call, the `v3` turn record, extra
         tokens). Discarded samples are never executed and never enter the history; only the accepted call does. If
-        nothing is accepted, the original call (P0) takes the unchanged version 2 path (a refusal, with pruning)."""
-        from harness.experiments.r3.loop_breaker import (MASK_VIOLATION, attempt_seed, canonical_key, mask_for)
+        nothing is accepted, the original call (P0) takes the unchanged version 2 path (a refusal, with pruning).
+
+        Revision 2: with `broken` (the rule that fired: "repeat" / "streak"), P0 is an unparsable reply. Step 1 runs
+        under its own cap; a sample is accepted if it parses and is not stuck; there is no Step 2. The fallback is V2's
+        parse-error path (the returned call is None)."""
+        from harness.experiments.r3.loop_breaker import (MASK_VIOLATION, attempt_seed, broken_key, canonical_key,
+                                                          mask_for)
         br, cfg = self.breaker, self.harness
-        br.stats["triggers"] += 1
-        stuck = canonical_key(tool, args)
-        v3 = {"trigger": {"canonical_key": stuck, "prior_count": br.prior(tool, args),
-                          "fingerprint": list(br.fp.of(tool, args))},
-              "original_reply": reply0["text"], "samples": [], "outcome": None, "mask_skipped": None}
+        if broken:
+            br.stats["broken_triggers"] += 1
+            stuck = None
+            v3 = {"trigger": {"kind": "broken", "broken_key": broken_key(reply0["text"]), "rule": broken,
+                              "prior_identical": br.broken_seen[broken_key(reply0["text"])],
+                              "streak": br.broken_streak},
+                  "original_reply": reply0["text"], "samples": [], "outcome": None, "mask_skipped": None}
+        else:
+            br.stats["triggers"] += 1
+            stuck = canonical_key(tool, args)
+            v3 = {"trigger": {"kind": "executed", "canonical_key": stuck, "prior_count": br.prior(tool, args),
+                              "fingerprint": list(br.fp.of(tool, args))},
+                  "original_reply": reply0["text"], "samples": [], "outcome": None, "mask_skipped": None}
         extra = 0
+        p0 = None if broken else (tool, args)
 
         def draw(step, attempt, temperature, seed, masked=frozenset()):
             nonlocal extra
@@ -721,18 +736,26 @@ class AgentRun:
                                   "reply_head": (r.get("text") or "")[:200]})
             return r, c, why
 
-        n1 = br.step1_budget()
+        prefix = "broken_" if broken else ""
+        n1 = br.broken_budget() if broken else br.step1_budget()
         if n1 == 0:
             v3["outcome"] = "cap"
-            br.stats["cap"] += 1
-            return reply0, (tool, args), v3, extra
+            br.stats[prefix + "cap"] += 1
+            return reply0, p0, v3, extra
         for a in range(1, n1 + 1):                                       # Step 1: re-sampling
-            br.resamples_used += 1
+            if broken:
+                br.broken_resamples_used += 1
+            else:
+                br.resamples_used += 1
             r, c, why = draw(1, a, cfg.resample_temperatures[a - 1], attempt_seed(self.seed, turn, a))
             if why is None:
                 v3["outcome"] = "step1"
-                br.stats["step1"] += 1
+                br.stats[prefix + "step1"] += 1
                 return r, c, v3, extra
+        if broken:                                     # revision 2: no Step 2 for unparsable replies
+            v3["outcome"] = "fallback"
+            br.stats["broken_fallback"] += 1
+            return reply0, None, v3, extra
         if n1 == len(cfg.resample_temperatures) and br.step2_budget() > 0:    # Step 2: one-sample tool mask
             masked, skipped = mask_for(tool, self.allowed)
             if skipped:
@@ -790,6 +813,8 @@ class AgentRun:
         with open(log_path) as fh:
             recs = [json.loads(ln) for ln in fh if ln.strip()]
         return {**self.breaker.summary(), "turns_lost_to_loops": turns_lost_to_loops(recs),
+                "turns_lost_to_loops_with_broken": turns_lost_to_loops(recs, broken=True),
+                "broken_turns": sum(1 for r in recs if r.get("parse_error")),
                 "refused_turns": sum(1 for r in recs if r.get("loop_refused")), "harness_config": self.harness.record()}
 
     # ------------------------------------------------------------------ the run
@@ -856,18 +881,48 @@ class AgentRun:
                 if plan:
                     rec["plan"] = plan
                 call = parse_call(reply["text"])
+                broken_v3 = None
+                if call is None and self.breaker is not None:
+                    rule = self.breaker.broken_stuck(reply["text"])
+                    if rule:
+                        # V3 revision 2: a repeated unparsable reply is not appended; Step 1 samples again, and the
+                        # turn does not advance while it does (`_break_loop`, broken mode)
+                        reply, call, broken_v3, extra = self._break_loop(msgs, turn, est, None, None, reply, rule)
+                        used += extra
+                        rec.update(used_tokens=used, reply=reply["text"], v3=broken_v3)
+                        if broken_v3["outcome"] == "step1":
+                            if "model_meta" in rec:
+                                broken_v3["original_model_meta"] = rec.pop("model_meta")
+                            if reply.get("meta"):
+                                rec["model_meta"] = reply["meta"]
+                            if self.plan:
+                                plan = _plan_of(reply["text"])
+                                rec.pop("plan", None)
+                                if plan:
+                                    rec["plan"] = plan
                 if call is None:
                     rec["parse_error"] = True
                     said = reply["text"]
                     if self.hygiene and len(said) > PARSE_ERROR_KEEP_CHARS:     # Phase 1: not copied back in full
                         said = (said[:PARSE_ERROR_KEEP_CHARS].rstrip()
                                 + f" … [reply cut here: {len(said)} characters, not one valid JSON tool call]")
-                    history += [{"role": "assistant", "content": said},
+                    history += [{"role": "assistant", "content": said,
+                                 **({"v3_broken": turn} if self.breaker is not None else {})},
                                 {"role": "user", "content": FORMAT_REMINDER}]
+                    if self.breaker is not None:
+                        self.breaker.broken(reply["text"])
+                        if broken_v3 is not None:             # a trigger that fell back: prune (spec 5.3)
+                            from harness.experiments.r3.loop_breaker import prune_broken
+                            pruned = prune_broken(history)
+                            if pruned is not None:
+                                rec["v3_pruned_broken_pair_of_turn"] = pruned
+                                self.breaker.stats["pruned_broken_pairs"] += 1
                     log.write(json.dumps(rec) + "\n")
                     continue
+                if self.breaker is not None:
+                    self.breaker.parsed()
                 tool, args = call
-                if self.breaker is not None and self.breaker.stuck(tool, args):
+                if self.breaker is not None and broken_v3 is None and self.breaker.stuck(tool, args):
                     # V3: the call would be a 4th identical one with nothing changed; it is not executed, and the turn
                     # does not advance while other samples are drawn (`_break_loop`)
                     reply, (tool, args), v3, extra = self._break_loop(msgs, turn, est, tool, args, reply)
