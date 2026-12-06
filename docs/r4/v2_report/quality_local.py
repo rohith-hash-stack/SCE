@@ -25,7 +25,14 @@ import sys
 import time
 
 SCE, CLONES, WORK, PY_DIR = (os.path.abspath(x) for x in sys.argv[1:5])
-SHARD_IDS = [int(x) for x in sys.argv[5:]]
+# "--waive-health K" (repeatable): the user accepted shard K although its health check failed, so its missing
+# progress.json and failed health check do not block the evaluation. The waiver is recorded in cell_run.json.
+_rest, WAIVED = sys.argv[5:], set()
+while "--waive-health" in _rest:
+    i = _rest.index("--waive-health")
+    WAIVED.add(int(_rest[i + 1]))
+    del _rest[i:i + 2]
+SHARD_IDS = [int(x) for x in _rest]
 BRANCH = "origin/feature/option3-contract-axis"
 EVAL_COMMIT = "394b44f39ad291c37b35affcb9de7396954092dc"
 V2_CODE = "6518539d443543fadc5f29716b86a0141149ffe7"
@@ -126,7 +133,8 @@ def shard_ready(k):
     why = []
     progress = json.loads(show(f"{res}/progress.json") or b"null")
     if not progress:
-        why.append("no progress.json")
+        if k not in WAIVED:
+            why.append("no progress.json")
     else:
         if (progress.get("runs_done"), progress.get("runs_total")) != (RUNS_PER_SHARD, RUNS_PER_SHARD):
             why.append(f"progress {progress.get('runs_done')}/{progress.get('runs_total')}")
@@ -139,7 +147,7 @@ def shard_ready(k):
         ok = json.loads((show(f"{res}/health.log") or b"").decode().strip().splitlines()[-1]).get("continue") is True
     except (ValueError, IndexError):
         ok = False
-    if not ok:
+    if not ok and k not in WAIVED:
         why.append("health check absent or not passed")
     if rev(f"{res}/STOPPED.json"):
         why.append("STOPPED.json")
@@ -231,6 +239,10 @@ for k in SHARD_IDS:
                "freeze_check_before": FREEZE_BEFORE,
                "main_results": {"code": V2_CODE, "config_sha256": V2_CONFIG_SHA, "tasks_sha256": TASKS_SHA,
                                 "tasks_file_sha256": TASKS_FILE_SHA, "gold_tree": GOLD_TREE},
+               "health_waived": (k in WAIVED and {
+                   "health_log": (show(f"{BRANCH}:reports/r4/{stage}/health.log") or b"").decode().strip(),
+                   "accepted_by": "user decision: failed health check accepted as-is (parse errors from one run's "
+                                  "malformed tool calls; 0 infrastructure deaths)"}) or None,
                "rc": rc, "evaluation_complete": not incomplete, "incomplete_reasons": incomplete,
                "check_status": statuses, "artifact_states": states, "seconds": round(time.time() - t, 1)},
               open(f"{out}/cell_run.json", "w"), indent=1)

@@ -10,8 +10,8 @@ output paths are redirected here (module attributes patched in this process, fil
    the V2 cell's commit (6518539d) and configuration sha: resolution, endings, per-family, d_t. Output:
    `docs/r4/v2_report/main_analysis/`.
 2. **attribution** - `retrospective/run_features.py` then `retrospective/attribution.py` on the V2 folders (the per-task
-   discovery coverage is V1's: the start states are identical). The frozen quality evaluator was not run for V2, so its
-   metrics are absent: they feed only the contributing cause `tool_use_failure` and descriptive fields, never the
+   discovery coverage is V1's: the start states are identical). Quality metrics are not read here (the V2 quality
+   evaluation ran later, locally - quality_local.py - and is reported separately), so they are absent: they feed only the contributing cause `tool_use_failure` and descriptive fields, never the
    primary cause (checked by `--v1-check`, which re-derives V1's primary causes the same way and compares them with the
    frozen `failure_attribution.json`). Output: `docs/r4/v2_report/attribution/`.
 3. **loops** - per run, from the turn logs (V1 and V2 alike):
@@ -55,6 +55,34 @@ def results_dirs(version: int) -> list[str]:
     return [os.path.join(SCE, "reports", "r4", f"{pre}{k}") for k in range(1, 9)]
 
 
+SYNTHESIZED_PROGRESS: dict = {}
+
+
+def with_progress(d: str) -> str:
+    """The results folder itself, or - when the cell stopped before writing progress.json (V2 shard 8, accepted by the
+    user despite its failed health check) - a read-only view of it: a temporary folder of symlinks to its files plus a
+    progress.json built from the shard's own environment.jsonl (the cell's code commit and configuration sha), so the
+    frozen integrity check still verifies the run's provenance. The results folder is never written."""
+    if os.path.exists(os.path.join(d, "progress.json")):
+        return d
+    import tempfile
+    envs = [json.loads(ln) for ln in open(os.path.join(d, "environment.jsonl")) if ln.strip()]
+    codes = {(e["config"]["code"], e["config_sha256"]) for e in envs}
+    if len(codes) != 1:
+        raise SystemExit(f"{d}: no progress.json and environment.jsonl is ambiguous: {codes}")
+    code, sha = codes.pop()
+    view = os.path.join(tempfile.mkdtemp(prefix="v2view_"), os.path.basename(d))
+    os.makedirs(view)
+    for name in os.listdir(d):
+        os.symlink(os.path.join(d, name), os.path.join(view, name))
+    prog = {"stage": os.path.basename(d), "code": code, "config_sha256": sha,
+            "synthesized_from": "environment.jsonl (the cell stopped at its failed health check before progress.json)",
+            "health_log": open(os.path.join(d, "health.log")).read().strip()}
+    json.dump(prog, open(os.path.join(view, "progress.json"), "w"), indent=1)
+    SYNTHESIZED_PROGRESS[os.path.basename(d)] = prog
+    return view
+
+
 class _Glob:
     """`glob` for the frozen retrospective modules, reading the V2 folders instead of V1's."""
 
@@ -70,7 +98,7 @@ class _Glob:
 # ------------------------------------------------------------------------------------------------ 1. primary
 def primary(out_dir: str) -> dict:
     from harness.experiments.r4.breadth import main_analysis as M
-    M.RESULTS = results_dirs(2)
+    M.RESULTS = [with_progress(d) for d in results_dirs(2)]
     M.FROZEN = {**M.FROZEN, "code": V2_CODE, "config_sha256": V2_CONFIG_SHA}
     rc = M.main(["--out", out_dir])
     if rc:
@@ -255,6 +283,8 @@ def main(argv=None) -> int:
     out = {}
     if a.stage in ("all", "primary"):
         out["primary"] = primary(os.path.join(HERE, "main_analysis"))
+        json.dump(SYNTHESIZED_PROGRESS, open(os.path.join(HERE, "main_analysis", "synthesized_progress.json"), "w"),
+                  indent=1)
     if a.stage in ("all", "attribution"):
         out["attribution"] = attribution(2, a.clones, os.path.join(HERE, "attribution"),
                                          os.path.join(HERE, "main_analysis", "analysis.json"))
