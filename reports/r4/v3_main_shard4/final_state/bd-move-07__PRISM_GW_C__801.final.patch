@@ -1,0 +1,126 @@
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 54877b43899d84b7ac9fd5bdacf71319c478c543..b187a8b87798404ab87626be176cdd85d0eedcf2 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -11,7 +11,8 @@ from sqlglot import exp
+ from sqlglot.errors import ErrorLevel, UnsupportedError, concat_messages
+ from sqlglot.expressions import apply_index_offset
+ from sqlglot.expressions.core import maybe_parse
+-from sqlglot.helper import csv, name_sequence, seq_get
++from sqlglot.helper import csv, seq_get
++from sqlglot.helper_name_sequence import name_sequence
+ from sqlglot.jsonpath import ALL_JSON_PATH_PARTS, JSON_PATH_PART_TRANSFORMS
+ from sqlglot.time import format_time
+ from sqlglot.tokens import TokenType
+diff --git a/sqlglot/helper.py b/sqlglot/helper.py
+index 3976bde2916559400500e535aefb0d24a1c07f3c..7a07bc2fe644b63e2c4a2a284892091dc0450d82 100644
+--- a/sqlglot/helper.py
++++ b/sqlglot/helper.py
+@@ -274,10 +274,7 @@ def is_type(text: str, target_type: Type) -> bool:
+         return False
+ 
+ 
+-def name_sequence(prefix: str) -> t.Callable[[], str]:
+-    """Returns a name generator given a prefix (e.g. a0, a1, a2, ... if the prefix is "a")."""
+-    sequence = count()
+-    return lambda: f"{prefix}{next(sequence)}"
++
+ 
+ 
+ def object_to_dict(obj: t.Any, **kwargs) -> dict:
+diff --git a/sqlglot/helper_name_sequence.py b/sqlglot/helper_name_sequence.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..66207a2b85b9b7857f5842f78efbaa8265ea6fd1
+--- /dev/null
++++ b/sqlglot/helper_name_sequence.py
+@@ -0,0 +1,8 @@
++from itertools import count
++from typing import Callable
++
++
++def name_sequence(prefix: str) -> Callable[[], str]:
++    """Returns a name generator given a prefix (e.g. a0, a1, a2, ... if the prefix is "a")."""
++    sequence = count()
++    return lambda: f"{prefix}{next(sequence)}"
+\ No newline at end of file
+diff --git a/sqlglot/optimizer/canonicalize_internal_names.py b/sqlglot/optimizer/canonicalize_internal_names.py
+index 087390b890ddf50bd327903448492f6325edf094..75890906828c780e1564c6ed4245cf0e75f146e8 100644
+--- a/sqlglot/optimizer/canonicalize_internal_names.py
++++ b/sqlglot/optimizer/canonicalize_internal_names.py
+@@ -3,7 +3,8 @@ from __future__ import annotations
+ import typing as t
+ 
+ from sqlglot import exp
+-from sqlglot.helper import name_sequence, seq_get
++from sqlglot.helper import seq_get
++from sqlglot.helper_name_sequence import name_sequence
+ from sqlglot.optimizer.scope import Scope, find_all_in_scope, traverse_scope
+ 
+ if t.TYPE_CHECKING:
+diff --git a/sqlglot/optimizer/qualify_tables.py b/sqlglot/optimizer/qualify_tables.py
+index fbee764b43fbd19c28c7c0643667458dbcc2311c..01b77058aabcbfc4fab8e61e6eaf017f65e2ba4d 100644
+--- a/sqlglot/optimizer/qualify_tables.py
++++ b/sqlglot/optimizer/qualify_tables.py
+@@ -4,7 +4,8 @@ import typing as t
+ 
+ from sqlglot import exp
+ from sqlglot.dialects.dialect import Dialect, DialectType
+-from sqlglot.helper import name_sequence, seq_get, ensure_list
++from sqlglot.helper import seq_get, ensure_list
++from sqlglot.helper_name_sequence import name_sequence
+ from sqlglot.optimizer.normalize_identifiers import normalize_identifiers
+ from sqlglot.optimizer.scope import Scope, traverse_scope
+ 
+diff --git a/sqlglot/optimizer/unnest_subqueries.py b/sqlglot/optimizer/unnest_subqueries.py
+index 17024fed42f67469c73aed548da0a4578a0b700b..aea974ded9c334052b57bcb5888d9cf4fba3263b 100644
+--- a/sqlglot/optimizer/unnest_subqueries.py
++++ b/sqlglot/optimizer/unnest_subqueries.py
+@@ -1,6 +1,6 @@
+ from __future__ import annotations
+ from sqlglot import exp
+-from sqlglot.helper import name_sequence
++from sqlglot.helper_name_sequence import name_sequence
+ from sqlglot.optimizer.scope import ScopeType, find_in_scope, traverse_scope
+ from sqlglot.optimizer.helpers import projection_has_aggregate
+ from sqlglot._typing import E
+diff --git a/sqlglot/planner.py b/sqlglot/planner.py
+index cdf8bbda971058c76c031b6fb9e5f64ba73ff8dd..c6b932babc382227256bede6daaca4b91e166e24 100644
+--- a/sqlglot/planner.py
++++ b/sqlglot/planner.py
+@@ -4,7 +4,7 @@ import math
+ import typing as t
+ 
+ from sqlglot import alias, exp
+-from sqlglot.helper import name_sequence
++from sqlglot.helper_name_sequence import name_sequence
+ from sqlglot.optimizer.eliminate_joins import join_condition
+ from sqlglot.optimizer.scope import find_all_in_scope, find_in_scope
+ from collections.abc import Iterator, Sequence, Iterable
+diff --git a/sqlglot/transforms.py b/sqlglot/transforms.py
+index 535c15435733597f10c966cfec73d2d3afbf8178..2db89a6c668b05f613d0edb00d162176fa04c9e6 100644
+--- a/sqlglot/transforms.py
++++ b/sqlglot/transforms.py
+@@ -4,7 +4,8 @@ import typing as t
+ 
+ from sqlglot import expressions as exp
+ from sqlglot.errors import UnsupportedError
+-from sqlglot.helper import find_new_name, name_sequence, seq_get
++from sqlglot.helper import find_new_name, seq_get
++from sqlglot.helper_name_sequence import name_sequence
+ 
+ 
+ if t.TYPE_CHECKING:
+diff --git a/tests/test_helper.py b/tests/test_helper.py
+index abd7cb322274059bf32b39901bd67f902d493b9d..3ed93f55a5f17c47e135db59e425eea73ab75a56 100644
+--- a/tests/test_helper.py
++++ b/tests/test_helper.py
+@@ -1,7 +1,8 @@
+ import unittest
+ from decimal import Decimal
+ 
+-from sqlglot.helper import merge_ranges, name_sequence, to_int, tsort
++from sqlglot.helper import merge_ranges, to_int, tsort
++from sqlglot.helper_name_sequence import name_sequence
+ 
+ 
+ class TestHelper(unittest.TestCase):
