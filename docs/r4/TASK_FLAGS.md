@@ -3,10 +3,12 @@
 Tasks with known defects. Every future run, and every future task list, checks this file. The frozen breadth files
 (`harness/experiments/r4/breadth/`) are not edited; their analyses stay as frozen.
 
+**Excluded from every future run and analysis:** `bd-signature-07`, `bd-delete-07`.
+
 | Task | Flag | Action for future runs | Evidence |
 |---|---|---|---|
 | `bd-signature-07` | **answer-key defect** (the user, 2026-12-07) | **exclude**, or fix the answer key first and re-admit | see below |
-| `bd-delete-07` | **suspected answer-key defect** (found 2026-12-07, `PUSH_ARCHITECTURE_ASSESSMENT.md` §1); **awaiting the user's decision** | proposed: exclude, or drop the unrelated StarRocks hunks and the test change, then re-admit | see below |
+| `bd-delete-07` | **answer-key defect** (confirmed by the user, 2026-12-07; found in `PUSH_ARCHITECTURE_ASSESSMENT.md` §1) | **exclude**, or drop the unrelated StarRocks hunks and the test change first and re-admit | see below |
 
 ## `bd-signature-07`
 
@@ -29,7 +31,7 @@ PRISM's reference list. They count as `incomplete_discovery` (`OFFLINE_CONSUMPTI
 - apply admission rule (5) of `NEXT_CONTROLLED_STUDY_DESIGN_PROPOSAL.md`: the answer key changes no code unrelated to
   the target.
 
-## `bd-delete-07` (suspected; awaiting decision)
+## `bd-delete-07`
 
 **The defect.** The task is to remove `MySQL.Parser._parse_partition_bound_values`. Its hidden test patch rewrites
 `tests/dialects/test_starrocks.py::test_partition` to expect `PARTITION BY col1` **without parentheses**. That output
