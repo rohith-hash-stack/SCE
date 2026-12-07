@@ -6,6 +6,7 @@ Tasks with known defects. Every future run, and every future task list, checks t
 | Task | Flag | Action for future runs | Evidence |
 |---|---|---|---|
 | `bd-signature-07` | **answer-key defect** (the user, 2026-12-07) | **exclude**, or fix the answer key first and re-admit | see below |
+| `bd-delete-07` | **suspected answer-key defect** (found 2026-12-07, `PUSH_ARCHITECTURE_ASSESSMENT.md` §1); **awaiting the user's decision** | proposed: exclude, or drop the unrelated StarRocks hunks and the test change, then re-admit | see below |
 
 ## `bd-signature-07`
 
@@ -27,3 +28,13 @@ PRISM's reference list. They count as `incomplete_discovery` (`OFFLINE_CONSUMPTI
 - re-run the frozen checks;
 - apply admission rule (5) of `NEXT_CONTROLLED_STUDY_DESIGN_PROPOSAL.md`: the answer key changes no code unrelated to
   the target.
+
+## `bd-delete-07` (suspected; awaiting decision)
+
+**The defect.** The task is to remove `MySQL.Parser._parse_partition_bound_values`. Its hidden test patch rewrites
+`tests/dialects/test_starrocks.py::test_partition` to expect `PARTITION BY col1` **without parentheses**. That output
+comes from an unrelated StarRocks change in the answer-key commit: `partitionedbyproperty_sql` and a new
+`_parse_partitioned_by`. No removal of the target produces it.
+
+**Runs on record:** every bd-delete-07 run fails `test_partition`, **18 of 18**: V1 breadth 6, V2 breadth 6, V3
+Stage B 6, in both arms. Some also fail `test_ddl`.
