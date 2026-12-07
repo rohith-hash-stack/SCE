@@ -91,7 +91,19 @@ those returns cost few turns: refusals per looping run are 3.8. But they are not
 - Step 1 recovered 59 of 61 V3-S12 triggers, so Step 2 hardly ran. By the rule, V3 = V3-S1.
 - The dual-mask question (Stage A) remains untested live.
 
-## Decision needed (the spec's STOP-AND-REVIEW)
+## Decision (2026-12-07, the user): option (a)
+
+- **V3-S1 is accepted as a loop limiter only**, with no resolution claim. It is eligible as the conditional fourth arm,
+  subject to G2 approval.
+- **Step 2 is dropped permanently.**
+- **The spec's §11 seed-determinism assumption is struck.**
+- **`bd-signature-07` is flagged** (`docs/r4/TASK_FLAGS.md`).
+  - Correction to an earlier statement in this session: its 11 "remaining" calls are **9** unrelated `session.error`
+    calls in `noxfile.py`, which are the answer-key defect, plus **2** real `collector.error` places PRISM never listed
+    (untyped receiver; `OFFLINE_CONSUMPTION_AUDIT.md`).
+  - So the task is defective, and PRISM also had a genuine gap on it.
+
+## The review options as they were put (kept for the record)
 
 **What the data show:**
 - The mechanism does what it was built to do. It caps loops, cuts the turns lost to them by ~80%, and costs little.

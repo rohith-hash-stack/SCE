@@ -1,6 +1,25 @@
 # Harness V3 loop breaker: design specification (2026-12-05)
 
-**Status: revision 3 (2026-12-06). Stage A done (`V3_STAGE_A_REPORT.md`); Stage B cell ready, not yet run.**
+**Status: closed (2026-12-07). Stage B done (`V3_STAGE_B_REPORT.md`): STOP-AND-REVIEW, resolved by the user as
+option (a) below. V3 = V3-S1 (Step 1 only).**
+
+**After Stage B, approved decisions (2026-12-07, the user):**
+- **Option (a): V3-S1 is accepted as a loop limiter only.**
+  - Its claimed benefit is budget: turns and tokens lost to loops (G-1: −77 %, G-2: −82 %).
+  - **No resolution claim is made.**
+  - G-4 (recycled share 0.77) and G-5 (answer-key conversions in 3 runs) are reported as known limits.
+  - It is eligible as the conditional fourth arm, subject to explicit G2 approval.
+- **Step 2 (`loop_mask`) is dropped permanently.** In V3-S12 it was reached 2 times, rescued 0 of them, and violated
+  the mask on 1 of 2 masked samples. The flag stays in the code only so that the Stage B runs can be reproduced; no
+  future run sets it.
+- **The §11 seed-determinism assumption is struck.**
+  - On this setup, the same seed and the same prompt give different replies across runs (Stage B: V2 and V3-S1
+    diverge at turns 1–18, before any trigger).
+  - A (task, seed) pair is two independent draws, not a counterfactual. Analyses treat cells as independent draws and
+    use task-clustered intervals.
+- **`bd-signature-07` is flagged** for exclusion or a fixed answer key in every future run (`docs/r4/TASK_FLAGS.md`).
+
+**Earlier status:** revision 3 (2026-12-06). Stage A done (`V3_STAGE_A_REPORT.md`).
 
 **After Stage A, approved decisions:**
 - **The dual-mask condition is accepted on the existing evidence:** the unit tests plus the dry run through the raw
@@ -523,8 +542,10 @@ Unit: paired (task, seed) runs; 30 pairs per comparison. Intervals are 90% boots
 - **The decoding distribution is truncated:** stuck repeats are rejected. Transcripts become less often identical
   across seeds, so the main study must report results with and without identical-transcript deduplication (as in
   proposal §9).
-- **Seed determinism:** Ollama's sampling with a given seed and temperature is assumed reproducible on the same server
-  version. Stage A records the seeds so any replay can check this.
+- ~~**Seed determinism:** Ollama's sampling with a given seed and temperature is assumed reproducible on the same server
+  version. Stage A records the seeds so any replay can check this.~~ **Struck (2026-12-07):** Stage B showed it is
+  false on this setup (`V3_STAGE_B_REPORT.md`, "Is the loop reduction the mechanism, or chance?"). Same-seed runs are
+  independent draws.
 - **Broken replies may be a capability limit** (revision 2). In the shard 8 run, the model could not write JSON
   arguments containing nested quotes. A new seed and a higher temperature may produce the same escaping error. If so,
   the broken trigger only saves context (through pruning) and not turns, and G-9 reports it. No escaping help or hint
