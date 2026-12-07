@@ -1,0 +1,240 @@
+diff --git a/src/packaging/_ranges.py b/src/packaging/_ranges.py
+index 8aa4fdcfa95dd940fbb18da3c5cc22a86916815f..38b38d91a242e90f8fc3148ace5a3bcd4de73395 100644
+--- a/src/packaging/_ranges.py
++++ b/src/packaging/_ranges.py
+@@ -303,13 +303,7 @@ def _base_dev0(version: Version) -> Version:
+     return Version.from_parts(epoch=version.epoch, release=version.release, dev=0)
+ 
+ 
+-def _coerce_version(version: Version | str) -> Version | None:
+-    if not isinstance(version, Version):
+-        try:
+-            version = Version(version)
+-        except InvalidVersion:
+-            return None
+-    return version
++
+ 
+ 
+ def _make_above_after_posts(version: Version) -> Callable[[Version], bool]:
+@@ -490,9 +484,13 @@ def filter_by_ranges(
+             above = lower._above
+             below = upper._below
+             for item in iterable:
+-                parsed = _coerce_version(item if key is None else key(item))
+-                if parsed is None:
+-                    continue
++                if not isinstance(item if key is None else key(item), Version):
++                    try:
++                        parsed = Version(item if key is None else key(item))
++                    except InvalidVersion:
++                        continue
++                else:
++                    parsed = item if key is None else key(item)
+                 if above is not None and not above(parsed):
+                     continue
+                 if below is not None and not below(parsed):
+@@ -508,9 +506,13 @@ def filter_by_ranges(
+             return
+ 
+         for item in iterable:
+-            parsed = _coerce_version(item if key is None else key(item))
+-            if parsed is None:
+-                continue
++            if not isinstance(item if key is None else key(item), Version):
++                try:
++                    parsed = Version(item if key is None else key(item))
++                except InvalidVersion:
++                    continue
++            else:
++                parsed = item if key is None else key(item)
+             for lower, upper in ranges:
+                 above = lower._above
+                 if above is not None and not above(parsed):
+@@ -537,9 +539,13 @@ def filter_by_ranges(
+         above = lower._above
+         below = upper._below
+         for item in iterable:
+-            parsed = _coerce_version(item if key is None else key(item))
+-            if parsed is None:
+-                continue
++            if not isinstance(item if key is None else key(item), Version):
++                try:
++                    parsed = Version(item if key is None else key(item))
++                except InvalidVersion:
++                    continue
++            else:
++                parsed = item if key is None else key(item)
+             if exclude_prereleases and parsed.is_prerelease:
+                 continue
+             if above is not None and not above(parsed):
+@@ -549,9 +555,13 @@ def filter_by_ranges(
+         return
+ 
+     for item in iterable:
+-        parsed = _coerce_version(item if key is None else key(item))
+-        if parsed is None:
+-            continue
++        if not isinstance(item if key is None else key(item), Version):
++            try:
++                parsed = Version(item if key is None else key(item))
++            except InvalidVersion:
++                continue
++        else:
++            parsed = item if key is None else key(item)
+         if exclude_prereleases and parsed.is_prerelease:
+             continue
+         for lower, upper in ranges:
+diff --git a/src/packaging/specifiers.py b/src/packaging/specifiers.py
+index 3387c9e07628f73c35d35132bf2dd2214a03755e..d9131d5088340eb1da3a570670fbc8ae2649303c 100644
+--- a/src/packaging/specifiers.py
++++ b/src/packaging/specifiers.py
+@@ -76,13 +76,7 @@ UnparsedVersion = Union[Version, str]
+ UnparsedVersionVar = TypeVar("UnparsedVersionVar", bound=UnparsedVersion)
+ 
+ 
+-def _coerce_version(version: UnparsedVersion) -> Version | None:
+-    if not isinstance(version, Version):
+-        try:
+-            version = Version(version)
+-        except InvalidVersion:
+-            return None
+-    return version
++
+ 
+ 
+ # Operators whose result is just a direct Version comparison, given a parsed
+@@ -394,9 +388,13 @@ class Specifier(BaseSpecifier):
+         if self._spec_version is not None and self._spec_version[0] == version:
+             return self._spec_version[1]
+ 
+-        version_specifier = _coerce_version(version)
+-        if version_specifier is None:
+-            return None
++        if not isinstance(version, Version):
++            try:
++                version_specifier = Version(version)
++            except InvalidVersion:
++                return None
++        else:
++            version_specifier = version
+ 
+         self._spec_version = (version, version_specifier)
+         return version_specifier
+@@ -649,10 +647,14 @@ class Specifier(BaseSpecifier):
+         if self._spec[0] == "===":
+             return bool(list(self.filter([item], prereleases=prereleases)))
+ 
+-        parsed = _coerce_version(item)
+-        if parsed is None:
+-            # Standard operators never match an unparsable input.
+-            return False
++        if not isinstance(item, Version):
++            try:
++                parsed = Version(item)
++            except InvalidVersion:
++                # Standard operators never match an unparsable input.
++                return False
++        else:
++            parsed = item
+ 
+         match = _fast_match(self, parsed)
+         if match is not None:
+@@ -763,8 +765,8 @@ def _apply_prereleases_filter(
+     return (
+         item
+         for item in matches
+-        if (parsed := _coerce_version(item if key is None else key(item))) is None
+-        or not parsed.is_prerelease
++        if not isinstance(item if key is None else key(item), Version)
++        or not (item if key is None else key(item)).is_prerelease
+     )
+ 
+ 
+@@ -1123,13 +1125,22 @@ class SpecifierSet(BaseSpecifier):
+ 
+         # The sole candidate is the === version string.  Check whether
+         # it can satisfy every standard spec.
+-        candidate = _coerce_version(arbitrary[0].version)
++        # The sole candidate is the === version string.  Check whether
++        # it can satisfy every standard spec.
++        if not isinstance(arbitrary[0].version, Version):
++            try:
++                candidate = Version(arbitrary[0].version)
++            except InvalidVersion:
++                # If the candidate is not a valid version, it can't satisfy any
++                # standard spec.
++                return True
++        else:
++            candidate = arbitrary[0].version
+ 
+         # With prereleases=False, a prerelease candidate is excluded
+         # by contains() before the === string check even runs.
+         if (
+             self.prereleases is False
+-            and candidate is not None
+             and candidate.is_prerelease
+         ):
+             return True
+@@ -1138,10 +1149,6 @@ class SpecifierSet(BaseSpecifier):
+         if not standard:
+             return False
+ 
+-        if candidate is None:
+-            # Unparsable string cannot satisfy any standard spec.
+-            return True
+-
+         return not all(s.contains(candidate) for s in standard)
+ 
+     def __contains__(self, item: UnparsedVersion) -> bool:
+@@ -1197,14 +1204,20 @@ class SpecifierSet(BaseSpecifier):
+         >>> SpecifierSet(">=1.0.0,!=1.0.1").contains("1.3.0a1", prereleases=True)
+         True
+         """
+-        version = _coerce_version(item)
++        if not isinstance(item, Version):
++            try:
++                version = Version(item)
++            except InvalidVersion:
++                return False
++        else:
++            version = item
+ 
+-        if version is not None and installed and version.is_prerelease:
++        if installed and version.is_prerelease:
+             prereleases = True
+ 
+         # When item is a string and === is involved, keep it as-is
+         # so the comparison isn't done against the normalized form.
+-        if version is None or (self._has_arbitrary and not isinstance(item, Version)):
++        if self._has_arbitrary and not isinstance(item, Version):
+             check_item = item
+         else:
+             check_item = version
+@@ -1216,7 +1229,6 @@ class SpecifierSet(BaseSpecifier):
+         # applies.
+         if (
+             self._ranges is None
+-            and version is not None
+             and not self._has_arbitrary
+             and version.local is None
+             and self._specs
+@@ -1346,9 +1358,7 @@ def _pep440_filter_prereleases(
+ 
+     found_final = False
+     for item in iterable:
+-        parsed = _coerce_version(item if key is None else key(item))
+-
+-        if parsed is None:
++        if not isinstance(item if key is None else key(item), Version):
+             # Arbitrary strings are always included as it is not
+             # possible to determine if they are prereleases,
+             # and they have already passed all specifiers.
+@@ -1359,6 +1369,7 @@ def _pep440_filter_prereleases(
+                 all_nonfinal.append(item)
+             continue
+ 
++        parsed = item if key is None else key(item)
+         if not parsed.is_prerelease:
+             # Final release found - flush arbitrary strings, then yield
+             if not found_final:
