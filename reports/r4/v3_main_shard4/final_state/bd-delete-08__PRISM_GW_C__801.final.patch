@@ -1,5 +1,5 @@
 diff --git a/src/werkzeug/_reloader.py b/src/werkzeug/_reloader.py
-index dcc1697ccd5580abde14ab0b3ef1ac49ecadb72e..36d8eee9939794c41c73eebc3d2934709d0786e3 100644
+index dcc1697ccd5580abde14ab0b3ef1ac49ecadb72e..aa6e1846edaaa48af789718d912425629f2baa7a 100644
 --- a/src/werkzeug/_reloader.py
 +++ b/src/werkzeug/_reloader.py
 @@ -166,63 +166,7 @@ def _find_common_roots(paths: t.Iterable[str]) -> t.Iterable[str]:
@@ -71,28 +71,7 @@ index dcc1697ccd5580abde14ab0b3ef1ac49ecadb72e..36d8eee9939794c41c73eebc3d293470
          while True:
              _log("info", f" * Restarting with {self.name}")
 -            args = _get_args_for_reloading()
-+            args = [sys.executable] + sys.argv[1:]
++            args = self._get_args_for_reloading()
              new_environ = os.environ.copy()
              new_environ["WERKZEUG_RUN_MAIN"] = "true"
              exit_code = subprocess.call(args, env=new_environ, close_fds=False)
-diff --git a/tests/test_serving.py b/tests/test_serving.py
-index 5a3b35dc7269766f6dac2c1a69bf7ffc13d9fbff..b90629be47ac0b2f38cef554703407e1f8347b20 100644
---- a/tests/test_serving.py
-+++ b/tests/test_serving.py
-@@ -21,7 +21,6 @@ import pytest
- from werkzeug import run_simple
- from werkzeug._reloader import _find_stat_paths
- from werkzeug._reloader import _find_watchdog_paths
--from werkzeug._reloader import _get_args_for_reloading
- from werkzeug._reloader import WatchdogReloaderLoop
- from werkzeug.datastructures import FileStorage
- from werkzeug.serving import make_ssl_devcert
-@@ -193,7 +192,7 @@ def test_windows_get_args_for_reloading(
-     monkeypatch.setattr("sys.argv", argv)
-     monkeypatch.setattr("__main__.__package__", None)
-     monkeypatch.setattr("os.name", "nt")
--    rv = _get_args_for_reloading()
-+    rv = [sys.executable] + sys.argv[1:]
-     assert rv == argv
- 
- 
