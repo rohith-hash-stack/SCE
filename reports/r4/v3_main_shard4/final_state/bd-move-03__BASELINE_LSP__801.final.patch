@@ -1,0 +1,95 @@
+diff --git a/src/pendulum/_helpers.py b/src/pendulum/_helpers.py
+index bb98962524acda8c8ca2f77752533187a87fe418..91ade8c866f116b228f1074d489ac52a43e498a5 100644
+--- a/src/pendulum/_helpers.py
++++ b/src/pendulum/_helpers.py
+@@ -63,23 +63,7 @@ def is_long_year(year: int) -> bool:
+     return p(year) % 7 == 4 or p(year - 1) % 7 == 3
+ 
+ 
+-def week_day(year: int, month: int, day: int) -> int:
+-    if month < 3:
+-        year -= 1
+ 
+-    w = (
+-        year
+-        + year // 4
+-        - year // 100
+-        + year // 400
+-        + DAY_OF_WEEK_TABLE[month - 1]
+-        + day
+-    ) % 7
+-
+-    if not w:
+-        w = 7
+-
+-    return w
+ 
+ 
+ def days_in_year(year: int) -> int:
+diff --git a/src/pendulum/helpers.py b/src/pendulum/helpers.py
+index db42b31e86b897018e75f50207304c699d108ea2..e1304c089b5f1bd20ed34cab9ecf280bc93302b2 100644
+--- a/src/pendulum/helpers.py
++++ b/src/pendulum/helpers.py
+@@ -42,7 +42,7 @@ try:
+     from pendulum._pendulum import is_long_year
+     from pendulum._pendulum import local_time
+     from pendulum._pendulum import precise_diff
+-    from pendulum._pendulum import week_day
++    from pendulum.helpers_week_day import week_day
+ except ImportError:
+     from pendulum._helpers import PreciseDiff  # type: ignore[assignment]
+     from pendulum._helpers import days_in_year
+@@ -50,7 +50,7 @@ except ImportError:
+     from pendulum._helpers import is_long_year
+     from pendulum._helpers import local_time
+     from pendulum._helpers import precise_diff  # type: ignore[assignment]
+-    from pendulum._helpers import week_day
++    from pendulum.helpers_week_day import week_day
+ 
+ difference_formatter: DifferenceFormatter
+ 
+diff --git a/src/pendulum/helpers_week_day.py b/src/pendulum/helpers_week_day.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..431df27465ba4a38b76b82a5dce9c7083b9f7e82
+--- /dev/null
++++ b/src/pendulum/helpers_week_day.py
+@@ -0,0 +1,25 @@
++"""Week day calculation."""
++
++from typing import cast
++
++from pendulum._helpers import DAY_OF_WEEK_TABLE
++
++
++def week_day(year: int, month: int, day: int) -> int:
++    """Return the day of the week for the given date (1-7)."""
++    if month < 3:
++        year -= 1
++
++    w = (
++        year
++        + year // 4
++        - year // 100
++        + year // 400
++        + DAY_OF_WEEK_TABLE[month - 1]
++        + day
++    ) % 7
++
++    if not w:
++        w = 7
++
++    return cast(int, w)
+\ No newline at end of file
+diff --git a/src/pendulum/parsing/iso8601.py b/src/pendulum/parsing/iso8601.py
+index c65d249e56663349de297104fbd57e41f857c5ef..19160cc21ef242b84f34bbc4178c080b67090297 100644
+--- a/src/pendulum/parsing/iso8601.py
++++ b/src/pendulum/parsing/iso8601.py
+@@ -13,7 +13,7 @@ from pendulum.duration import Duration
+ from pendulum.helpers import days_in_year
+ from pendulum.helpers import is_leap
+ from pendulum.helpers import is_long_year
+-from pendulum.helpers import week_day
++from pendulum.helpers_week_day import week_day
+ from pendulum.parsing.exceptions import ParserError
+ from pendulum.tz.timezone import UTC
+ from pendulum.tz.timezone import FixedTimezone
