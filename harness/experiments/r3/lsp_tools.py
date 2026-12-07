@@ -35,6 +35,15 @@ class LspError(Exception):
     pass
 
 
+def _goto(script, where: str, line: int, col: int, **kw):
+    """jedi's goto; a position jedi rejects (`ValueError`) is the tool's ordinary bad-position error, never a crash of
+    the run (V3 Stage B shard 1: `path:68:0` became column -1)."""
+    try:
+        return script.goto(line, col, **kw)
+    except ValueError as exc:
+        raise LspError(f"no valid position at {where}: {exc}") from exc
+
+
 class LspReferences:
     def __init__(self, work: str):
         import jedi
@@ -62,6 +71,8 @@ class LspReferences:
         text = open(full, encoding="utf8", errors="replace").read().splitlines()
         if not 1 <= line <= len(text):
             raise LspError(f"{path} has {len(text)} lines")
+        if col is not None and not 0 <= col <= len(text[line - 1]):   # `col` is 0-based here; the agent gives 1-based
+            raise LspError(f"{path}:{line} has columns 1-{len(text[line - 1]) + 1}")
         if col is None:     # no column: a defined name first, then the line's attribute names (`x.name`), then any
             while text[line - 1].lstrip().startswith("@") and line < len(text):
                 line += 1                                  # a decorator: the definition it decorates
@@ -71,7 +82,7 @@ class LspReferences:
             order += [m for m in names if m.start() and src[m.start() - 1] == "."]
             order += names
             for m in order:
-                hits = script.goto(line, m.start())
+                hits = _goto(script, f"{path}:{line}", line, m.start())
                 if hits and hits[0].type in ("function", "class", "property", "statement"):
                     col = m.start()
                     break
@@ -106,7 +117,7 @@ class LspReferences:
         m = _POS.match(symbol)
         if m:
             script, line, col = self._at_position(m["path"], int(m["line"]), int(m["col"]) - 1 if m["col"] else None)
-            targets = script.goto(line, col, follow_imports=True)
+            targets = _goto(script, symbol, line, col, follow_imports=True)
             if not targets:
                 raise LspError(f"nothing resolves at {symbol}")
             d = targets[0]
@@ -124,7 +135,10 @@ class LspReferences:
         if d.module_path is None:
             raise LspError(f"`{symbol}` resolves outside the project ({d.full_name})")
         script = self._script(str(d.module_path))
-        refs = script.get_references(d.line, d.column, include_builtins=False, scope="project")
+        try:
+            refs = script.get_references(d.line, d.column, include_builtins=False, scope="project")
+        except ValueError as exc:                           # jedi's own position check
+            raise LspError(f"no valid position for `{symbol}`: {exc}") from exc
         rows, seen = [], set()
         for r in refs:
             if r.module_path is None or not str(r.module_path).startswith(self.work):

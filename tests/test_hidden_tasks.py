@@ -213,3 +213,34 @@ def test_check_ignores_the_generated_test(tmp_path):
     open(os.path.join(work, "tests/test_phase3_rename_close.py"), "w").write(
         "def test_x():\n    assert not hasattr(object, \"close\")\n")
     assert DC.check(derived, work)["ok"]                                       # the scorer's tree
+
+
+def test_find_references_bad_position_is_a_tool_error_not_a_crash(tmp_path):
+    """V3 Stage B shard 1: the agent sent `path:68:0`; column 0 became jedi column -1 and jedi's ValueError crashed the
+    run. Any position outside the file (line < 1 or past the end, column < 1 or past the line's end) is now the tool's
+    ordinary bad-position error (`LspError`, shown to the agent as `error: ...`)."""
+    import pytest
+    from harness.experiments.r3.lsp_tools import LspError, LspReferences
+    lsp = LspReferences(_repo(tmp_path))
+    width = len((tmp_path / "pkg" / "conn.py").read_text().splitlines()[1])
+    for pos, msg in [("pkg/conn.py:2:0", f"pkg/conn.py:2 has columns 1-{width + 1}"),
+                     (f"pkg/conn.py:2:{width + 2}", f"pkg/conn.py:2 has columns 1-{width + 1}"),
+                     ("pkg/conn.py:0", "pkg/conn.py has"), ("pkg/conn.py:999:1", "pkg/conn.py has")]:
+        with pytest.raises(LspError, match=msg):
+            lsp.find_references(pos)
+    assert lsp.find_references("pkg/conn.py:2:9").startswith("`pkg.conn.Conn.close`")   # a valid column still resolves
+
+
+def test_jedi_position_error_is_a_tool_error(tmp_path, monkeypatch):
+    """Any ValueError from jedi's position check (goto or get_references) is an LspError; through the tool layer the
+    agent gets `error: ...` and the run continues."""
+    import pytest
+    from harness.experiments.r3 import lsp_tools as LT
+    lsp = LT.LspReferences(_repo(tmp_path))
+
+    class Bad:
+        def goto(self, *a, **k):
+            raise ValueError("`column` parameter (-1) is not in a valid range")
+    monkeypatch.setattr(lsp, "_script", lambda path: Bad())
+    with pytest.raises(LT.LspError, match="no valid position"):
+        lsp.find_references("pkg/conn.py:2:1")
