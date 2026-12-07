@@ -1,7 +1,8 @@
 # V3 Stage B (screen): BASELINE_LSP, {V2, V3S1, V3S12}, `edit_lines` off
 
-**Status:** runs in progress. This file currently records provenance only. The go/no-go analysis (spec §10) will be
-added once all 5 shards are in.
+**Status:** all 5 shards finished on pin 1 (89 of 90 runs scored). The one crashed run is re-run on pin 2 by
+`kaggle/r4_v3_stage_b_cleanup_cell.py`. This file currently records provenance only; the go/no-go analysis (spec §10)
+is added once that re-run is in.
 
 ## Provenance: code pins
 
@@ -33,5 +34,35 @@ completed on pin 1 never reached this code path with a bad position. Unit tests 
 |---|---|---|---|
 | 1 | V2 | `p3-hidden-05__BASELINE_LSP__601` | turn 2: `find_references` on `src/fastmcp/server/transforms/__init__.py:68:0`. Column 0 became jedi column -1, and jedi's `ValueError` was uncaught. The V3S1 and V3S12 runs of the same block completed |
 
-Shards 2, 4 and 5 are checked for the same failure when they finish. All affected runs are then re-run together on
-pin 2.
+All five shards were checked after they finished, in `pilot_runs.jsonl` (`rc != 0`), `*.error.json` and the block
+logs (tracebacks):
+
+| Shard | Runs scored on pin 1 | Crashed |
+|---|---|---|
+| 1 | 17/18 | 1 (above) |
+| 2 | 18/18 | 0 |
+| 3 | 18/18 | 0 |
+| 4 | 18/18 | 0 |
+| 5 | 18/18 | 0 |
+
+**The re-run on pin 2.** This is the one run in the table above. It is run by `kaggle/r4_v3_stage_b_cleanup_cell.py`,
+a copy of the Stage B cell with these differences:
+- pinned to pin 2;
+- `RERUNS = [("p3-hidden-05", 601, "V2")]`;
+- it runs only those runs, and stops unless the shard's other 17 runs are already scored and the re-run's pin-1
+  attempt left an error record and no loop summary.
+
+What it leaves behind:
+- **Earlier attempt:** the runner's attempts rule (`r3/attempts.py`) moves the pin-1 attempt's `.jsonl` and
+  `.error.json` to `V2/attempts/p3-hidden-05__BASELINE_LSP__601.1/`. They are kept, not deleted, and the run starts
+  fresh.
+- **Results:** they go into shard 1's own folder.
+- **`pilot_runs.jsonl`:** it keeps the pin-1 line (`rc 1`) and gains a new line with `"code": "db990918…"`. The
+  analysis uses each run's last line.
+- **`rerun_pin2.json`:** records the re-run, its pin and the kept attempt.
+- **`progress.json`:** `code` stays pin 1. It adds `code_reruns: {pin 2: [the run]}`, and the shard's own config sha
+  (`main_config_sha256`) next to the re-run's.
+- **Health logs:** shard 1's per-config logs are written once it has all 18 runs.
+
+The block of this run (p3-hidden-05, seed 601) then has V2 on pin 2 and V3S1/V3S12 on pin 1. The two pins differ only
+in the guard, which none of the three runs could reach without crashing. So the paired comparison is unaffected.
