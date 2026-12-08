@@ -123,7 +123,7 @@ index 069c48c857e73f73ac1c8998a47004360d87c3e2..8cd89548ded50e0ce8bcad2c007bb183
          orig_bases = cl.__orig_bases__
          for base in orig_bases:
 diff --git a/src/cattrs/gen/typeddicts.py b/src/cattrs/gen/typeddicts.py
-index b12a6d9764de557a0fcaf8f130cfd37ccb276154..1bf4229251c6fcba7dc7967f0830242a846405de 100644
+index b12a6d9764de557a0fcaf8f130cfd37ccb276154..58f07514366be77b73f5bb3aa01e3498923ab061 100644
 --- a/src/cattrs/gen/typeddicts.py
 +++ b/src/cattrs/gen/typeddicts.py
 @@ -64,11 +64,11 @@ def make_dict_unstructure_fn(
@@ -149,3 +149,52 @@ index b12a6d9764de557a0fcaf8f130cfd37ccb276154..1bf4229251c6fcba7dc7967f0830242a
                  t = deep_copy_with(t, mapping, cl)
  
              if handler is None:
+@@ -264,7 +264,7 @@ def make_dict_structure_fn(
+     """
+ 
+     mapping = {}
+-    if is_generic(cl):
++    if is_generic(type=cl):
+         base = get_origin(cl)
+         mapping = generate_mapping(cl, mapping)
+         if base is not None:
+@@ -273,7 +273,7 @@ def make_dict_structure_fn(
+             cl = base
+ 
+     for base in getattr(cl, "__orig_bases__", ()):
+-        if is_generic(base) and not str(base).startswith("typing.Generic"):
++        if is_generic(type=base) and not str(base).startswith("typing.Generic"):
+             mapping = generate_mapping(base, mapping)
+             break
+ 
+@@ -351,10 +351,10 @@ def make_dict_structure_fn(
+ 
+             if isinstance(t, TypeVar):
+                 t = mapping.get(t.__name__, t)
+-            elif is_generic(t) and not is_bare(t) and not is_annotated(t):
++            elif is_generic(type=t) and not is_bare(t) and not is_annotated(t):
+                 t = deep_copy_with(t, mapping, cl)
+ 
+-            if is_generic(t) and not is_bare(t) and not is_annotated(t):
++            if is_generic(type=t) and not is_bare(t) and not is_annotated(t):
+                 t = deep_copy_with(t, mapping, cl)
+ 
+             # For each attribute, we try resolving the type here and now.
+@@ -431,7 +431,7 @@ def make_dict_structure_fn(
+ 
+             if isinstance(t, TypeVar):
+                 t = mapping.get(t.__name__, t)
+-            elif is_generic(t) and not is_bare(t) and not is_annotated(t):
++            elif is_generic(type=t) and not is_bare(t) and not is_annotated(t):
+                 t = deep_copy_with(t, mapping, cl)
+ 
+             nrb = get_notrequired_base(t)
+@@ -483,7 +483,7 @@ def make_dict_structure_fn(
+ 
+                 if isinstance(t, TypeVar):
+                     t = mapping.get(t.__name__, t)
+-                elif is_generic(t) and not is_bare(t) and not is_annotated(t):
++                elif is_generic(type=t) and not is_bare(t) and not is_annotated(t):
+                     t = deep_copy_with(t, mapping, cl)
+ 
+                 if override.struct_hook is not None:
