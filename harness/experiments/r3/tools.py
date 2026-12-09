@@ -500,10 +500,12 @@ class ToolLayer:
         q, sym, leaf, rows, possible = d["target"], d["sym"], d["leaf"], d["rows"], d["possible"]
         by_file: dict[str, dict[tuple[int, int], list]] = {}
         texts: dict[str, str] = {}
-        for (f, line, _col), (label, where) in rows.items():
+        line_of: dict[tuple[str, int], int] = {}                 # (file, statement start) -> the place's own line
+        for (f, line, _col), (label, where) in sorted(rows.items()):
             texts.setdefault(f, self._work_text(f) or "")
             snip = sn.snippet(texts[f], line)
             key = (snip["lo"], snip["hi"])
+            line_of.setdefault((f, snip["lo"]), line)
             by_file.setdefault(f, {}).setdefault(key, [snip, [], where])[1].append(self._ref_label(label.split(" ")[0])
                                                                                      + label[len(label.split(" ")[0]):])
         files = sorted(by_file, key=lambda f: (self._is_test(f), f))
@@ -527,15 +529,13 @@ class ToolLayer:
             for (lo, _hi), (snip, labels, where) in sorted(by_file[f].items()):
                 lab = ", ".join(dict.fromkeys(labels)) + f" in `{where}`"
                 block = sn.render(f, snip, lab, show_path=False) if not compact else [
-                    f"  {f}:{lo} [{lab}]: " + (snip["lines"][0][1].strip()[:120] if snip["lines"] else "")
-                    + (f"  ({snip['hint']})" if snip["hint"] else "")]
+                    sn.one_line(texts[f], line_of[(f, lo)], lab)]
                 cost = self._toks("\n".join(block))
                 if not compact and used + cost > budget:
                     compact = True
                     out.append("  (the remaining places, one line each; prism_read_code(\"path:line\") gives any "
                                "one as its whole statement)")
-                    block = [f"  {f}:{lo} [{lab}]: " + (snip["lines"][0][1].strip()[:120] if snip["lines"] else "")
-                             + (f"  ({snip['hint']})" if snip["hint"] else "")]
+                    block = [sn.one_line(texts[f], line_of[(f, lo)], lab)]
                     cost = self._toks("\n".join(block))
                 out += block
                 used += cost

@@ -1000,8 +1000,7 @@ class Gateway:
             if i < self.LIVE_FULL:
                 out += sn.render(f, snip, show_path=False)
             else:
-                first = snip["lines"][0][1].strip()[:110] if snip["lines"] else ""
-                out.append(f"  line {line}: {first}" + (f"  ({snip['hint']})" if snip["hint"] else ""))
+                out.append(sn.one_line(text, line))
         if len(pend) > self.LIVE_LINES:
             out.append(f"  ... and {len(pend) - self.LIVE_LINES} more")
         if chg:

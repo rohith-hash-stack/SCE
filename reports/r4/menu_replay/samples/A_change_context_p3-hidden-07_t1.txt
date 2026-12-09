@@ -1,0 +1,62 @@
+# p3-hidden-07__PRISM_GW_M__801, turn 1, prism_change_context {"symbol": "scrapy.spiders.crawl.Rule"}, 1493 tokens (output)
+# Change context: `scrapy.spiders.crawl.Rule` (class, scrapy/spiders/crawl.py:63-95)
+Contract:
+  63	class Rule:
+Code (lines 64-95, after the header above):
+64	    def __init__(
+65	        self,
+66	        link_extractor: LinkExtractor | None = None,
+67	        callback: CallbackT | str | None = None,
+68	        cb_kwargs: dict[str, Any] | None = None,
+69	        follow: bool | None = None,
+70	        process_links: ProcessLinksT | str | None = None,
+71	        process_request: ProcessRequestT | str | None = None,
+72	        errback: Callable[[Failure], Any] | str | None = None,
+73	    ):
+74	        self.link_extractor: LinkExtractor = link_extractor or _default_link_extractor
+75	        self.callback: CallbackT | str | None = callback
+76	        self.errback: Callable[[Failure], Any] | str | None = errback
+77	        self.cb_kwargs: dict[str, Any] = cb_kwargs or {}
+78	        self.process_links: ProcessLinksT | str = process_links or _identity
+79	        self.process_request: ProcessRequestT | str = (
+80	            process_request or _identity_process_request
+81	        )
+82	        self.follow: bool = follow if follow is not None else not callback
+83	
+84	    def _compile(self, spider: Spider) -> None:
+85	        # this replaces method names with methods and we can't express this in type hints
+86	        self.callback = cast("CallbackT", _get_method(self.callback, spider))
+87	        self.errback = cast(
+88	            "Callable[[Failure], Any]", _get_method(self.errback, spider)
+89	        )
+90	        self.process_links = cast(
+91	            "ProcessLinksT", _get_method(self.process_links, spider)
+92	        )
+93	        self.process_request = cast(
+94	            "ProcessRequestT", _get_method(self.process_request, spider)
+95	        )
+Needs from its module (what a copy elsewhere must import): imports `Any` (from typing import TYPE_CHECKING, Any, TypeAlias, TypeVar, cast), `Callable` (from collections.abc import AsyncIterator, Awaitable, Callable), `LinkExtractor` (from scrapy.linkextractors import LinkExtractor), `Spider` (from scrapy.spiders import Spider), `cast` (from typing import TYPE_CHECKING, Any, TypeAlias, TypeVar, cast); module names `_default_link_extractor` (assigned at line 60), `_get_method` (defined at line 50), `_identity` (defined at line 42), `_identity_process_request` (defined at line 46)
+Used by: 10 caller(s) and 9 other use(s) (imports, type use, values):
+  - `tests.test_spider_crawl.TestCrawlSpider._CrawlSpider` (tests/test_spider_crawl.py:46) [test]: uses the result in an expression
+  - `tests.test_spider_crawl.TestCrawlSpider._CrawlSpider#12` (tests/test_spider_crawl.py:310) [test]: uses the result in an expression
+  - `tests.test_spider_crawl.TestCrawlSpider._CrawlSpider#13` (tests/test_spider_crawl.py:332) [test]: uses the result in an expression
+  - `tests.test_spider_crawl.TestCrawlSpider._CrawlSpider#2` (tests/test_spider_crawl.py:66) [test]: uses the result in an expression; passes 1 positional argument, keywords `process_links`
+  - `tests.test_spider_crawl.TestCrawlSpider._CrawlSpider#3` (tests/test_spider_crawl.py:89) [test]: uses the result in an expression; passes 1 positional argument, keywords `process_links`
+  - `tests.test_spider_crawl.TestCrawlSpider._CrawlSpider#4` (tests/test_spider_crawl.py:112) [test]: uses the result in an expression; passes 1 positional argument, keywords `process_links`
+  - `tests.test_spider_crawl.TestCrawlSpider._CrawlSpider#5` (tests/test_spider_crawl.py:139) [test]: uses the result in an expression; passes 1 positional argument, keywords `process_request`
+  - `tests.test_spider_crawl.TestCrawlSpider._CrawlSpider#6` (tests/test_spider_crawl.py:165) [test]: uses the result in an expression; passes 1 positional argument, keywords `process_request`
+  - `tests.test_spider_crawl.TestCrawlSpider._CrawlSpider#7` (tests/test_spider_crawl.py:193) [test]: uses the result in an expression; passes 1 positional argument, keywords `process_request`
+  - `tests.test_spider_crawl.TestCrawlSpider._CrawlSpider#8` (tests/test_spider_crawl.py:217) [test]: uses the result in an expression; passes 1 positional argument, keywords `process_request`
+  - import/export in `scrapy.spiders` (scrapy/spiders/__init__.py:186,193)
+  - annotation in `scrapy.spiders.crawl.CrawlSpider` (scrapy/spiders/crawl.py:99,100)
+  - import in `tests.spiders` (tests/spiders.py:21)
+  - import in `tests.test_spider_crawl` (tests/test_spider_crawl.py:13)
+  - call in `tests.spiders.CrawlSpiderWithAsyncCallback` (tests/spiders.py:509)
+  - call in `tests.spiders.CrawlSpiderWithAsyncGeneratorCallback` (tests/spiders.py:525)
+  - call in `tests.spiders.CrawlSpiderWithErrback` (tests/spiders.py:541)
+  - call in `tests.spiders.CrawlSpiderWithParseMethod` (tests/spiders.py:481)
+  - call in `tests.spiders.CrawlSpiderWithProcessRequestCallbackKeywordArguments` (tests/spiders.py:586)
+Impact: 21 transitive caller(s) (1 hop: 10, 2 hops: 11); tests that reach it: 21.
+Every place to change, each as an editable statement: prism_find_references("scrapy.spiders.crawl.Rule").
+
+PRISM gateway: `scrapy.spiders.crawl.Rule` is used at 22 place(s) in 4 file(s); 0 other line(s) use the name `Rule` for other objects. prism_find_references("scrapy.spiders.crawl.Rule") lists every one of its uses, each at its line.

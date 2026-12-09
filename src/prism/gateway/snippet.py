@@ -90,6 +90,29 @@ def snippet(text: str, line: int, max_lines: int = 4) -> dict:
     return {"lo": lo, "hi": hi, "lines": lines, "cut": (hi - lo + 1) - len(lines), "hint": hint}
 
 
+def line_hint(text: str, line: int) -> str:
+    """The unique-target hint for one line as the file holds it (indentation included), as `edit_file` counts it."""
+    src = text.splitlines()
+    if not 0 < line <= len(src) or not src[line - 1].strip():
+        return ""
+    raw = src[line - 1]
+    starts = occurrences(text, raw)
+    here = sum(len(x) + 1 for x in src[:line - 1])
+    if len(starts) > 1 and here in starts:
+        return f"this line occurs {len(starts)} times in the file; it is occurrence {starts.index(here) + 1}"
+    return ""
+
+
+def one_line(text: str, line: int, label: str = "", indent: str = "  ") -> str:
+    """A place in one line: `line N [label]`, then the line as the file holds it in read_file's format (number, tab,
+    text with its indentation), and the hint for exactly that line."""
+    src = text.splitlines()
+    raw = src[line - 1] if 0 < line <= len(src) else "(line no longer in the file)"
+    hint = line_hint(text, line)
+    return (f"{indent}line {line}" + (f" [{label}]" if label else "") + (f"  ({hint})" if hint else "")
+            + f"\n{indent}  {line}\t{raw}")
+
+
 def render(rel: str, snip: dict, label: str = "", indent: str = "  ", show_path: bool = True) -> list[str]:
     """Lines for one place: a header `path:lo-hi [label]` (`lines lo-hi` under a file heading), the numbered lines
     (read_file's format: number, tab, text), the cut and the hint."""

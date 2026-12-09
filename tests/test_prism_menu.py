@@ -195,3 +195,10 @@ def test_runner_switches_the_menu_on_for_its_arm_only():
     g = G()
     R.menu_gateway(g)
     assert g.exact_fix and g.live_worklist
+
+
+def test_one_line_form_keeps_indentation_and_counts_that_exact_line():
+    src = "def f():\n    if x:\n        if x:\n            pass\n    if x:\n        pass\n"
+    out = sn.one_line(src, 5)
+    assert "5\t    if x:" in out and "occurrence 3" in out and "3 times" in out   # edit_file counts substrings (line 3 too)
+    assert sn.line_hint(src, 1) == ""
