@@ -40,3 +40,23 @@ comes from an unrelated StarRocks change in the answer-key commit: `partitionedb
 
 **Runs on record:** every bd-delete-07 run fails `test_partition`, **18 of 18**: V1 breadth 6, V2 breadth 6, V3
 Stage B 6, in both arms. Some also fail `test_ddl`.
+
+## `p3-hidden-07` (flagged 2026-12-09; kept in the study, fixed in `tasks_v4.json`)
+
+**The defect.** The task renames class `scrapy.spiders.crawl.Rule`. The answer key covers 4 files. It misses two
+places outside the code graph that use the same class:
+- the spider template `scrapy/templates/spiders/crawl.tmpl` (lines 3, 11);
+- spider source held in strings in `tests/test_command_parse.py` (lines 31, 164, 165, 184).
+
+The scored tests are 4 downloader-middleware files, so a rename that breaks both places is scored resolved.
+
+**Runs on record (V3 main study):** all 3 PRISM_GW_C runs were scored resolved. The quality evaluator's A2 check shows
+29 repo tests in `tests/test_command_parse.py` that passed at START and failed at FINAL in each of them.
+
+**Fix (`harness/experiments/r4/breadth/make_tasks_v4.py`, for the next study; `tasks.json` stays frozen):**
+- the 29 tests are added to `pass_to_pass` and the file to `tests_run`;
+- the 6 places are required `text_places`, checked by `runner.score` (`r4/text_places.py`);
+- their files are added to `gold_files`.
+
+**Reading the V3 result:** report p3-hidden-07 with "solved and clean" (`docs/r4/main_v3/report_tables.py`). By
+that measure PRISM_GW_C has 0 of 3, not 3 of 3.

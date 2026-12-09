@@ -175,6 +175,13 @@ def score(task: dict, work: str, env, start_tree: str | None = None) -> dict:
         chk = check(task["derived"], work)
         res["derived_check"] = {"ok": chk["ok"], "remaining": chk["remaining"], "problems": chk["problems"]}
         res["resolved"] = res["resolved"] and chk["ok"]
+    # The next study's task version (`tasks_v4.json`, `r4/text_places.py`): code outside the Python files that names
+    # the target (stubs, templates, code in strings) must change with it. Tasks without the key score as before.
+    if task.get("text_places"):
+        from harness.experiments.r4.text_places import check as text_check
+        tchk = text_check(task, work)
+        res["text_places_check"] = tchk
+        res["resolved"] = res["resolved"] and tchk["ok"]
     res["fail_to_pass_passed"] = sum(1 for g, s in outcomes.values() if g == "fail_to_pass" and s == "passed")
     res["pass_to_pass_broken"] = sum(1 for g, s in outcomes.values() if g == "pass_to_pass" and s != "passed")
     return res
@@ -231,8 +238,8 @@ def _restore(work: str, tree: str, files: list[str]) -> None:
 #: POC 2 amendment 1: the only arms that construct PRISM's historical snapshot (and get `prism_find_references`'
 #: fallback to it), on deletion tasks. Every POC 2 arm's end state is measured afterwards by a separate process
 #: (`r4/history_eval.py`), the same way for all three; BASELINE_LSP's run never constructs or holds a snapshot.
-HISTORY_ARMS = ("PRISM_LSP", "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E")     # Phase 3b's variants are PRISM_GW here
-HISTORY_MEASURED = ("BASELINE_LSP", "PRISM_LSP", "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E")
+HISTORY_ARMS = ("PRISM_LSP", "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M")     # Phase 3b's variants are PRISM_GW here
+HISTORY_MEASURED = ("BASELINE_LSP", "PRISM_LSP", "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M")
 
 
 def history_record(snapshot) -> dict:
@@ -247,6 +254,13 @@ def history_record(snapshot) -> dict:
         out["error"] = str(exc)
     out["snapshot"] = dict(snapshot.stats)
     return out
+
+
+def menu_gateway(gateway) -> None:
+    """The PRISM_GW_M arm's gateway: PRISM_GW_C's (the exact replacement after a refused edit) with the live worklist
+    (docs/r4/TOOL_MENU_AUDIT.md). Every other arm's gateway is built as before."""
+    gateway.exact_fix = True
+    gateway.live_worklist = True
 
 
 def run_task(task: dict, version: str, seed: int, clone: str, out: str, cache: str, model, turn_cap: int,
@@ -350,8 +364,11 @@ def run_task(task: dict, version: str, seed: int, clone: str, out: str, cache: s
                     gateway.enable_families(task["prompt"])
                 if hv.version >= 2:                           # R1/R2 (PRISM gateway arms only): see Gateway.__init__
                     gateway.stall_on_refusal, gateway.uncertainty = False, True
+                if version == "PRISM_GW_M":                   # the tool-menu arm (`menu_gateway`)
+                    menu_gateway(gateway)
                 stage = "loop"
             layer.keep_indent = version == "PRISM_GW_E"       # Phase 3b arm E: PRISM's printed lines keep their indentation
+            layer.menu = version == "PRISM_GW_M"              # the tool-menu arm: the 3 tools' outputs
             summary = AgentRun(agent_task, version, seed, model, shared, layer, TOKENIZER, turn_cap, plan=plan,
                                gate=gate, ledger=progress, record_full=record_full, hygiene=hygiene,
                                compact=compact, feedback=feedback, guards=guards, gateway=gateway,
@@ -415,7 +432,7 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
     p.add_argument("task")
     p.add_argument("version", choices=("PRISM", "BASELINE", "INJECTED", "PRISM_ONLY", "BASELINE_LSP", "PRISM_LSP",
-                                       "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E"))
+                                       "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M"))
     p.add_argument("seed", type=int)
     p.add_argument("--clone", required=True)
     p.add_argument("--out", required=True)

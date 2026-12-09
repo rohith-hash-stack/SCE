@@ -379,6 +379,13 @@ class Gateway:
         # discovery limits for the target, recorded at the start in every gateway (no effect unless `uncertainty`)
         self.possible: dict[str, dict[int, dict]] = {}
         self.limits: list[dict] = []
+        # The PRISM_GW_M arm (docs/r4/TOOL_MENU_AUDIT.md), off by default: one live worklist instead of a list after
+        # every edit. With `live_worklist`, an applied edit gets one short line (the uncertainty note only the first
+        # time); the places themselves are in `status()`, which the harness appends to the newest message every turn
+        # (rebuilt, never kept in the history), each as its current statement with a unique-target hint.
+        self.live_worklist = False
+        self.edits_applied = 0
+        self._disclaimed = False
         self._start(prompt)
         self.start_places = [f"{f}:{ln}" for f, ln in self.pending()] if families else []
 
@@ -881,6 +888,7 @@ class Gateway:
                 self._remap_possible(f, self._snap[f], now)
             applied = True
             self.since_edit = 0
+            self.edits_applied += 1
         elif not blocked:
             self.since_edit += 1
         if not blocked and tool in QUERY_TOOLS:
@@ -903,7 +911,20 @@ class Gateway:
         self._tick(tool, args, applied, len(pend), self._confirmed)
         if blocked:
             return ""
-        if applied and str(args.get("path", "")).endswith(".py"):
+        if applied and str(args.get("path", "")).endswith(".py") and self.live_worklist:
+            chg = self.changed() if self.family != "delete" else []
+            if pend or chg:                               # one short line; the places are in the live worklist
+                msg = (f"{PREFIX}{len(pend)} place(s) left" + (f", {len(chg)} look-alike(s) to restore" if chg else "")
+                       + " (live worklist at the end of the prompt).")
+            else:
+                msg = PREFIX + self._phrase(0) + "."
+            if self.uncertainty and not self._disclaimed:
+                self._disclaimed = True
+                msg += "\n" + self._uncertainty_text()
+            self._add(turn, "worklist", msg, places=pend, lookalikes=chg)
+            self._note_uncertainty()
+            extra.append(msg)
+        elif applied and str(args.get("path", "")).endswith(".py"):
             chg = self.changed() if self.family != "delete" else []
             msg = PREFIX + self._phrase(len(pend))
             msg += (":\n" + self._listing(pend)) if pend else "."
@@ -936,7 +957,9 @@ class Gateway:
             what = (f"{len(pend)} place(s) still use `{self.leaf}` for `{self.target}`" if self.family == "rename" else
                     self._phrase(len(pend)))
             msg = (f"{PREFIX}no change has been made for {self.since_edit} call(s); {what}. Next:\n"
-                   f"{self._listing(pend[:5])}")
+                   f"{self._listing(pend[:5])}") if not self.live_worklist else (
+                f"{PREFIX}no change has been made for {self.since_edit} call(s); {what}. The live worklist at the "
+                f"end of the prompt shows each place as it reads now; the next is {pend[0][0]}:{pend[0][1]}.")
             self._add(turn, "stall", msg, places=pend[:5])
             extra.append(msg)
         if self.exact_fix and self.family == "rename" and tool == "edit_file" and \
@@ -945,6 +968,52 @@ class Gateway:
             if note:
                 extra.append(note)
         return ("\n\n" + "\n\n".join(extra)) if extra else ""
+
+    # ------------------------------------------------------------------ PRISM_GW_M: the live worklist
+    LIVE_FULL, LIVE_LINES = 6, 20
+
+    def status(self) -> str:
+        """The live worklist (`live_worklist` only): the places still pending, each as its current statement with a
+        unique-target hint (the first `LIVE_FULL`), then one line each (up to `LIVE_LINES`); look-alikes changed;
+        open possible references. Shown once the agent has asked for the references or applied an edit. Empty when
+        there is nothing to show."""
+        if not self.live_worklist or self.target is None or not (self.refs_asked or self.edits_applied):
+            return ""
+        from prism.gateway import snippet as sn
+        pend = self.pending()
+        chg = self.changed() if self.family != "delete" else []
+        poss = self.open_possible() if self.uncertainty else []
+        if not (pend or chg):
+            return ""
+        out = [f"PRISM live worklist (rebuilt every turn; earlier lists are out of date): {self._phrase(len(pend))}"
+               + (":" if pend else ".")]
+        shown_file = None
+        for i, (f, line) in enumerate(pend[: self.LIVE_LINES]):
+            if line == 0:
+                out.append(f"  {f}: `{self.move['name']}` is not defined there yet")
+                continue
+            text = self._text(f) or ""
+            snip = sn.snippet(text, line, max_lines=3)
+            if f != shown_file:
+                out.append(f"{f}")
+                shown_file = f
+            if i < self.LIVE_FULL:
+                out += sn.render(f, snip, show_path=False)
+            else:
+                first = snip["lines"][0][1].strip()[:110] if snip["lines"] else ""
+                out.append(f"  line {line}: {first}" + (f"  ({snip['hint']})" if snip["hint"] else ""))
+        if len(pend) > self.LIVE_LINES:
+            out.append(f"  ... and {len(pend) - self.LIVE_LINES} more")
+        if chg:
+            out.append(f"{len(chg)} use(s) of `{self.leaf}` that belong to other objects were changed (restore them):")
+            out.append(self._listing(chg))
+        if poss:
+            out.append(f"{len(poss)} possible reference(s) PRISM could not confirm (not counted above; check each):")
+            for f, ln, e in poss[:5]:
+                t = (self._text(f) or "").splitlines()
+                src = self._shown(t[ln - 1]) if 0 < ln <= len(t) else "(line removed)"
+                out.append(f"  {f}:{abs(ln)}: {src}  [{e['reason']}{'; changed' if e['edited'] else ''}]")
+        return "\n".join(out)
 
     # ------------------------------------------------------------------ arm C: the exact replacement
     def _exact_fix(self, turn: int, args: dict, output: str) -> str | None:

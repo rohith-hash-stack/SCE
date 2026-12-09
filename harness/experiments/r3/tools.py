@@ -63,6 +63,11 @@ class ToolLayer:
         # their own leading spaces and tabs (`shown_line`). Off in every other arm, where they are printed stripped, as
         # before. The deletion-only historical answers are never affected.
         self.keep_indent = False
+        # The PRISM_GW_M arm only (docs/r4/TOOL_MENU_AUDIT.md): the 3-tool menu's outputs. `prism_find_references`
+        # gives each place as its whole editable statement and the text mentions (`prism.gateway.text_mentions`);
+        # `prism_change_context` is the slim, contract-first answer; `prism_read_code` takes `path:line` of a place.
+        # Off in every other arm, whose outputs are unchanged.
+        self.menu = False
         self._ctx_builder = None
         self._key = None
         self._tok = None
@@ -148,7 +153,9 @@ class ToolLayer:
 
     def _prism_change_context(self, symbol: str) -> str:
         from prism.mcp import server
-        out = self._mcp(server.prism_change_context, symbol=symbol, budget_tokens=CAP_TOKENS, include_tests=False)
+        if self.menu:
+            return self._menu_change_context(symbol)
+        out =self._mcp(server.prism_change_context, symbol=symbol, budget_tokens=CAP_TOKENS, include_tests=False)
         return out["context"]
 
     def _prism_blast_radius(self, symbol: str) -> str:
@@ -187,7 +194,7 @@ class ToolLayer:
         out = self._mcp(server.prism_ask, question=question, top_k=10)
         return json.dumps(out, indent=1, sort_keys=True, default=str)
 
-    def _prism_read_code(self, symbol: str) -> str:
+    def _prism_read_code(self, symbol: str | None = None, target: str | None = None) -> str:
         """The exact code of one indexed definition, as its file holds it: every line (blank lines and indentation
         kept), each numbered as `read_file` numbers it (the number, a tab, the text), so the text can be copied into
         `edit_file`'s `old` as is.
@@ -198,6 +205,11 @@ class ToolLayer:
         file). The bytes are the shadow's (what PRISM may show, R3-5): for a file the agent has not left unparsable,
         the same bytes as the working file."""
         from prism.mcp import server
+        symbol = symbol if symbol is not None else target   # PRISM_GW_M names the parameter `target`
+        if symbol is None:
+            raise ToolError("prism_read_code needs `target` (a qualified name or path:line)")
+        if self.menu:
+            return self._menu_read_code(symbol)
         b, root = self.wi.builder, self.wi.shadow
         target = symbol.strip().strip("`")
         path, _, line = target.rpartition(":")
@@ -344,6 +356,8 @@ class ToolLayer:
             if self.history is None:
                 raise
             return self._historical_references(symbol, exc)        # POC 2 amendment 1: pull only, deletions only
+        if self.menu:
+            return self._menu_find_references(d)
         q, sym, leaf, rows, possible, truncated = (d["target"], d["sym"], d["leaf"], d["rows"], d["possible"],
                                                    d["truncated"])
         root, own = self.wi.shadow, d["file"]
@@ -464,6 +478,252 @@ class ToolLayer:
                 "possible": possible, "truncated": truncated,
                 "possible_reasons": {(f, line): reasons.get((f, line), POSSIBLE_REASON) for (f, line, _c) in possible},
                 "limits": discovery_limits(b, q)}
+
+    # ------------------------------------------------------------------ PRISM_GW_M: the 3-tool menu's outputs
+    def _work_text(self, rel: str) -> str | None:
+        """A file's current text: the working tree's (edits included), else the shadow's."""
+        for base in ([self.shared.work] if self.shared is not None else []) + [self.wi.shadow]:
+            p = os.path.join(base, rel)
+            if os.path.isfile(p):
+                with open(p, "rb") as fh:
+                    return fh.read().decode("utf8", "replace")
+        return None
+
+    def _toks(self, text: str) -> int:
+        return len(self._tok.encode(text).ids) if self._tok is not None else len(text) // 4
+
+    def _menu_find_references(self, d: dict) -> str:
+        """Every place as its whole statement, as the file holds it now, with a unique-target hint; possible calls
+        apart; then the text mentions the code graph does not resolve (`prism.gateway.text_mentions`)."""
+        from prism.gateway import snippet as sn
+        from prism.gateway import text_mentions as tm
+        q, sym, leaf, rows, possible = d["target"], d["sym"], d["leaf"], d["rows"], d["possible"]
+        by_file: dict[str, dict[tuple[int, int], list]] = {}
+        texts: dict[str, str] = {}
+        for (f, line, _col), (label, where) in rows.items():
+            texts.setdefault(f, self._work_text(f) or "")
+            snip = sn.snippet(texts[f], line)
+            key = (snip["lo"], snip["hi"])
+            by_file.setdefault(f, {}).setdefault(key, [snip, [], where])[1].append(self._ref_label(label.split(" ")[0])
+                                                                                     + label[len(label.split(" ")[0]):])
+        files = sorted(by_file, key=lambda f: (self._is_test(f), f))
+        n = len(rows) - 1
+        counts: dict[str, int] = {}
+        for (label, _w) in rows.values():
+            if label != "definition":
+                k = self._ref_label(label.split(" ")[0])
+                counts[k] = counts.get(k, 0) + 1
+        tests = sum(1 for (f, _l, _c), (lab, _w) in rows.items() if self._is_test(f) and lab != "definition")
+        out = [f"`{q}` ({sym.kind}, {d['file']}:{d['def_line']}): {n} reference(s) in "
+               f"{len([f for f in files if any(lab != ['definition'] for _s, lab, _w in by_file[f].values())])} "
+               "file(s) (" + ", ".join(f"{k} {v}" for k, v in sorted(counts.items(), key=lambda kv: -kv[1]))
+               + f"); {tests} in test files.",
+               "Each place is its whole statement as the file holds it now (line number, tab, text): copy the text "
+               "after the tab as edit_file's `old`."]
+        budget, compact = int(CAP_TOKENS * 0.62), False
+        used = self._toks("\n".join(out))
+        for f in files:
+            out.append(f + (" [test]" if self._is_test(f) else ""))
+            for (lo, _hi), (snip, labels, where) in sorted(by_file[f].items()):
+                lab = ", ".join(dict.fromkeys(labels)) + f" in `{where}`"
+                block = sn.render(f, snip, lab, show_path=False) if not compact else [
+                    f"  {f}:{lo} [{lab}]: " + (snip["lines"][0][1].strip()[:120] if snip["lines"] else "")
+                    + (f"  ({snip['hint']})" if snip["hint"] else "")]
+                cost = self._toks("\n".join(block))
+                if not compact and used + cost > budget:
+                    compact = True
+                    out.append("  (the remaining places, one line each; prism_read_code(\"path:line\") gives any "
+                               "one as its whole statement)")
+                    block = [f"  {f}:{lo} [{lab}]: " + (snip["lines"][0][1].strip()[:120] if snip["lines"] else "")
+                             + (f"  ({snip['hint']})" if snip["hint"] else "")]
+                    cost = self._toks("\n".join(block))
+                out += block
+                used += cost
+        if d["truncated"]:
+            out.append(f"(and {d['truncated']} more use(s) inside the definitions above; their lines were not kept)")
+        if possible:
+            out.append(f"Possible references ({len(possible)}): calls of `{leaf}` on a receiver whose type PRISM could "
+                       f"not determine, matched by name only - not counted above; check each:")
+            reasons = d.get("possible_reasons") or {}
+            for (f, line, _c), (_label, where) in sorted(possible.items())[:SEARCH_MAX_LINES]:
+                lines = (self._work_text(f) or "").splitlines()
+                text = lines[line - 1].strip()[:140] if 0 < line <= len(lines) else ""
+                why = reasons.get((f, line))
+                out.append(f"  {f}:{line} in `{where}`: {text}" + (f"  [{why}]" if why and why != POSSIBLE_REASON else ""))
+        for lim in d.get("limits") or ():
+            out.append(f"Discovery limit: {lim['text']}.")
+        listed = {(f, line) for (f, line, _c) in [*rows, *possible]}
+        base = self.shared.work if self.shared is not None else self.wi.shadow
+        owner = q.rsplit(".", 2)[-2] if sym.kind == "method" and q.count(".") >= 2 else None
+        try:
+            m = tm.mentions(base, d["file"], leaf, owner, listed)
+            out += tm.render(leaf, m)
+        except Exception as exc:  # noqa: BLE001 - a text pass that fails never hides the references
+            out.append(f"(text mentions not available: {type(exc).__name__})")
+        return "\n".join(out)
+
+    def _menu_read_code(self, target: str) -> str:
+        """A qualified name: that definition's code. `path:line`: the definition starting there, else the whole
+        statement holding that line (from the working file, edits included) with the definition it is in and a
+        unique-target hint. A path: the whole file."""
+        from prism.gateway import snippet as sn
+        b = self.wi.builder
+        t = target.strip().strip("`")
+        path, _, line = t.rpartition(":")
+        if path and line.isdigit():
+            rel = path.replace("\\", "/").removeprefix("./")
+            text = self._work_text(rel)
+            if text is None:
+                raise ToolError(f"no file {rel}")
+            lines, n = text.splitlines(), int(line)
+            if not 1 <= n <= len(lines):
+                raise ToolError(f"{rel} has {len(lines)} lines; line {n} is outside it")
+            abs_path = os.path.join(self.wi.shadow, rel)
+            defs = [(s.line_range[1] - s.line_range[0], q, s) for q in b._def_nodes
+                    if (s := b.symbol_table.get(q)) is not None and os.path.abspath(s.file) == abs_path
+                    and s.line_range[0] <= n <= s.line_range[1]]
+            starts = [x for x in defs if x[2].line_range[0] == n or lines[n - 1].lstrip().startswith("@")
+                      and x[2].line_range[0] > n and x[2].line_range[0] - n < 4]
+            if starts:
+                return self._code_block(min(starts)[1])
+            snip = sn.snippet(text, n, max_lines=30)
+            where = f" in `{min(defs)[1]}`" if defs else ""
+            head = f"{rel}:{snip['lo']}-{snip['hi']}: the statement holding line {n}{where}" + (
+                f" ({snip['hint']})" if snip["hint"] else "")
+            return head + "\n" + "\n".join(f"{i}\t{raw}" for i, raw in snip["lines"]) + (
+                f"\n… ({snip['cut']} more line(s))" if snip["cut"] else "")
+        rel = t.replace("\\", "/").removeprefix("./")
+        if "/" in rel or rel.endswith((".py", ".pyi")):
+            text = self._work_text(rel)
+            if text is not None:
+                lines = text.splitlines()
+                return self._numbered(rel, lines, 1, len(lines), "whole file")
+        from prism.mcp import server
+        ctx = server._cache._entries.get(self._key)
+        try:
+            qname = server._resolve_seed_or_raise(ctx, t)
+        except Exception as exc:                                   # MCPError: unknown or ambiguous name
+            data = getattr(exc, "data", None) or {}
+            cands = data.get("candidates") if isinstance(data, dict) else None
+            msg = getattr(exc, "message", None) or str(exc)
+            root = self.wi.shadow
+            raise ToolError(msg.replace(root + os.sep, "").replace(root, ".")
+                            + (f"; candidates: {', '.join(cands)}" if cands else "")) from exc
+        return self._code_block(qname)
+
+    def _menu_change_context(self, symbol: str) -> str:
+        """The slim change context: contract first, then the code, what it needs from its module, who uses it (one
+        line each) and the impact counts. No repository overview, group summary, conventions or sibling code."""
+        import ast as _ast
+        from prism.gateway import snippet as sn
+        from prism.mcp import server
+        out = self._mcp(server.prism_change_context, symbol=symbol, budget_tokens=CAP_TOKENS, include_tests=True,
+                        format="json")
+        c = json.loads(out["context"])
+        q, rel, (lo, hi) = c["anchor"], c["file"], c["lines"]
+        sym = self.wi.builder.symbol_table.get(q)
+        kind = getattr(sym, "kind", "symbol")
+        text = self._work_text(rel) or ""
+        lines = text.splitlines()
+        res = [f"# Change context: `{q}` ({kind}, {rel}:{lo}-{hi})"]
+        if c.get("anchor_block_note"):
+            res.append(c["anchor_block_note"])
+        # 1. the contract: the header as the file holds it, and the exact return / raise / yield lines with their
+        # conditions (the digest's), so the behaviour to keep is read before the body
+        hl = lo
+        while hl < hi and hl <= len(lines) and lines[hl - 1].lstrip().startswith("@"):
+            hl += 1                                    # decorators: the header is the `def` / `class` after them
+        head = sn.snippet(text, hl, max_lines=8) if lines else {"lines": []}
+        if head["lines"] and hl > lo:
+            head["lines"] = [(i, lines[i - 1]) for i in range(lo, hl)] + head["lines"]
+        res.append("Contract:")
+        res += [f"  {n}\t{raw}" for n, raw in head["lines"]]
+        exits, stack = [], []
+        for dl in (c.get("anchor_digest") or "").splitlines():
+            ind = len(dl) - len(dl.lstrip())
+            s = dl.strip()
+            while stack and stack[-1][0] >= ind:
+                stack.pop()
+            if s.startswith("when ") or s.startswith("else") or s.startswith("for ") or s.startswith("while "):
+                stack.append((ind, s.rstrip(":")))
+                continue
+            m = re.match(r"L(\d+) (return|raise|yield|raises|returns)\b(.*)", s)
+            if m:
+                cond = " and ".join(x[1] for x in stack)
+                exits.append(f"  L{m.group(1)} {m.group(2)}{m.group(3)}" + (f"   [{cond}]" if cond else ""))
+        if kind == "class" and lines and hi - lo + 1 > 80:
+            meth = [f"  {i}\t{lines[i - 1]}" for i in range(lo, min(hi, len(lines)) + 1)
+                    if re.match(r"\s+(async\s+)?def \w+", lines[i - 1])]
+            if meth:
+                res.append("Methods:")
+                res += meth[:20] + ([f"  … {len(meth) - 20} more"] if len(meth) > 20 else [])
+        if exits:
+            res.append("Exits (exact lines; condition in brackets):")
+            res += exits[:14] + ([f"  … {len(exits) - 14} more"] if len(exits) > 14 else [])
+        # 2. the code
+        body_lo = (head["lines"][-1][0] + 1) if head["lines"] else lo      # the header is shown above
+        show_hi = min(hi, body_lo + 79, len(lines))
+        if lines and body_lo <= hi:
+            res.append(f"Code (lines {body_lo}-{hi}, after the header above):" if show_hi == hi else
+                       f"Code (lines {body_lo}-{show_hi} of {lo}-{hi}; prism_read_code(\"{rel}:LINE\") or read_file "
+                       f"for the rest):")
+            res += [f"{i}\t{lines[i - 1]}" for i in range(body_lo, show_hi + 1)]
+        # 3. what it needs from its module: the names its code uses that its module binds at the top level
+        try:
+            tree = _ast.parse(text)
+            top: dict[str, str] = {}
+            for node in tree.body:
+                if isinstance(node, (_ast.Import, _ast.ImportFrom)):
+                    for a in node.names:
+                        top[(a.asname or a.name).split(".")[0]] = _ast.get_source_segment(text, node) or ""
+                elif isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef, _ast.ClassDef)):
+                    top.setdefault(node.name, f"defined at line {node.lineno}")
+                elif isinstance(node, _ast.Assign):
+                    for tg in node.targets:
+                        if isinstance(tg, _ast.Name):
+                            top.setdefault(tg.id, f"assigned at line {node.lineno}")
+            body = "\n".join(lines[lo - 1:hi])
+            used = {nd.id for nd in _ast.walk(_ast.parse(_dedent(body))) if isinstance(nd, _ast.Name)}
+            leaf = q.rsplit(".", 1)[-1]
+            need = sorted(n for n in used if n in top and n != leaf)
+            if need:
+                imps = [n for n in need if not top[n].startswith(("defined", "assigned"))]
+                own = [n for n in need if n not in imps]
+                res.append("Needs from its module (what a copy elsewhere must import):"
+                           + (" imports " + ", ".join(f"`{n}` ({' '.join(top[n].split())[:70]})" for n in imps[:10])
+                              if imps else "")
+                           + (("; " if imps else " ") + "module names " + ", ".join(f"`{n}` ({top[n]})" for n in own[:10])
+                              if own else ""))
+        except (SyntaxError, ValueError):
+            pass
+        # 4. who uses it, one line each
+        callers = c.get("callers") or []
+        refs = c.get("references") or []
+        res.append(f"Used by: {len(callers)} caller(s) and {c.get('references_total', len(refs))} other use(s) "
+                   f"(imports, type use, values):")
+        for r in callers[:15]:
+            deps = r.get("dependencies") or []
+            line = deps[0]["line"] if deps else None
+            what = "; ".join(dict.fromkeys(x["text"] for x in deps if x.get("aspect") in ("result", "arguments",
+                                                                                           "errors")))[:200]
+            res.append(f"  - `{r['caller']}` ({r['file']}{f':{line}' if line else ''})"
+                       + (" [test]" if r.get("is_test") else "") + (f": {what}" if what else ""))
+        if len(callers) > 15:
+            res.append(f"  … {len(callers) - 15} more callers")
+        for r in refs[:10]:
+            ln = ",".join(str(x) for x in (r.get("lines") or [])[:4])
+            res.append(f"  - {'/'.join(r.get('kinds') or [])} in `{r.get('source')}` ({_relp(r.get('file'), self.wi.shadow)}"
+                       f"{':' + ln if ln else ''})")
+        if len(refs) > 10:
+            res.append(f"  … {len(refs) - 10} more other uses")
+        imp = c.get("impact") or {}
+        hops = imp.get("by_hop") or {}
+        res.append(f"Impact: {imp.get('transitive_callers', 0)} transitive caller(s)"
+                   + (" (" + ", ".join(f"{h} hop{'s' if str(h) != '1' else ''}: {v}" for h, v in sorted(
+                       hops.items(), key=lambda kv: int(kv[0]))) + ")" if hops else "")
+                   + f"; tests that reach it: {imp.get('tests_total', 0)}.")
+        res.append(f"Every place to change, each as an editable statement: prism_find_references(\"{q}\").")
+        return "\n".join(res)
 
     # ------------------------------------------------------------------ POC 2 amendment 1: historical references
     def _bld(self):
@@ -795,6 +1055,18 @@ class ToolLayer:
         marker = f"\n... [cut at {CAP_TOKENS:,} tokens]"
         keep = CAP_TOKENS - len(self._tok.encode(marker).ids)
         return self._tok.decode(ids[:keep]) + marker
+
+
+def _dedent(code: str) -> str:
+    """A definition's code, its common indentation removed (a method parses on its own)."""
+    import textwrap
+    return textwrap.dedent(code)
+
+
+def _relp(path: str | None, root: str) -> str:
+    if not path:
+        return "?"
+    return os.path.relpath(path, root) if os.path.isabs(path) else path
 
 
 def discovery_limits(builder, qualified_name: str) -> list[dict]:

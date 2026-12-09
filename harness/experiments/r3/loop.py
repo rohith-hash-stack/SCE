@@ -83,6 +83,36 @@ PRISM_DOC = {
                    "Read any file's lines (numbered; its current text, edits included), with the definitions in "
                    "them."),
 }
+# The PRISM_GW_M arm (docs/r4/TOOL_MENU_AUDIT.md, the user's decision 2026-12-09): PRISM_GW_C with PRISM's tools
+# consolidated into three, each with one job, described as "Use when / Returns / Do NOT use when", with every
+# parameter described. `prism_digest`, `prism_blast_radius` and `prism_new_function_context` are folded into
+# `prism_change_context`; `prism_search`'s labelling into `prism_find_references`' text mentions; `prism_ask` and
+# `prism_read` are dropped (`read_file` is the shared reader). The shared tools are unchanged.
+PRISM_MENU_DOC = {
+    "prism_change_context": ('{"symbol": str}',
+                             "Use when: before your first edit to a function or class (once per target). Returns: its "
+                             "contract (header, exact return/raise lines), code, names it needs from its module, each "
+                             "caller in one line, impact counts. Do NOT use: to list places to edit "
+                             "(prism_find_references) or to re-read code (read_file)."),
+    "prism_find_references": ('{"symbol": str}',
+                              "Use when: renaming, moving, deleting or changing the signature of something. Returns: "
+                              "every place to change, each as its whole current statement with line numbers and an "
+                              "`occurrence` hint when the text repeats; name-only matches apart; then text mentions "
+                              "the code graph cannot resolve (stubs, code in templates/strings/docs). Do NOT use: for "
+                              "free-text search (grep)."),
+    "prism_read_code": ('{"target": str}',
+                        "Use when: you need the exact current text of one definition or of one listed place to write "
+                        "an edit. Returns: that code with line numbers and an `occurrence` hint. Do NOT use: for text "
+                        "still visible above, or raw line ranges (read_file)."),
+}
+_SYMBOL_PARAM = {"type": "string", "description": "Qualified name, e.g. `pkg.module.Class.method`, or `path:line`."}
+_TARGET_PARAM = {"type": "string", "description": "Qualified name, or `path:line` of a listed place, e.g. "
+                 "`pkg/mod.py:447`."}
+MENU_PARAM_SCHEMAS = {
+    "prism_change_context": ({"symbol": _SYMBOL_PARAM}, ["symbol"]),
+    "prism_find_references": ({"symbol": _SYMBOL_PARAM}, ["symbol"]),
+    "prism_read_code": ({"target": _TARGET_PARAM}, ["target"]),
+}
 BASELINE_DOC = {
     "related_code": ('{"query": str}', "The functions a keyword search over the repository ranks highest, as code."),
 }
@@ -166,17 +196,21 @@ PARAM_SCHEMAS = {
 # injected up front, and the same tools). BASELINE has `related_code` instead.
 # PRISM_ONLY (Phase 2 D3; support only, run only under its own pre-registration): PRISM's tools with `prism_search`
 # and `prism_read` in place of `grep` and `read_file`, to test whether PRISM can replace standard search.
-PRISM_ARMS = ("PRISM", "INJECTED", "PRISM_ONLY", "PRISM_LSP", "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E")
+PRISM_ARMS = ("PRISM", "INJECTED", "PRISM_ONLY", "PRISM_LSP", "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M")
 ARMS = ("PRISM", "BASELINE", "INJECTED", "PRISM_ONLY", "BASELINE_LSP", "PRISM_LSP", "PRISM_GW", "PRISM_GW_C",
-        "PRISM_GW_E")
+        "PRISM_GW_E", "PRISM_GW_M")
 #: Phase 3b's two variants of PRISM_GW (AMENDMENTS "Phase 3b"). Each is PRISM_GW with one switch on, and is PRISM_GW
 #: everywhere else: the same prompt, tools and flags (`base_version`).
 #: - PRISM_GW_C (arm C): after a refused `edit_file`, the gateway adds the exact replacement for the nearest pending
 #:   place in that file (`Gateway(exact_fix=True)`).
 #: - PRISM_GW_E (arm E): PRISM's printed source lines keep their own indentation (`ToolLayer.keep_indent`,
 #:   `Gateway(keep_indent=True)`).
-GW_VARIANTS = {"PRISM_GW_C": "PRISM_GW", "PRISM_GW_E": "PRISM_GW"}
-GW_ARMS = ("PRISM_GW", "PRISM_GW_C", "PRISM_GW_E")
+#: - PRISM_GW_M (the tool-menu arm, docs/r4/TOOL_MENU_AUDIT.md): PRISM_GW_C with the 3-tool menu (`PRISM_MENU_DOC`),
+#:   the menu's outputs (`ToolLayer.menu`) and the gateway's live worklist (`Gateway.live_worklist`, appended to the
+#:   newest message every turn). Its prompt differs from PRISM_GW's only in the tool list.
+GW_VARIANTS = {"PRISM_GW_C": "PRISM_GW", "PRISM_GW_E": "PRISM_GW", "PRISM_GW_M": "PRISM_GW"}
+GW_ARMS = ("PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M")
+MENU_ARMS = ("PRISM_GW_M",)
 PHASE3B_ARMS = ("PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "BASELINE_LSP")
 
 
@@ -196,6 +230,8 @@ REMOVED_SHARED = {"PRISM_ONLY": ("read_file", "grep")}
 
 
 def index_doc(version: str) -> dict:
+    if version in MENU_ARMS:
+        return dict(PRISM_MENU_DOC)
     version = base_version(version)
     if version == "BASELINE_LSP":
         return dict(LSP_DOC)
@@ -221,7 +257,8 @@ def native_tools(version: str, guards: bool = False, line_edit: bool = False) ->
     docs = {**shared_doc(version, guards, line_edit), **index_doc(version)}
     out = []
     for name, (_sig, what) in docs.items():
-        props, required = PARAM_SCHEMAS[name]
+        props, required = (MENU_PARAM_SCHEMAS if version in MENU_ARMS and name in MENU_PARAM_SCHEMAS
+                           else PARAM_SCHEMAS)[name]
         if guards and name == "edit_file":
             props = {**props, "occurrence": {"type": ["integer", "null"]}}
         out.append({"type": "function", "function": {
@@ -845,6 +882,11 @@ class AgentRun:
                     end = "turn_cap"
                     break
                 tail = self.ledger.render(turn + 1) if self.ledger is not None and history else ""
+                ledger_tail, status_tail = tail, ""
+                if self.gateway is not None and getattr(self.gateway, "live_worklist", False) and history:
+                    status_tail = self.gateway.status()   # PRISM_GW_M: the live worklist, rebuilt every turn
+                    if status_tail:
+                        tail = (tail + "\n\n" + status_tail) if tail else status_tail
                 shown, compaction = history, None
                 if self.compact:                                     # Phase 1 item 2: before the window rule
                     from harness.experiments.r3.compaction import REFERENCE_TOOLS, compact
@@ -1019,7 +1061,9 @@ class AgentRun:
                            **{k: v for k, v in res.items() if k != "output"})
                 if self.ledger is not None:
                     self.ledger.update(turn, tool, args, res["output"], res.get("gate"))
-                    rec["ledger"] = tail
+                    rec["ledger"] = ledger_tail
+                if status_tail:
+                    rec["gateway_status"] = status_tail
                 if self.breaker is not None:
                     self._after_v3(tool, args, res, blocked, v3_before, v3_state, rec, history)
                 log.write(json.dumps(rec) + "\n")
