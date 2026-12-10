@@ -9,7 +9,7 @@ Checks (each PASS / FAIL, with the numbers):
 2. completeness and crashes: 60 runs scored, none exited with an error on its last attempt (`pilot_runs.jsonl`), no
    STOPPED.json; PRISM_GW_M with 0 crashed runs;
 3. PRISM_GW_M's budget against the offline replay: tokens per turn (all tokens a run used over its turns, pooled)
-   within 15% of the replay's 6,998, and 0 cut tool outputs (`outputs_cut`, and `prism_change_context` answers with
+   within 15% of the replay's 7,085 (amendment 1; first pin 6,998), and 0 cut tool outputs (`outputs_cut`, and `prism_change_context` answers with
    `output_cut` in the turn log);
 4. p3-hidden-07, seed 901, both arms: the grader's text-place check ran (`score.text_places_check`), naming the 6
    required places;
@@ -40,7 +40,7 @@ from harness.experiments.r4 import rebaseline_report as RR  # noqa: E402
 PLAN = os.path.join(HERE, "plan.json")
 SHARDS = (1, 2)
 ARMS = ("BASELINE_LSP", "PRISM_GW_M")
-REPLAY_TOKENS_PER_TURN = 6998          # docs/r4/MENU_REPLAY.md, server scale, loop breaker included (first pin)
+REPLAY_TOKENS_PER_TURN = 7085          # AMENDMENT_1.md section 3, server scale, loop breaker included (first pin: 6998)
 TOLERANCE = 0.15
 TEXT_TASK, TEXT_PLACES = "p3-hidden-07", 6
 

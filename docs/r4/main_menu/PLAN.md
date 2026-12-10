@@ -1,5 +1,10 @@
 # Menu study: pre-registered plan (2026-12-09)
 
+> **Amendment 1 (2026-12-10, `AMENDMENT_1.md`):** a second pin (code `727926d3`) fixes two PRISM bugs found in
+> wave 1, lists text mentions in the live worklist, and replaces long code dumps with `file:line` outlines (a
+> hypothesis wave 1 tests). Wave 1 is re-run on it into `reports/r4/menu_main_p2_shard1..2`; the first runs are a
+> pilot. Where this file and the amendment differ, the amendment holds.
+
 **Approved:** by the user, 2026-12-09. The task file was chosen first ("Let's go with Option 1: `tasks_v4.json`").
 Then the plan: "Approved—go ahead with this plan: 1. Seeds confirmed: Use 901, 902, 903 (Wave 1 on 901, Wave 2 on
 902–903). 2. Commit & generate Wave 1 only … 3. Checkpoint before Wave 2 …".

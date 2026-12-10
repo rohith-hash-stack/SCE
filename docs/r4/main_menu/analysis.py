@@ -8,7 +8,8 @@ changed.** It reuses the breadth study's frozen functions (`harness/experiments/
 `estimate`, `distinct`, `signature`, `glmm`, `tasks_needed` and `write`, imported, not copied), with that module's
 treatment arm set to PRISM_GW_M:
 - `docs/r4/main_menu/plan.json`: 30 tasks (`tasks_v4.json`) × seeds 901–903 × 2 arms = 180 runs;
-- the results `reports/r4/menu_main_shard1..6/`;
+- the results `reports/r4/menu_main_p2_shard1..6/` (amendment 1: the second pin; the first pin's
+  `menu_main_shard1..2` are a pilot, never analysed);
 - the counting rule (`breadth/counting.py`): every planned run counts once at its last permitted attempt; `error` or
   missing = not resolved;
 - primary outcome `score.resolved` (for p3-hidden-07, this includes the grader's check of its 6 required text
@@ -24,7 +25,7 @@ treatment arm set to PRISM_GW_M:
 **Integrity, checked before anything is computed:**
 - the plan file's sha256 is the frozen one;
 - every shard's `progress.json` names the same code commit and the same config sha;
-- that commit's `harness` and `src` trees are the reviewed ones (those of fce29198).
+- that commit's `harness` and `src` trees are the reviewed ones (amendment 1: those of 727926d3).
 
 **Descriptive only, never in the decision** (§5.3 of the plan):
 - per family, per seed and per arm figures;
@@ -52,9 +53,9 @@ sys.path[:0] = [ROOT, os.path.join(ROOT, "src")]
 from harness.experiments.r4.breadth import main_analysis as MA  # noqa: E402
 
 PLAN = os.path.join(HERE, "plan.json")
-PLAN_SHA = "78c25a2df3eead021d697e351c17ad552542672f13b11d8f4538c42e5f4020dc"
-TREES = {"src": "d71e22c096a5576a87b4cc09eae12e127963a784", "harness": "3b87fa0f1eac5d105e258348999076c0cc56b021"}
-RESULTS = [os.path.join(ROOT, "reports", "r4", f"menu_main_shard{k}") for k in range(1, 7)]
+PLAN_SHA = "dadac5ca755b60bce4959a2e77c3768de34a0b028b7b91ae30167e0c3c39c2e9"   # amendment 1
+TREES = {"src": "5ec793ac0850dc3b376c4f8c06dc35f4d64e2c3b", "harness": "4a2db9dec25248c84f05101157842819bcd70476"}
+RESULTS = [os.path.join(ROOT, "reports", "r4", f"menu_main_p2_shard{k}") for k in range(1, 7)]   # amendment 1
 # the breadth analysis's functions read these module globals (write() names the treatment arm): set them here
 MA.ARMS = ("BASELINE_LSP", "PRISM_GW_M")
 MA.TREAT, MA.REF = "PRISM_GW_M", "BASELINE_LSP"
