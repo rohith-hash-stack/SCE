@@ -68,7 +68,7 @@ the analysis rule.
   - they stay there after the 22 code-graph places are done.
 - **Pointers:** 158 logged, so the follow-through code works. The replayed replies are the first pin's, so this
   offline figure says nothing about the hypothesis.
-- **Tests:** the menu tests pass, 19 of them, 6 new. The full test suite was run on this code before the cell was pinned to it; its result is in the cell's commit message.
+- **Tests:** the menu tests pass, 19 of them, 6 new. The full test suite on this code: 3,840 passed, 62 skipped, 17 xfailed, 1 failed. The failure is `test_index_cache_consistency::test_cache_hit_rehydrates_every_def_node` (PRISM's index cache, untouched here; a known flaky test from before this work). Run alone, it is xfailed as marked.
 
 ## 4. The hypothesis and how wave 1 informs it
 
