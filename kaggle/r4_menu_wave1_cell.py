@@ -1,5 +1,5 @@
 # ============================================================
-# PRISM MENU STUDY, WAVE 1 (docs/r4/main_menu/PLAN.md, pre-registered), one shard per Kaggle session.
+# PRISM MENU STUDY, WAVE 1 ON THE SECOND PIN (docs/r4/main_menu/PLAN.md and AMENDMENT_1.md), one shard per session.
 # 30 tasks (harness/experiments/r4/breadth/tasks_v4.json) x 3 seeds (901, 902, 903) x 2 arms (BASELINE_LSP,
 # PRISM_GW_M) = 180 runs, in 6 shards of 15 (task, seed) blocks = 30 runs. THIS CELL RUNS WAVE 1 ONLY: shards 1 and 2
 # (seed 901, 60 runs). Wave 2 (shards 3-6) gets its own cell after the wave 1 checkpoint (PLAN.md section 4.2).
@@ -7,13 +7,15 @@
 # order alternating (counterbalanced).
 #
 # Differences from kaggle/r4_v3_main_cell.py (the V3 main study), and only these:
-#   1. the code: commit b189a36a, whose src and harness trees are fce29198's (the PRISM_GW_M implementation and its
-#      offline replay), plus the plan, the frozen analysis and the wave 1 check (docs/r4/main_menu/).
+#   1. the code: commit 4cf9279d (amendment 1), whose src and harness trees are 727926d3's (PRISM_GW_M with the
+#      f-string fix, outline pointers, text mentions in the live worklist and pointer logging), plus the plan, the
+#      frozen analysis and the wave 1 check (docs/r4/main_menu/). The first pin (b189a36a) ran into
+#      reports/r4/menu_main_shard1..2: a pilot, never analysed.
 #   2. the arms: BASELINE_LSP and PRISM_GW_M (the 3-tool menu and the live worklist) instead of PRISM_GW_C.
 #   3. the tasks: tasks_v4.json (file and task list sha-checked) instead of the frozen tasks.json minus two.
 #   4. the run plan: seeds 901-903, 6 shards of 30 runs, from docs/r4/main_menu/plan.json; this cell accepts shards
 #      1 and 2 only.
-#   5. results go to reports/r4/menu_main_shard<SHARD_ID>.
+#   5. results go to reports/r4/menu_main_p2_shard<SHARD_ID>.
 # Everything else is the V3 main cell's: --harness-version 3, the model and its layers, Ollama 0.34.0 and its
 # environment, 2 x T4, Python 3.12.13 / uv 0.13.10, the tokenizer, the flags (--ledger --phase1 --raw-tools --feedback
 # --guards --edit-fix --gateway-families --record-final), turn cap 60, budget 1,000,000 tokens, the raw-template
@@ -22,7 +24,8 @@
 # SET SHARD_ID (1 or 2) below; nothing else is to be edited. A session stopped by its limit continues when the cell is
 # run again with the same SHARD_ID (finished runs are kept and never repeated; a run that exited with an error is
 # retried). Approved by the user 2026-12-09 ("Approved—go ahead with this plan ... generate the Kaggle cells for
-# Wave 1 (Shards 1 and 2) only").
+# Wave 1 (Shards 1 and 2) only"); amendment 1 approved 2026-12-10 ("Go ahead with Option 1: implement these changes,
+# cut the new pin, and update the Wave 1 cell so I can re-run Seed 901 on Kaggle").
 # Settings: Accelerator GPU T4 x2, Internet ON, secret GITHUB_TOKEN. Paste this whole file into ONE cell.
 # ============================================================
 
@@ -38,8 +41,8 @@ import urllib.request
 
 # ---------- Config (pinned) ----------
 BRANCH = "feature/option3-contract-axis"
-CODE_COMMIT = "b189a36aff33e0031462d5c0baaad554630d7c08"   # the plan; code trees = fce29198 (PRISM_GW_M, replayed)
-CODE_TREES = {"src": "d71e22c096a5576a87b4cc09eae12e127963a784", "harness": "3b87fa0f1eac5d105e258348999076c0cc56b021"}
+CODE_COMMIT = "4cf9279d3e57ec024f5cab6577b5c69d7254ed17"   # amendment 1; code trees = 727926d3 (the second pin)
+CODE_TREES = {"src": "5ec793ac0850dc3b376c4f8c06dc35f4d64e2c3b", "harness": "4a2db9dec25248c84f05101157842819bcd70476"}
 HARNESS_VERSION = "3"
 REPO_URL = "https://github.com/rohith-hash-stack/SCE.git"
 EXPECTED_GITHUB_USER = "rohith-hash-stack"
@@ -53,8 +56,8 @@ SEEDS_EARLIER = [42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 401, 402, 403, 601, 602
 SEEDS_MAIN = [901, 902, 903]
 EXCLUDED = ["bd-delete-07", "bd-signature-07"]   # docs/r4/TASK_FLAGS.md
 PLAN = "docs/r4/main_menu/plan.json"
-PLAN_SHA = "78c25a2df3eead021d697e351c17ad552542672f13b11d8f4538c42e5f4020dc"
-STAGE = f"menu_main_shard{SHARD_ID}"
+PLAN_SHA = "dadac5ca755b60bce4959a2e77c3768de34a0b028b7b91ae30167e0c3c39c2e9"   # amendment 1
+STAGE = f"menu_main_p2_shard{SHARD_ID}"
 ARMS = ("BASELINE_LSP", "PRISM_GW_M")
 SUMMARIZER = "devstral-small-2:24b-instruct-2512-q4_K_M"
 MODEL_FLAGS = ["--model", SUMMARIZER, "--ledger", "--phase1", "--raw-tools", "--feedback", "--guards", "--edit-fix",
@@ -85,13 +88,13 @@ WORK = "/kaggle/working"
 SCE_DIR = f"{WORK}/SCE"
 PUSH_WT = f"{WORK}/SCE_results"
 RESULTS_PATH = f"reports/r4/{STAGE}"
-BIG = "/tmp/r4menu"
+BIG = "/tmp/r4menu_p2"
 CACHE = f"{BIG}/cache"
 PY_DIR = f"{BIG}/python"              # the managed interpreter's own install directory (never cleared)
 GIT_ENV = dict(os.environ, GIT_TERMINAL_PROMPT="0")
 CONFIG = {"code": CODE_COMMIT, "trees": CODE_TREES, "harness_version": HARNESS_VERSION, "tasks": TASKS, "tasks_sha256": TASKS_SHA,
           "tasks_file_sha256": TASKS_FILE_SHA, "seeds": SEEDS_MAIN, "arms": ARMS, "plan": PLAN,
-          "plan_sha256": PLAN_SHA, "excluded": EXCLUDED, "n_shards": N_SHARDS, "wave": WAVE,
+          "plan_sha256": PLAN_SHA, "excluded": EXCLUDED, "n_shards": N_SHARDS, "wave": WAVE, "amendment": 1,
           "model": SUMMARIZER, "model_flags": MODEL_FLAGS, "turn_cap": TURN_CAP, "budget_tokens": BUDGET_TOKENS,
           "ollama": OLLAMA_VERSION, "model_layers": MODEL_LAYERS,
           "python": PYTHON_PINNED, "uv": UV_PINNED,
@@ -99,7 +102,7 @@ CONFIG = {"code": CODE_COMMIT, "trees": CODE_TREES, "harness_version": HARNESS_V
                          "OLLAMA_MAX_LOADED_MODELS": "1", "OLLAMA_CONTEXT_LENGTH": "20480"}}
 CONFIG_SHA = hashlib.sha256(json.dumps(CONFIG, sort_keys=True).encode()).hexdigest()
 print("=" * 64)
-print(f"PRISM MENU STUDY WAVE {WAVE}, HARNESS V{HARNESS_VERSION}, shard {SHARD_ID}/{N_SHARDS} ({SUMMARIZER}): {RUNS_PER_SHARD} runs, {len(ARMS)} arms "
+print(f"PRISM MENU STUDY (AMENDMENT 1) WAVE {WAVE}, HARNESS V{HARNESS_VERSION}, shard {SHARD_ID}/{N_SHARDS} ({SUMMARIZER}): {RUNS_PER_SHARD} runs, {len(ARMS)} arms "
       f"-> {RESULTS_PATH}")
 print(f"config sha {CONFIG_SHA[:12]}")
 print("=" * 64, flush=True)
