@@ -27,6 +27,10 @@ import os
 import re
 
 CAP_TOKENS = 4000
+# PRISM_GW_M, second pin: `prism_read_code` shows a definition (or a whole .py file) longer than this as an outline of
+# `file:line` pointers (docs/r4/main_menu/AMENDMENT_1.md); the same 80 lines as `prism_change_context`'s method list.
+OUTLINE_LINES = 80
+OUTLINE_MAX_PARTS = 40
 DIGEST_MAX = 10
 RELATED_MAX = 40
 #: Share of the cap the blast radius's list of dependents may take before it is grouped by file
@@ -68,6 +72,12 @@ class ToolLayer:
         # `prism_change_context` is the slim, contract-first answer; `prism_read_code` takes `path:line` of a place.
         # Off in every other arm, whose outputs are unchanged.
         self.menu = False
+        # PRISM_GW_M, second pin (docs/r4/main_menu/AMENDMENT_1.md): the `file:line` pointers an answer gave (an
+        # outline's parts, the text mentions), logged per turn so the study can measure whether the model follows
+        # them; and the text mentions of tiers 1-3 that `prism_find_references` found, handed to the gateway's live
+        # worklist. Reset on every call; None when an answer gave none.
+        self.last_pointers = None
+        self.last_text_mentions = None
         self._ctx_builder = None
         self._key = None
         self._tok = None
@@ -134,6 +144,8 @@ class ToolLayer:
         refresh = self._sync()
         self.last_refresh = refresh
         self.last_history = None
+        self.last_pointers = None
+        self.last_text_mentions = None
         try:
             body = getattr(self, "_" + tool)(**args)
         except ToolError as exc:
@@ -558,6 +570,12 @@ class ToolLayer:
         try:
             m = tm.mentions(base, d["file"], leaf, owner, listed)
             out += tm.render(leaf, m)
+            shown = (m["tiers"]["T1"][:tm.T12_MAX_LINES] + m["tiers"]["T2"][:tm.T12_MAX_LINES]
+                     + m["tiers"]["T3"][:tm.T3_MAX_LINES])
+            self.last_text_mentions = [{**x, "tier": t} for t in ("T1", "T2", "T3") for x in m["tiers"][t]]
+            if shown:
+                self.last_pointers = [{"file": x["file"], "lo": x["line"], "hi": x["line"], "kind": "text_mention"}
+                                      for x in shown]
         except Exception as exc:  # noqa: BLE001 - a text pass that fails never hides the references
             out.append(f"(text mentions not available: {type(exc).__name__})")
         return "\n".join(out)
@@ -585,7 +603,7 @@ class ToolLayer:
             starts = [x for x in defs if x[2].line_range[0] == n or lines[n - 1].lstrip().startswith("@")
                       and x[2].line_range[0] > n and x[2].line_range[0] - n < 4]
             if starts:
-                return self._code_block(min(starts)[1])
+                return self._menu_definition(min(starts)[1])
             snip = sn.snippet(text, n, max_lines=30)
             where = f" in `{min(defs)[1]}`" if defs else ""
             head = f"{rel}:{snip['lo']}-{snip['hi']}: the statement holding line {n}{where}" + (
@@ -597,6 +615,8 @@ class ToolLayer:
             text = self._work_text(rel)
             if text is not None:
                 lines = text.splitlines()
+                if len(lines) > OUTLINE_LINES and rel.endswith((".py", ".pyi")):
+                    return self._outline(rel, text, 1, len(lines), f"whole file, {len(lines)} lines")
                 return self._numbered(rel, lines, 1, len(lines), "whole file")
         from prism.mcp import server
         ctx = server._cache._entries.get(self._key)
@@ -609,7 +629,89 @@ class ToolLayer:
             root = self.wi.shadow
             raise ToolError(msg.replace(root + os.sep, "").replace(root, ".")
                             + (f"; candidates: {', '.join(cands)}" if cands else "")) from exc
+        return self._menu_definition(qname)
+
+    def _menu_definition(self, qname: str) -> str:
+        """A definition's code; longer than `OUTLINE_LINES`, its outline of `file:line` pointers instead."""
+        s = self.wi.builder.symbol_table.get(qname)
+        lo, hi = s.line_range
+        rel = os.path.relpath(s.file, self.wi.shadow).replace(os.sep, "/")
+        if hi - lo + 1 > OUTLINE_LINES and rel.endswith((".py", ".pyi")):
+            text = self._work_text(rel)
+            if text is not None:
+                return self._outline(rel, text, lo, hi, f"`{qname}`, {s.kind}, {hi - lo + 1} lines")
         return self._code_block(qname)
+
+    def _outline(self, rel: str, text: str, lo: int, hi: int, what: str) -> str:
+        """A long definition or file as `file:line` pointers, not its code: the header (and the docstring's first
+        line), then each part with its line range - for a class or module its definitions and assignments, for a
+        function its top-level statements. Sets `last_pointers`."""
+        import ast as _ast
+        lines = text.splitlines()
+        res = [f"{rel}:{lo}-{hi} ({what}): too long to show whole, so here are its parts as `file:line` pointers. "
+               f"Read a part with read_file(\"{rel}\", start, end), or prism_read_code(\"{rel}:LINE\") for one "
+               f"definition or statement."]
+        try:
+            tree = _ast.parse(text)
+        except (SyntaxError, ValueError):
+            tree = None
+        node = None
+        if tree is not None and not (lo == 1 and hi == len(lines)):
+            for x in _ast.walk(tree):
+                if isinstance(x, (_ast.ClassDef, _ast.FunctionDef, _ast.AsyncFunctionDef)):
+                    first = min([d.lineno for d in x.decorator_list] + [x.lineno])
+                    if first == lo or x.lineno == lo:
+                        node = x
+                        break
+        body = node.body if node is not None else (tree.body if tree is not None else [])
+        if node is not None:
+            sig_end = max(node.lineno, body[0].lineno - 1) if body else node.lineno
+            head = list(range(lo, min(sig_end, lo + 7) + 1))
+            res.append("Header:")
+            res += [f"  {i}\t{lines[i - 1]}" for i in head]
+            doc = _ast.get_docstring(node)
+            if doc:
+                res.append(f"  docstring: {doc.strip().splitlines()[0][:120]}")
+        parts = []
+        in_func = isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef))
+        for x in body:
+            a = min([d.lineno for d in getattr(x, "decorator_list", [])] + [x.lineno])
+            b = getattr(x, "end_lineno", None) or x.lineno
+            if isinstance(x, (_ast.FunctionDef, _ast.AsyncFunctionDef)):
+                decs = {getattr(d, "id", getattr(d, "attr", "")) for d in x.decorator_list}
+                kind = ("property" if decs & {"property", "cached_property"} else
+                        "setter" if decs & {"setter", "deleter"} else
+                        "method" if isinstance(node, _ast.ClassDef) else "function")
+                parts.append((f"{x.name}", kind, a, b))
+            elif isinstance(x, _ast.ClassDef):
+                parts.append((x.name, "class", a, b))
+            elif isinstance(x, (_ast.Import, _ast.ImportFrom)):
+                if parts and parts[-1][1] == "imports" and parts[-1][3] >= a - 2:
+                    parts[-1] = (parts[-1][0], "imports", parts[-1][2], b)
+                else:
+                    parts.append(("imports", "imports", a, b))
+            elif isinstance(x, (_ast.Assign, _ast.AnnAssign)) and not in_func:
+                tg = x.targets if isinstance(x, _ast.Assign) else [x.target]
+                names = [getattr(t, "id", None) or getattr(t, "attr", None) or "" for t in tg]
+                parts.append((", ".join(n for n in names if n) or "assignment", "assignment", a, b))
+            elif isinstance(x, _ast.Expr) and isinstance(getattr(x, "value", None), _ast.Constant) and \
+                    isinstance(x.value.value, str):
+                continue                                       # the docstring, shown above
+            elif b - a + 1 >= 3 or in_func:
+                first = lines[a - 1].strip() if 0 < a <= len(lines) else ""
+                parts.append((first[:60], "statement", a, b))
+        if not parts:                                          # nothing to point at: the start of the code itself
+            return self._numbered(rel, lines, lo, min(hi, lo + OUTLINE_LINES - 1), what + "; the first lines only")
+        res.append("Parts (name, kind, file:line):")
+        for name, kind, a, b in parts[:OUTLINE_MAX_PARTS]:
+            loc = f"{rel}:{a}" if a == b else f"{rel}:{a}-{b}"
+            res.append(f"  {name:<32} {kind:<10} {loc}")
+        if len(parts) > OUTLINE_MAX_PARTS:
+            rest = parts[OUTLINE_MAX_PARTS:]
+            res.append(f"  ... and {len(rest)} more, lines {rest[0][2]}-{rest[-1][3]}")
+        self.last_pointers = [{"file": rel, "lo": a, "hi": b, "kind": "outline"}
+                              for _n, _k, a, b in parts[:OUTLINE_MAX_PARTS]]
+        return "\n".join(res)
 
     def _menu_change_context(self, symbol: str) -> str:
         """The slim change context: contract first, then the code, what it needs from its module, who uses it (one

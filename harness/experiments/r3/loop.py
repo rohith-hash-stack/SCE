@@ -721,6 +721,12 @@ class AgentRun:
         h = getattr(self.index_tools, "last_history", None)
         if h:                                             # POC 2 amendment 1: an answer from PRISM's snapshot
             rec["history"] = h
+        ptr = getattr(self.index_tools, "last_pointers", None)
+        if ptr:                                           # PRISM_GW_M: the `file:line` pointers this answer gave
+            rec["prism_pointers"] = ptr
+        tmn = getattr(self.index_tools, "last_text_mentions", None)
+        if tmn and self.gateway is not None and getattr(self.gateway, "live_worklist", False):
+            self.gateway.note_text_mentions(tmn)          # listed in the live worklist until each line has changed
         return rec
 
     # ------------------------------------------------------------------ harness version 3: the loop breaker

@@ -88,13 +88,44 @@ def _py_text_tokens(text: str) -> dict[int, list[tuple[int, int, str, int]]]:
     """{line: [(first line, last line, token text, token type)]} for the string and comment tokens of a .py file."""
     out: dict[int, list] = defaultdict(list)
     try:
-        for tok in tokenize.generate_tokens(io.StringIO(text).readline):
-            if tok.type in (tokenize.STRING, tokenize.COMMENT) or tok.type == getattr(tokenize, "FSTRING_MIDDLE", -1):
-                for ln in range(tok.start[0], tok.end[0] + 1):
-                    out[ln].append((tok.start[0], tok.end[0], tok.string, tok.type))
+        for start, end, string, ttype in _string_tokens(text):
+            for ln in range(start, end + 1):
+                out[ln].append((start, end, string, ttype))
     except (tokenize.TokenError, IndentationError, SyntaxError):
         pass
     return out
+
+
+#: Python 3.12+ splits an f-string (3.14+: a t-string) into START, MIDDLE pieces, the `{...}` expressions' tokens, and
+#: END. Before 3.12 it is one STRING token. Rebuilt here as one STRING token, so a string reads the same on every
+#: Python (the harness runs on whatever Python the host has).
+_FSTART = {getattr(tokenize, n) for n in ("FSTRING_START", "TSTRING_START") if hasattr(tokenize, n)}
+_FEND = {getattr(tokenize, n) for n in ("FSTRING_END", "TSTRING_END") if hasattr(tokenize, n)}
+
+
+def _string_tokens(text: str):
+    """(first line, last line, source text, STRING or COMMENT) for each string and comment of a .py file, f-strings
+    whole on every Python version."""
+    lines = text.splitlines(keepends=True)
+    offsets = [0]
+    for ln in lines:
+        offsets.append(offsets[-1] + len(ln))
+
+    def src(a, b):
+        return text[offsets[a[0] - 1] + a[1]: offsets[b[0] - 1] + b[1]]
+
+    stack = []
+    for tok in tokenize.generate_tokens(io.StringIO(text).readline):
+        if tok.type in _FSTART:
+            stack.append(tok.start)
+        elif tok.type in _FEND and stack:
+            start = stack.pop()
+            if not stack:                              # the outermost f-string: one token, as before 3.12
+                yield start[0], tok.end[0], src(start, tok.end), tokenize.STRING
+        elif stack:
+            continue                                   # pieces and expressions inside an f-string
+        elif tok.type in (tokenize.STRING, tokenize.COMMENT):
+            yield tok.start[0], tok.end[0], tok.string, tok.type
 
 
 def _docstring_lines(text: str) -> set[int]:
@@ -171,7 +202,7 @@ def mentions(root: str, target_rel: str, leaf: str, owner: str | None, listed: s
             if (f, n) in listed:
                 continue
             raw = lines[n - 1] if 0 < n <= len(lines) else ""
-            item = {"file": f, "line": n, "kind": k, "text": raw.strip()[:160]}
+            item = {"file": f, "line": n, "kind": k, "text": raw.strip()[:160], "raw": raw.strip()}
             if k == "stub":
                 (tiers["T1"].append(item) if stub_ok else bare.update(["stub of another module"]))
             elif k == "python":

@@ -202,3 +202,135 @@ def test_one_line_form_keeps_indentation_and_counts_that_exact_line():
     out = sn.one_line(src, 5)
     assert "5\t    if x:" in out and "occurrence 3" in out and "3 times" in out   # edit_file counts substrings (line 3 too)
     assert sn.line_hint(src, 1) == ""
+
+
+# ------------------------------------------------------------------------------------------------ second pin
+# docs/r4/main_menu/AMENDMENT_1.md: f-strings on Python 3.12+, the worklist's text mentions, the outline, the pointers
+FSTRING_TEST = '''class TestParse:
+    def create_files(self, proj_path):
+        (proj_path / "myspider.py").write_text(
+            f"""
+import scrapy
+from pkg.spiders import CrawlSpider, Rule
+
+
+class BaseSpider(scrapy.Spider):
+    custom_settings = {{
+        "DOWNLOAD_DELAY": 0,
+    }}
+
+
+class MyGoodCrawlSpider(CrawlSpider):
+    name = 'goodcrawl{self.spider_name}'
+
+    rules = (
+        Rule(LinkExtractor(allow=r'/html'), callback='parse_item', follow=True),
+        Rule(LinkExtractor(allow=r'/text'), follow=True),
+    )
+
+
+class MyBadCrawlSpider(CrawlSpider):
+    name = 'badcrawl{self.spider_name}'
+
+    rules = (
+        Rule(LinkExtractor(allow=r'/html'), callback='parse_item', follow=True),
+    )
+""",
+            encoding="utf-8",
+        )
+'''
+FSTRING_EXPECTED = {("tests/test_command_parse.py", n) for n in (6, 19, 20, 28)}   # the import and the three uses
+
+
+@pytest.fixture
+def fstringrepo(tmp_path):
+    """The shape of scrapy's tests/test_command_parse.py (p3-hidden-07): a spider module written from an f-string with
+    `{{ }}` escapes and `{self...}` fields, which Python 3.12+ tokenizes in pieces."""
+    files = {"pkg/__init__.py": "", "pkg/spiders/__init__.py": "from pkg.spiders.crawl import Rule\n",
+             "pkg/spiders/crawl.py": "class Rule:\n    pass\n", "tests/test_command_parse.py": FSTRING_TEST}
+    for rel, text in files.items():
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(text)
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    return tmp_path
+
+
+def _t2(m):
+    return {(x["file"], x["line"]) for x in m["tiers"]["T2"]}
+
+
+def test_fstring_is_one_string_token():
+    toks = [t for t in tm._string_tokens(FSTRING_TEST) if t[3] == tm.tokenize.STRING and t[2].startswith("f")]
+    assert len(toks) == 1 and toks[0][:2] == (4, 30) and "from pkg.spiders import CrawlSpider, Rule" in toks[0][2]
+
+
+def test_text_mentions_find_code_in_an_fstring(fstringrepo):
+    m = tm.mentions(str(fstringrepo), "pkg/spiders/crawl.py", "Rule", None, {("pkg/spiders/crawl.py", 1),
+                                                                               ("pkg/spiders/__init__.py", 1)})
+    assert FSTRING_EXPECTED <= _t2(m)
+
+
+@pytest.mark.parametrize("version", ["3.12", "3.13"])
+def test_text_mentions_find_code_in_an_fstring_on_newer_python(fstringrepo, version):
+    """The same answer on the Python the harness runs on in the study (3.12 on Kaggle): FSTRING_START / MIDDLE / END."""
+    import os
+    import shutil
+    import sys
+    py = shutil.which(f"python{version}")
+    if py is None:
+        pytest.skip(f"no python{version} on this machine")
+    src = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
+    code = ("import json, sys; sys.path.insert(0, sys.argv[1]); from prism.gateway import text_mentions as tm; "
+            "m = tm.mentions(sys.argv[2], 'pkg/spiders/crawl.py', 'Rule', None, "
+            "{('pkg/spiders/crawl.py', 1), ('pkg/spiders/__init__.py', 1)}); "
+            "print(json.dumps(sorted([x['file'], x['line']] for x in m['tiers']['T2'])))")
+    r = subprocess.run([py, "-I", "-B", "-c", code, src, str(fstringrepo)], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    got = {tuple(x) for x in json.loads(r.stdout)}
+    assert FSTRING_EXPECTED <= got
+    here = tm.mentions(str(fstringrepo), "pkg/spiders/crawl.py", "Rule", None,
+                       {("pkg/spiders/crawl.py", 1), ("pkg/spiders/__init__.py", 1)})
+    assert got == _t2(here), f"python{version} differs from {sys.version_info[:2]}"
+
+
+def test_live_worklist_lists_open_text_mentions_until_their_line_changes(repo):
+    (repo / "tpl.tmpl").write_text("from pkg import Server\nx = Server()\n")
+    gw = Gateway(str(repo), PROMPT, _refs, exact_fix=True)
+    gw.uncertainty, gw.live_worklist = True, True
+    gw.refs_asked = True
+    gw.note_text_mentions([
+        {"file": "tpl.tmpl", "line": 1, "kind": "template", "text": "from pkg import Server",
+         "raw": "from pkg import Server", "tier": "T2"},
+        {"file": "tpl.tmpl", "line": 2, "kind": "template", "text": "x = Server()", "raw": "x = Server()", "tier": "T2"},
+        {"file": "docs.rst", "line": 9, "kind": "docs", "text": "Server", "raw": "Server", "tier": "T4"}])
+    st = gw.status()
+    assert Gateway.TEXT_MENTIONS_TITLE + " (2):" in st and "tpl.tmpl:1 [template]" in st and "docs.rst" not in st
+    for turn, (path, old, new) in enumerate([("pkg/a.py", "class Server:", "class ServerImpl:"),
+                                             ("pkg/a.py", "return Server()", "return ServerImpl()"),
+                                             ("pkg/b.py", "import Server", "import ServerImpl")], 1):
+        _edit(gw, repo, turn, path, old, new)
+    last = _edit(gw, repo, 4, "pkg/b.py", "s = Server()", "s = ServerImpl()")
+    assert gw.pending() == [] and "2 text mention(s) still to check" in last
+    assert gw.status().count("tpl.tmpl:") == 2                    # no place left, the text mentions still shown
+    (repo / "tpl.tmpl").write_text("from pkg import ServerImpl\nx = ServerImpl()\n")
+    assert gw.status() == ""                                      # both lines changed: nothing left to show
+
+
+def test_read_code_outlines_a_long_definition_as_file_line_pointers():
+    from harness.experiments.r3 import tools as T
+
+    class Stub:
+        _numbered = staticmethod(T.ToolLayer._numbered)
+        last_pointers = None
+    methods = "".join(f"    def m{i}(self):\n" + "        x = 1\n" * 8 + "\n" for i in range(12))
+    text = 'import os\n\n\nclass Big:\n    """A big class."""\n\n    size = 3\n\n' + methods
+    lines = text.splitlines()
+    stub = Stub()
+    out = T.ToolLayer._outline(stub, "pkg/big.py", text, 4, len(lines), "`pkg.big.Big`, class")
+    assert "too long to show whole" in out and "docstring: A big class." in out
+    assert "pkg/big.py:9-17" in out and "x = 1" not in out              # pointers, not the code
+    assert len(stub.last_pointers) == 13 and stub.last_pointers[0]["kind"] == "outline"
+    assert {"file": "pkg/big.py", "lo": 9, "hi": 17, "kind": "outline"} in stub.last_pointers
+    mod = T.ToolLayer._outline(stub, "pkg/big.py", text, 1, len(lines), "whole file")
+    assert "imports" in mod and "Big" in mod and "pkg/big.py:4-" in mod

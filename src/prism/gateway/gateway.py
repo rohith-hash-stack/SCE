@@ -385,6 +385,11 @@ class Gateway:
         # (rebuilt, never kept in the history), each as its current statement with a unique-target hint.
         self.live_worklist = False
         self.edits_applied = 0
+        # PRISM_GW_M, second pin (docs/r4/main_menu/AMENDMENT_1.md): the text mentions of tiers 1-3 (stubs, code in
+        # templates or strings that imports the name, qualified mentions) that `prism_find_references` listed. The
+        # live worklist lists each one whose line is still in its file, in its own section; they never count as
+        # places and never block `done` (the code graph does not resolve them). Bare-word counts (tier 4) never.
+        self.text_mentions: list[dict] = []
         self._disclaimed = False
         self._start(prompt)
         self.start_places = [f"{f}:{ln}" for f, ln in self.pending()] if families else []
@@ -917,7 +922,9 @@ class Gateway:
                 msg = (f"{PREFIX}{len(pend)} place(s) left" + (f", {len(chg)} look-alike(s) to restore" if chg else "")
                        + " (live worklist at the end of the prompt).")
             else:
-                msg = PREFIX + self._phrase(0) + "."
+                tmo = self.open_text_mentions()
+                msg = PREFIX + self._phrase(0) + (f"; {len(tmo)} text mention(s) still to check (live worklist at the "
+                                                  f"end of the prompt)." if tmo else ".")
             if self.uncertainty and not self._disclaimed:
                 self._disclaimed = True
                 msg += "\n" + self._uncertainty_text()
@@ -972,6 +979,27 @@ class Gateway:
     # ------------------------------------------------------------------ PRISM_GW_M: the live worklist
     LIVE_FULL, LIVE_LINES = 6, 20
 
+    TEXT_MENTIONS_TITLE = "Text mentions (not resolved by code graph — check before done)"
+    LIVE_TEXT_LINES = 12
+
+    def note_text_mentions(self, items: list[dict]) -> None:
+        """Keep the tier 1-3 text mentions `prism_find_references` listed (once per file and line)."""
+        seen = {(x["file"], x["line"]) for x in self.text_mentions}
+        for x in items:
+            if x.get("tier") in ("T1", "T2", "T3") and (x["file"], x["line"]) not in seen:
+                seen.add((x["file"], x["line"]))
+                self.text_mentions.append(x)
+
+    def open_text_mentions(self) -> list[dict]:
+        """The text mentions whose original line is still in its file (unchanged: not handled yet)."""
+        out, cache = [], {}
+        for x in self.text_mentions:
+            if x["file"] not in cache:
+                cache[x["file"]] = {ln.strip() for ln in (self._text(x["file"]) or "").splitlines()}
+            if (x.get("raw") or x["text"]) in cache[x["file"]]:
+                out.append(x)
+        return out
+
     def status(self) -> str:
         """The live worklist (`live_worklist` only): the places still pending, each as its current statement with a
         unique-target hint (the first `LIVE_FULL`), then one line each (up to `LIVE_LINES`); look-alikes changed;
@@ -983,7 +1011,8 @@ class Gateway:
         pend = self.pending()
         chg = self.changed() if self.family != "delete" else []
         poss = self.open_possible() if self.uncertainty else []
-        if not (pend or chg):
+        tmo = self.open_text_mentions()
+        if not (pend or chg or tmo):
             return ""
         out = [f"PRISM live worklist (rebuilt every turn; earlier lists are out of date): {self._phrase(len(pend))}"
                + (":" if pend else ".")]
@@ -1012,6 +1041,11 @@ class Gateway:
                 t = (self._text(f) or "").splitlines()
                 src = self._shown(t[ln - 1]) if 0 < ln <= len(t) else "(line removed)"
                 out.append(f"  {f}:{abs(ln)}: {src}  [{e['reason']}{'; changed' if e['edited'] else ''}]")
+        if tmo:
+            out.append(f"{self.TEXT_MENTIONS_TITLE} ({len(tmo)}):")
+            out += [f"  {x['file']}:{x['line']} [{x['kind']}]: {x['text']}" for x in tmo[: self.LIVE_TEXT_LINES]]
+            if len(tmo) > self.LIVE_TEXT_LINES:
+                out.append(f"  ... and {len(tmo) - self.LIVE_TEXT_LINES} more")
         return "\n".join(out)
 
     # ------------------------------------------------------------------ arm C: the exact replacement
