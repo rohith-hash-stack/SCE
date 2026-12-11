@@ -99,3 +99,21 @@ Nothing about this decision enters the study's verdict.
   - pointer follow-through is added, descriptive.
 - **Cell:** `kaggle/r4_menu_wave1_cell.py`, updated in place: the new pin, trees, plan sha and results folders.
   Shards 1 and 2 only, as before.
+
+## 6. Wave 1 result and the user's decisions (2026-12-11)
+
+**Wave 1 on this pin** (`reports/r4/menu_main_wave1/wave1_check.json`): all four checks passed.
+- **Outline answers:** the model read or edited the outlined definition after 9 of 9 of them.
+- **Required text mentions:** 6 of 6 edited (p3-hidden-07: 2 template lines, 4 string lines).
+- **Cut outputs:** 0.
+- **Tokens per turn:** 7,303.
+
+**Decisions:** "1. Keep the `file:line` pointer approach as implemented. 2. Skip the optional 25-line signature tweak
+so pin `4cf9279d` stays frozen and we don't need to re-run Wave 1. 3. Approve Wave 2: Generate and push the Wave 2
+Kaggle cell restricted to Shards 3–6 (Seeds 902 and 903, 120 runs) on pin `4cf9279d`."
+
+**Wave 2 cell:** `kaggle/r4_menu_wave2_cell.py`. It is the wave 1 cell, with only the accepted shards (3–6), its
+comments and its final message changed.
+- **Config:** wave 1's, kept byte-identical. That includes its `"wave": 1` field, because the analysis requires one
+  config across all shards. Its sha `fe51e3fe…` is checked at start.
+- **The wave a shard belongs to:** recorded in `plan.json`, and checked.
