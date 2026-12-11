@@ -136,7 +136,9 @@ def main(argv=None) -> int:
     print(json.dumps({"all_checks_pass": rep["all_checks_pass"],
                       **{k: v["pass"] for k, v in checks.items()},
                       "resolved": {arm: f"{d['resolved']}/{d['runs']}" for arm, d in desc.items()},
-                      "pointer_follow_through": follow["total"]}, indent=1))
+                      "pointer_follow_through": follow["total"],
+                      "outline_calls_followed": f"{follow['outline_calls']['followed']}/{follow['outline_calls']['calls']}",
+                      "text_mentions_by_kind": follow["text_mentions_by_kind"]}, indent=1))
     return 0
 
 
@@ -226,7 +228,84 @@ def follow_through(rows: list[dict]) -> dict:
         return {**dict(cn), "read_share": round(read / g, 3),
                 "followed_share": round((read + cn["edited_without_reading"]) / g, 3)}
     return {"total": shares(by_kind["total"]), "by_kind": {k: shares(v) for k, v in by_kind.items() if k != "total"},
-            "runs_given_pointers": len(per_run), "per_run": per_run}
+            "runs_given_pointers": len(per_run), "per_run": per_run, "outline_calls": outline_calls(rows),
+            "text_mentions_by_kind": mentions_by_kind(rows)}
+
+
+_OUTLINE_HEAD = re.compile(r"^(\S+?):(\d+)-(\d+) \(.*too long to show whole")
+
+
+def outline_calls(rows: list[dict]) -> dict:
+    """Added after the second wave 1 (the per-pointer share undercounts an outline: it lists up to 40 parts and the
+    model needs one, and a read of the definition's own header lines matches no listed part). Per `prism_read_code`
+    answer that was an outline: followed when a later turn reads (`read_file` / `prism_read_code`) or edits any line of
+    the outlined definition (its range from the answer's first line), and after how many turns."""
+    calls = []
+    for r in rows:
+        log = r["path"].replace(".score.json", ".jsonl")
+        turns = [json.loads(x) for x in open(log)] if os.path.exists(log) else []
+        for t in turns:
+            m = _OUTLINE_HEAD.match(str(t.get("output_head") or "")) if t.get("tool") == "prism_read_code" else None
+            if not m:
+                continue
+            f, lo, hi = m.group(1), int(m.group(2)), int(m.group(3))
+            how = None
+            for u in turns:
+                if u["turn"] <= t["turn"]:
+                    continue
+                rr = _read_range(u)
+                e = _EDIT_AT.match(str(u.get("output_head") or "")) if u.get("tool") == "edit_file" else None
+                if rr and rr[0] == f and rr[1] <= hi and rr[2] >= lo:
+                    how = {"by": u["tool"], "after_turns": u["turn"] - t["turn"]}
+                elif e and e.group(1) == f and lo <= int(e.group(2)) <= hi:
+                    how = {"by": "edit_file", "after_turns": u["turn"] - t["turn"]}
+                if how:
+                    break
+            calls.append({"run": r["run"], "turn": t["turn"], "outline": f"{f}:{lo}-{hi}",
+                          "parts": len(t.get("prism_pointers") or []), "followed": how})
+    n = len(calls)
+    return {"calls": n, "followed": sum(1 for c in calls if c["followed"]),
+            "followed_within_2_turns": sum(1 for c in calls if c["followed"] and c["followed"]["after_turns"] <= 2),
+            "per_call": calls}
+
+
+def mentions_by_kind(rows: list[dict]) -> dict:
+    """Text mentions given (from the live worklist's section, which names each one's kind), by kind: read, edited
+    (without reading first), or neither. Docs are optional in the task prompts; templates, strings and stubs are not."""
+    out: dict = collections.defaultdict(collections.Counter)
+    for r in rows:
+        log = r["path"].replace(".score.json", ".jsonl")
+        turns = [json.loads(x) for x in open(log)] if os.path.exists(log) else []
+        kind = {}
+        for t in turns:
+            st_ = t.get("gateway_status") or ""
+            if _WL_TITLE in st_:
+                for ln in st_.split(_WL_TITLE, 1)[1].splitlines()[1:]:
+                    m = re.match(r"^  (\S+?:\d+) \[([^\]]+)\]", ln)
+                    if not m:
+                        break
+                    kind.setdefault(m.group(1), m.group(2))
+        for p in pointers_of(turns):
+            if p["kind"] == "outline":
+                continue
+            k = kind.get(f"{p['file']}:{p['lo']}", "not in the worklist")
+            later = [t for t in turns if t["turn"] > p["turn"]]
+            o = "neither"
+            for t in later:
+                rr = _read_range(t)
+                if rr and rr[0] == p["file"] and rr[1] <= p["hi"] and rr[2] >= p["lo"]:
+                    o = "read"
+                    break
+            if o == "neither":
+                for t in later:
+                    e = _EDIT_AT.match(str(t.get("output_head") or "")) if t.get("tool") == "edit_file" else None
+                    if e and e.group(1) == p["file"] and int(e.group(2)) <= p["hi"] and \
+                            int(e.group(2)) + int(e.group(3)) - 1 >= p["lo"]:
+                        o = "edited"
+                        break
+            out[k][o] += 1
+            out[k]["given"] += 1
+    return {k: dict(v) for k, v in out.items()}
 
 
 if __name__ == "__main__":
