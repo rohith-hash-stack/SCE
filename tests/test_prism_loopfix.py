@@ -108,7 +108,7 @@ def test_f2_snapshot_is_served_once_the_definition_is_gone_and_the_checklist_lis
     _call(gw, repo, 4, "pkg/v.py", "    b = load('q', 'w')\n", "    b = ('w', 'q')\n")
     _call(gw, repo, 5, "pkg/v.py", "from pkg.u import load\n", "")
     ptr = gw.pre_snapshot_pointer()
-    assert "Pre-edit snapshot of `pkg.u.load`" in ptr and 'prism_read_code("pkg.u.load")' in ptr
+    assert "Pre-edit snapshot: `pkg.u.load` is no longer in pkg/u.py" in ptr and 'prism_read_code("pkg.u.load")' in ptr
     assert gw.pending() == [] and ptr in gw.status()
     note = gw.after_rejection(6, "Done rejected: the task is not complete.\n- 1 test that passed at the start now "
                                  "fails: tests/test_v.py::test_run")
@@ -178,3 +178,22 @@ def test_f4_fanout_lists_test_files_as_line_numbers_above_30(monkeypatch):
     assert "3\tfrom pkg.a import A" in out                       # non-test places stay whole statements
     Stub.fanout_compact = False
     assert "[test]: 10" not in T.ToolLayer._menu_find_references(Stub(), d)
+
+
+def test_f3_never_blocks_a_call_that_would_succeed(repo):
+    gw = _gw(repo, SIG)
+    _call(gw, repo, 1, "pkg/v.py", "load('p', 'r')", "load('p', mode='r')", occurrence=3)
+    _call(gw, repo, 2, "pkg/v.py", "load('p', 'r')", "load('p', mode='r')", occurrence=4)
+    out = _call(gw, repo, 3, "pkg/v.py", "load('p', 'r')", "load('p', mode='r')", occurrence=2)   # 2 copies: valid
+    assert out.startswith("edited")
+
+
+RENAME = ("Rename the function `load` in `pkg/u.py` (it is defined at line 1) to `load_all`. Update every use of it "
+          "across the repository and its tests. When your changes are complete, call done.")
+
+
+def test_f2_pointer_is_not_shown_for_a_renamed_definition(repo):
+    gw = _gw(repo, RENAME)
+    assert gw.pre_snapshot is not None
+    _call(gw, repo, 1, "pkg/u.py", "def load(path, mode):", "def load_all(path, mode):")
+    assert gw.pre_snapshot_pointer() == "" and not gw._pre_changed()     # same body, new name: not gone

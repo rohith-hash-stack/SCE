@@ -1185,9 +1185,16 @@ class Gateway:
         """F3: this call's `old` and `new` failed on each of the last 2 edit_file calls, and only a number changed."""
         sig = _edit_sig(args)
         last = self._failed_edits[-2:]
-        # the call that drops the number (what the note advises) always goes through
-        return (bool(sig[3]) and len(last) == 2 and all(x[:3] == sig[:3] for x in last)
-                and any(x[3] != sig[3] for x in last))
+        # the call that drops the number (what the note advises) always goes through, and so does any call that would
+        # succeed on the file as it is now: only a call bound to fail again is held back
+        if not (bool(sig[3]) and len(last) == 2 and all(x[:3] == sig[:3] for x in last)
+                and any(x[3] != sig[3] for x in last)):
+            return False
+        text = self._text(sig[0].replace("\\", "/").removeprefix("./"))
+        if text is None:
+            return False
+        count, occ = len(_all_offsets(text, sig[1])), args.get("occurrence")
+        return count == 0 or (isinstance(occ, int) and not 1 <= occ <= count) or (occ is None and count > 1)
 
     def _numeric_loop_note(self, args: dict) -> str:
         head = (f"{PREFIX}not sent: the last 2 edits with this same `old` and `new` failed and only "
@@ -1233,31 +1240,33 @@ class Gateway:
         for (f, line, _c), (label, where) in sorted(d["rows"].items()):
             if label != "definition" and not label.startswith("import") and (f, line, where) not in callers:
                 callers.append((f, line, where))
+        body_lo = node.body[0].lineno if node.body else hi
         self.pre_snapshot = {"qname": d["target"], "file": own, "lo": lo, "hi": hi,
                              "code": "\n".join(lines[lo - 1:hi]), "header": lines[node.lineno - 1],
+                             "body": "\n".join(lines[body_lo - 1:hi]),
                              "callers": callers, "callees": callees[:12]}
 
     def _pre_changed(self) -> bool:
-        """The target's definition is gone from its file (deleted or moved away). A definition that is still there,
-        edited or not, is read from the file as usual."""
+        """The target's definition is gone from its file (deleted or moved away): no `def`/`class` of its name is left
+        there, and its original body is not there either (a renamed definition keeps its body). A definition that is
+        still there, edited or renamed, is read from the file as usual."""
         p = self.pre_snapshot
         if not p:
             return False
         now = self._text(p["file"])
+        if now is None:
+            return True
         leaf = p["qname"].rsplit(".", 1)[-1]
-        return now is None or not re.search(rf"^[ \t]*(?:async[ \t]+def|def|class)[ \t]+{re.escape(leaf)}\b", now, re.M)
+        named = re.search(rf"^[ \t]*(?:async[ \t]+def|def|class)[ \t]+{re.escape(leaf)}\b", now, re.M)
+        return not named and p.get("body", "") not in now
 
     def pre_snapshot_pointer(self) -> str:
         """F2: one line, once the target's definition is gone from its file."""
         p = self.pre_snapshot
         if not p or not self._pre_changed():
             return ""
-        callers = sorted({w for _f, _l, w in p["callers"]})
-        return (f"Pre-edit snapshot of `{p['qname']}` (as it was before your edits, {p['file']}:{p['lo']}-{p['hi']}): "
-                f"{len(p['callers'])} use(s) in {', '.join(f'`{w}`' for w in callers[:4])}"
-                + (f" and {len(callers) - 4} more" if len(callers) > 4 else "")
-                + (f"; it calls {', '.join(p['callees'][:6])}" if p["callees"] else "")
-                + f". prism_read_code(\"{p['qname']}\") shows its original code.")
+        return (f"Pre-edit snapshot: `{p['qname']}` is no longer in {p['file']}; prism_read_code(\"{p['qname']}\") "
+                f"shows its original code, its {len(p['callers'])} use(s) and what it calls.")
 
     def after_rejection(self, turn: int, verdict: str) -> str:
         """F2: `done` was rejected on tests with no place left: the agent's own edits as they read now (outside test
