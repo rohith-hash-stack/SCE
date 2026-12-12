@@ -1,0 +1,95 @@
+diff --git a/rich/_pick.py b/rich/_pick.py
+index 4f6d8b2d79406012c5f8bae9c289ed5bf4d179cc..9fea71e0d86e69a5b163f8d94d23ddc71d253883 100644
+--- a/rich/_pick.py
++++ b/rich/_pick.py
+@@ -1,17 +1,4 @@
+ from typing import Optional
+ 
+ 
+-def pick_bool(*values: Optional[bool]) -> bool:
+-    """Pick the first non-none bool or return the last value.
+ 
+-    Args:
+-        *values (bool): Any number of boolean or None values.
+-
+-    Returns:
+-        bool: First non-none boolean.
+-    """
+-    assert values, "1 or more values required"
+-    for value in values:
+-        if value is not None:
+-            return value
+-    return bool(value)
+diff --git a/rich/pick_pick_bool.py b/rich/pick_pick_bool.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..e9071da557a85d33e4113bffc6fc4ba9f73bdc0b
+--- /dev/null
++++ b/rich/pick_pick_bool.py
+@@ -0,0 +1,17 @@
++from typing import Optional
++
++
++def pick_bool(*values: Optional[bool]) -> bool:
++    """Pick the first non-none bool or return the last value.
++
++    Args:
++        *values (bool): Any number of boolean or None values.
++
++    Returns:
++        bool: First non-none boolean.
++    """
++    assert values, "1 or more values required"
++    for value in values:
++        if value is not None:
++            return value
++    return bool(value)
+\ No newline at end of file
+diff --git a/rich/pretty.py b/rich/pretty.py
+index 00abecab356bcfcec4fc979c71da90a7672843db..6ee80bb81f0f6f4cecfc62401246f8f6bd48bc24 100644
+--- a/rich/pretty.py
++++ b/rich/pretty.py
+@@ -38,7 +38,7 @@ except ImportError:  # pragma: no cover
+ 
+ from . import get_console
+ from ._loop import loop_last
+-from ._pick import pick_bool
++from .pick_pick_bool import pick_bool
+ from .abc import RichRenderable
+ from .cells import cell_len
+ from .highlighter import ReprHighlighter
+diff --git a/rich/table.py b/rich/table.py
+index 1e2eb2b45aca21e15c9d0b183afe3a46c4a6c827..98d36c5ac500c3c80705a26e0c71c7e7762e3364 100644
+--- a/rich/table.py
++++ b/rich/table.py
+@@ -13,7 +13,7 @@ from typing import (
+ 
+ from . import box, errors
+ from ._loop import loop_first_last, loop_last
+-from ._pick import pick_bool
++from .pick_pick_bool import pick_bool
+ from ._ratio import ratio_distribute, ratio_reduce
+ from .align import VerticalAlignMethod
+ from .jupyter import JupyterMixin
+diff --git a/rich/text.py b/rich/text.py
+index 7e087a4e3296caa07b8815f9e4262dbf311f2829..f3ad1e800f8850e6120d4b206d905da590a625ff 100644
+--- a/rich/text.py
++++ b/rich/text.py
+@@ -17,7 +17,7 @@ from typing import (
+ )
+ 
+ from ._loop import loop_last
+-from ._pick import pick_bool
++from .pick_pick_bool import pick_bool
+ from ._wrap import divide_line
+ from .align import AlignMethod
+ from .cells import cell_len, set_cell_size
+diff --git a/tests/test_pick.py b/tests/test_pick.py
+index b77328056e0b18dbde4284ded8048b5c21cd9807..cf7c60c57bd3a6973a502101752876d261276d21 100644
+--- a/tests/test_pick.py
++++ b/tests/test_pick.py
+@@ -1,4 +1,4 @@
+-from rich._pick import pick_bool
++from rich.pick_pick_bool import pick_bool
+ 
+ 
+ def test_pick_bool():

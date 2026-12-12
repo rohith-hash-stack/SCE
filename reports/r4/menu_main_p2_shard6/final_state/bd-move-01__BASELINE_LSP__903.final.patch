@@ -1,0 +1,85 @@
+diff --git a/docs/migrations.md b/docs/migrations.md
+index 585039f96ffe93bf1e5f1ac20d60e61b5c6bd851..7d0c501b341b5a86c59ce282999ef57e74cb83e6 100644
+--- a/docs/migrations.md
++++ b/docs/migrations.md
+@@ -62,7 +62,7 @@ The old behavior can be restored by explicitly passing in the old hook fallback
+ 
+ 
+ ```python
+->>> from cattrs.fns import raise_error
++>>> from cattrs.fns_raise_error import raise_error
+ 
+ >>> c = Converter(structure_fallback_factory=lambda _: raise_error)
+ # Or
+diff --git a/src/cattrs/converters.py b/src/cattrs/converters.py
+index 70c19b449fe1b2e3c0f0b43f3b73c21fbbe31e48..ac666a159f4979b4e2ca6885ce1065bee0b70816 100644
+--- a/src/cattrs/converters.py
++++ b/src/cattrs/converters.py
+@@ -91,7 +91,8 @@ from .errors import (
+     IterableValidationNote,
+     StructureHandlerNotFoundError,
+ )
+-from .fns import Predicate, identity, raise_error
++from .fns import Predicate, identity
++from .fns_raise_error import raise_error
+ from .gen import (
+     AttributeOverride,
+     HeteroTupleStructureFn,
+diff --git a/src/cattrs/fns.py b/src/cattrs/fns.py
+index 984c05eb83bf404df5a65a6830ac3c46a6a8e920..f379a47e1d3e1afc5af9f2c5897b4d0af8130b83 100644
+--- a/src/cattrs/fns.py
++++ b/src/cattrs/fns.py
+@@ -16,7 +16,4 @@ def identity(obj: T) -> T:
+     return obj
+ 
+ 
+-def raise_error(_, cl: Any) -> NoReturn:
+-    """At the bottom of the condition stack, we explode if we can't handle it."""
+-    msg = f"Unsupported type: {cl!r}. Register a structure hook for it."
+-    raise StructureHandlerNotFoundError(msg, type_=cl)
++
+diff --git a/src/cattrs/fns_raise_error.py b/src/cattrs/fns_raise_error.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..a312c6c3da82bd3acd28bdef4f33231ca9bc76bc
+--- /dev/null
++++ b/src/cattrs/fns_raise_error.py
+@@ -0,0 +1,12 @@
++"""Module containing the raise_error function."""
++
++from typing import Any, NoReturn
++
++
++def raise_error(_, cl: Any) -> NoReturn:
++    """At the bottom of the condition stack, we explode if we can't handle it."""
++    msg = f"Unsupported type: {cl!r}. Register a structure hook for it."
++    raise StructureHandlerNotFoundError(msg, type_=cl)
++
++
++from .errors import StructureHandlerNotFoundError
+\ No newline at end of file
+diff --git a/src/cattrs/gen/_shared.py b/src/cattrs/gen/_shared.py
+index 967661eea5f1a60830a19f0e48bc47916255594f..99610de6b1f3b4618bd29bbd71c3edebdaae5899 100644
+--- a/src/cattrs/gen/_shared.py
++++ b/src/cattrs/gen/_shared.py
+@@ -7,7 +7,7 @@ from attrs import NOTHING, Attribute, Factory
+ from .._compat import get_args, is_annotated, is_bare_final
+ from ..dispatch import StructureHook
+ from ..errors import StructureHandlerNotFoundError
+-from ..fns import raise_error
++from ..fns_raise_error import raise_error
+ from ._consts import AttributeOverride
+ 
+ if TYPE_CHECKING:
+diff --git a/tests/test_converter.py b/tests/test_converter.py
+index ab86d55e65bd466ad363d7422b89cca9b5be33c9..2458525fdec822b4b6fddca9973c41e5aa577e6d 100644
+--- a/tests/test_converter.py
++++ b/tests/test_converter.py
+@@ -29,7 +29,7 @@ from cattrs.errors import (
+     ForbiddenExtraKeysError,
+     StructureHandlerNotFoundError,
+ )
+-from cattrs.fns import raise_error
++from cattrs.fns_raise_error import raise_error
+ from cattrs.gen import make_dict_structure_fn, override
+ 
+ from ._compat import is_py310_plus

@@ -1,0 +1,81 @@
+diff --git a/aiohttp/formdata.py b/aiohttp/formdata.py
+index 80e3d39ec15fc77f7cf2ae4f94ff2aa8048bebe2..5e1983c14246fb6813eb4f424487908eb9bf054a 100644
+--- a/aiohttp/formdata.py
++++ b/aiohttp/formdata.py
+@@ -154,7 +154,7 @@ class FormData:
+                 assert part.headers is not None
+                 part.headers.popall(hdrs.CONTENT_LENGTH, None)
+ 
+-            self._writer.append_payload(part)
++            self._writer.append_payload(payload=part)
+ 
+         self._fields.clear()
+         return self._writer
+diff --git a/aiohttp/multipart.py b/aiohttp/multipart.py
+index 9b9d80efe8dcfeb5d9a4c7f660d70893b7e3a4bb..68ebd742f5d5a57bc1b474cf11604ffa01b87770 100644
+--- a/aiohttp/multipart.py
++++ b/aiohttp/multipart.py
+@@ -1102,16 +1102,16 @@ class MultipartWriter(Payload):
+ 
+         if isinstance(obj, Payload):
+             obj.headers.update(headers)
+-            return self.append_payload(obj)
++            return self.append_payload(payload=obj)
+         else:
+             try:
+                 payload = get_payload(obj, headers=headers)
+             except LookupError:
+                 raise TypeError("Cannot create payload from %r" % obj)
+             else:
+-                return self.append_payload(payload)
++                return self.append_payload(payload=payload)
+ 
+-    def append_payload(self, payload: Payload) -> Payload:
++    def append_payload(self, *, payload: Payload) -> Payload:
+         """Adds a new body part to multipart writer."""
+         encoding: str | None = None
+         te_encoding: str | None = None
+@@ -1156,7 +1156,7 @@ class MultipartWriter(Payload):
+         if headers is None:
+             headers = CIMultiDict()
+ 
+-        return self.append_payload(JsonPayload(obj, headers=headers))
++        return self.append_payload(payload=JsonPayload(obj, headers=headers))
+ 
+     def append_form(
+         self,
+@@ -1174,7 +1174,7 @@ class MultipartWriter(Payload):
+         data = urlencode(obj, doseq=True)
+ 
+         return self.append_payload(
+-            StringPayload(
++            payload=StringPayload(
+                 data, headers=headers, content_type="application/x-www-form-urlencoded"
+             )
+         )
+diff --git a/tests/test_multipart.py b/tests/test_multipart.py
+index 773c0fc61c72034bd65b3f8fd7f52a6b149ad895..5825b38af16fe82a8b0db77e2fb778fdf894384f 100644
+--- a/tests/test_multipart.py
++++ b/tests/test_multipart.py
+@@ -1551,7 +1551,7 @@ class TestMultipartWriter:
+         writer.append_json(())
+         part = payload.StringPayload("foo")
+         part.set_content_disposition("form-data", name="second")
+-        writer.append_payload(part)
++        writer.append_payload(payload=part)
+         writer.append("foo")
+ 
+         disps = tuple(p[0].headers[CONTENT_DISPOSITION] for p in writer._parts)
+diff --git a/tests/test_web_response.py b/tests/test_web_response.py
+index 11e7d8f6900a890adee1c2d2964b87bd6a2fae18..873df6f9c1d1b7c5ec4dcac3a4bff9e0df11d3fe 100644
+--- a/tests/test_web_response.py
++++ b/tests/test_web_response.py
+@@ -1175,7 +1175,7 @@ def test_assign_nonstr_text() -> None:
+ 
+ 
+ mpwriter = MultipartWriter(boundary="x")
+-mpwriter.append_payload(StringPayload("test"))
++mpwriter.append_payload(payload=StringPayload("test"))
+ 
+ 
+ async def async_iter() -> AsyncIterator[str]:

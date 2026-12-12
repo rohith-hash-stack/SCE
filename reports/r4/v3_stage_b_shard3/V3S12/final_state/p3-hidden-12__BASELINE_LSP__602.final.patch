@@ -1,0 +1,319 @@
+diff --git a/CHANGES.rst b/CHANGES.rst
+index 6082065d8dea81937f4433e0b4bb8f66c35e8603..342a8809bad7f79cfaa927ff005834ced9d816c9 100644
+--- a/CHANGES.rst
++++ b/CHANGES.rst
+@@ -5247,7 +5247,7 @@ Bugfixes
+   `#4214 <https://github.com/aio-libs/aiohttp/issues/4214>`_
+ - Remove warning messages from noop.
+   `#4282 <https://github.com/aio-libs/aiohttp/issues/4282>`_
+-- Raise ClientPayloadError if FormData re-processed.
++- Raise ClientPayloadErrorImpl if FormData re-processed.
+   `#4345 <https://github.com/aio-libs/aiohttp/issues/4345>`_
+ - Fix a warning about unfinished task in ``web_protocol.py``
+   `#4408 <https://github.com/aio-libs/aiohttp/issues/4408>`_
+@@ -6720,7 +6720,7 @@ Misc
+ - Connection can be destroyed before response get processed if
+   `await aiohttp.request(..)` is used (`#1981 <https://github.com/aio-libs/aiohttp/pull/1981>`_)
+ - MultipartReader does not work with -OO (`#1969 <https://github.com/aio-libs/aiohttp/pull/1969>`_)
+-- Fixed `ClientPayloadError` with blank `Content-Encoding` header (`#1931 <https://github.com/aio-libs/aiohttp/pull/1931>`_)
++- Fixed `ClientPayloadErrorImpl` with blank `Content-Encoding` header (`#1931 <https://github.com/aio-libs/aiohttp/pull/1931>`_)
+ - Support `deflate` encoding implemented in `httpbin.org/deflate` (`#1918 <https://github.com/aio-libs/aiohttp/pull/1918>`_)
+ - Fix BadStatusLine caused by extra `CRLF` after `POST` data (`#1792 <https://github.com/aio-libs/aiohttp/pull/1792>`_)
+ - Keep a reference to `ClientSession` in response object (`#1985 <https://github.com/aio-libs/aiohttp/pull/1985>`_)
+diff --git a/CHANGES/12195.bugfix.rst b/CHANGES/12195.bugfix.rst
+index 34729b52f0d2864d8ff5b9d5af96264d21f36a6b..004b4aa919b3cdfb16ebd409bcd7aa6a7d76eeda 100644
+--- a/CHANGES/12195.bugfix.rst
++++ b/CHANGES/12195.bugfix.rst
+@@ -1,2 +1,2 @@
+ Fixed redirects with consumed non-rewindable request bodies to raise
+-:class:`aiohttp.ClientPayloadError` instead of silently sending an empty body.
++:class:`aiohttp.ClientPayloadErrorImpl` instead of silently sending an empty body.
+diff --git a/CHANGES/12234.bugfix.rst b/CHANGES/12234.bugfix.rst
+index 64bcfa24f69812645b227c17fcfda05f4f6f7f6a..2a47f0d7b96f2d0457f6e0144879a76fdbac9fe0 100644
+--- a/CHANGES/12234.bugfix.rst
++++ b/CHANGES/12234.bugfix.rst
+@@ -1,2 +1,2 @@
+-Fixed zstd decompression failing with ``ClientPayloadError`` when the server
++Fixed zstd decompression failing with ``ClientPayloadErrorImpl`` when the server
+ sends a response as multiple zstd frames -- by :user:`josu-moreno`.
+diff --git a/aiohttp/__init__.py b/aiohttp/__init__.py
+index 64bc3ced0a17915414782b369c3b8c8c52405841..f259c9ff157b90d6eead5495f7f771f4ad7526c5 100644
+--- a/aiohttp/__init__.py
++++ b/aiohttp/__init__.py
+@@ -14,7 +14,7 @@ from .client import (
+     ClientError,
+     ClientHttpProxyError,
+     ClientOSError,
+-    ClientPayloadError,
++    ClientPayloadErrorImpl,
+     ClientProxyConnectionError,
+     ClientRequest,
+     ClientResponse,
+@@ -127,7 +127,7 @@ __all__: tuple[str, ...] = (
+     "ClientError",
+     "ClientHttpProxyError",
+     "ClientOSError",
+-    "ClientPayloadError",
++    "ClientPayloadErrorImpl",
+     "ClientProxyConnectionError",
+     "ClientResponse",
+     "ClientRequest",
+diff --git a/aiohttp/client.py b/aiohttp/client.py
+index 4852b5b706bddb6db2f9870a0a75d95785d37d87..288327172f02fb4fe26df847fb1eccba1b8aa313 100644
+--- a/aiohttp/client.py
++++ b/aiohttp/client.py
+@@ -48,7 +48,7 @@ from .client_exceptions import (
+     ClientError,
+     ClientHttpProxyError,
+     ClientOSError,
+-    ClientPayloadError,
++    ClientPayloadErrorImpl,
+     ClientProxyConnectionError,
+     ClientResponseError,
+     ClientSSLError,
+@@ -124,7 +124,7 @@ __all__ = (
+     "ClientError",
+     "ClientHttpProxyError",
+     "ClientOSError",
+-    "ClientPayloadError",
++    "ClientPayloadErrorImpl",
+     "ClientProxyConnectionError",
+     "ClientResponseError",
+     "ClientSSLError",
+@@ -805,7 +805,7 @@ class ClientSession:
+                             # fail fast instead of silently sending an empty body.
+                             if req._body.consumed:
+                                 resp.close()
+-                                raise ClientPayloadError(
++                                raise ClientPayloadErrorImpl(
+                                     "Cannot follow redirect with a consumed request "
+                                     "body. Use bytes, a seekable file-like object, "
+                                     "or set allow_redirects=False."
+diff --git a/aiohttp/client_exceptions.py b/aiohttp/client_exceptions.py
+index 054613dac17f63ec8db883706acbf5dbb88323c6..ae17bdd9e62105132b8a9720681b4a1333e4c226 100644
+--- a/aiohttp/client_exceptions.py
++++ b/aiohttp/client_exceptions.py
+@@ -40,7 +40,7 @@ __all__ = (
+     "ClientHttpProxyError",
+     "WSServerHandshakeError",
+     "ContentTypeError",
+-    "ClientPayloadError",
++    "ClientPayloadErrorImpl",
+     "InvalidURL",
+     "InvalidUrlClientError",
+     "RedirectClientError",
+@@ -249,7 +249,7 @@ class ServerFingerprintMismatch(ServerConnectionError):
+         return f"<{self.__class__.__name__} expected={self.expected!r} got={self.got!r} host={self.host!r} port={self.port!r}>"
+ 
+ 
+-class ClientPayloadError(ClientError):
++class ClientPayloadErrorImpl(ClientError):
+     """Response payload error."""
+ 
+ 
+diff --git a/aiohttp/client_proto.py b/aiohttp/client_proto.py
+index fe604275959d932e622e38faaac193ce8fb01f61..8e30685bd6885d3843e135b0f126de9e99bc217e 100644
+--- a/aiohttp/client_proto.py
++++ b/aiohttp/client_proto.py
+@@ -7,7 +7,7 @@ from .base_protocol import BaseProtocol
+ from .client_exceptions import (
+     ClientConnectionError,
+     ClientOSError,
+-    ClientPayloadError,
++    ClientPayloadErrorImpl,
+     ServerDisconnectedError,
+     SocketTimeoutError,
+ )
+@@ -159,7 +159,7 @@ class ResponseHandler(BaseProtocol, DataQueue[tuple[RawResponseMessage, StreamRe
+                         )
+                     set_exception(
+                         self._payload,
+-                        ClientPayloadError(client_payload_exc_msg),
++                        ClientPayloadErrorImpl(client_payload_exc_msg),
+                         underlying_exc,
+                     )
+ 
+@@ -249,7 +249,7 @@ class ResponseHandler(BaseProtocol, DataQueue[tuple[RawResponseMessage, StreamRe
+             self._loop,
+             read_bufsize,
+             timer=timer,
+-            payload_exception=ClientPayloadError,
++            payload_exception=ClientPayloadErrorImpl,
+             response_with_body=not skip_payload,
+             read_until_eof=read_until_eof,
+             auto_decompress=auto_decompress,
+diff --git a/docs/client_quickstart.rst b/docs/client_quickstart.rst
+index d80f0393d8bf37e49960ad1b91d4d6145837cfa0..b16003b64e5dc0f0666a6d35bc6eb0b9bc8c1122 100644
+--- a/docs/client_quickstart.rst
++++ b/docs/client_quickstart.rst
+@@ -370,7 +370,7 @@ data on the fly::
+    (such as :class:`~aiohttp.StreamReader`) cannot be replayed if a
+    redirect occurs (for example, HTTP 307 or 308). If the request body
+    has already been streamed, :mod:`aiohttp` raises
+-   :class:`~aiohttp.ClientPayloadError`.
++   :class:`~aiohttp.ClientPayloadErrorImpl`.
+ 
+    If your endpoint may redirect, either:
+ 
+diff --git a/docs/client_reference.rst b/docs/client_reference.rst
+index 47d50df3dae6453050f6d9183b2b77af3c0fadee..e1345437ae291493d596cf5df878f80cc54c0bee 100644
+--- a/docs/client_reference.rst
++++ b/docs/client_reference.rst
+@@ -1495,7 +1495,7 @@ Response object
+       the actual http chunks.
+ 
+       Reading from the stream may raise
+-      :exc:`aiohttp.ClientPayloadError` if the response object is
++      :exc:`aiohttp.ClientPayloadErrorImpl` if the response object is
+       closed before response receives all data or in case if any
+       transfer encoding related errors like malformed chunked
+       encoding of broken compression data.
+@@ -2611,7 +2611,7 @@ and server response misbehaviors.  For developer specific mistakes,
+ aiohttp uses python standard exceptions like :exc:`ValueError` or
+ :exc:`TypeError`.
+ 
+-Reading a response content may raise a :exc:`ClientPayloadError`
++Reading a response content may raise a :exc:`ClientPayloadErrorImpl`
+ exception. This exception indicates errors specific to the payload
+ encoding. Such as invalid compressed data, malformed chunked-encoded
+ chunks or not enough data that satisfy the content-length header.
+@@ -2626,8 +2626,8 @@ All exceptions are available as members of *aiohttp* module.
+    Derived from :exc:`Exception`
+ 
+ 
+-.. class:: ClientPayloadError
+-   :canonical: aiohttp.client_exceptions.ClientPayloadError
++.. class:: ClientPayloadErrorImpl
++   :canonical: aiohttp.client_exceptions.ClientPayloadErrorImpl
+ 
+    This exception can only be raised while reading the response
+    payload if one of these errors occurs:
+@@ -2918,7 +2918,7 @@ Hierarchy of exceptions
+ 
+         * :exc:`SocketTimeoutError`
+ 
+-  * :exc:`ClientPayloadError`
++  * :exc:`ClientPayloadErrorImpl`
+ 
+   * :exc:`ClientResponseError`
+ 
+diff --git a/docs/migration_to_2xx.rst b/docs/migration_to_2xx.rst
+index 2f3c57ce24a6fbc3c620d41eabf105755fd1e9ba..8d7fae1bb66c1b7f26e3bebf6ac62ce05e54697a 100644
+--- a/docs/migration_to_2xx.rst
++++ b/docs/migration_to_2xx.rst
+@@ -58,7 +58,7 @@ exceptions that covers connection handling and server response misbehaviors.
+ For developer specific mistakes, aiohttp uses python standard exceptions
+ like ValueError or TypeError.
+ 
+-Reading a response content may raise a ClientPayloadError
++Reading a response content may raise a ClientPayloadErrorImpl
+ exception. This exception indicates errors specific to the payload
+ encoding. Such as invalid compressed data, malformed chunked-encoded
+ chunks or not enough data that satisfy the content-length header.
+@@ -95,7 +95,7 @@ New hierarchy of exceptions:
+ 
+         * `ServerFingerprintMismatch` - server fingerprint mismatch
+ 
+-  - `ClientPayloadError` - This exception can only be raised while
++  - `ClientPayloadErrorImpl` - This exception can only be raised while
+     reading the response payload if one of these errors occurs:
+     invalid compression, malformed chunked encoding or not enough data
+     that satisfy content-length header.
+@@ -205,7 +205,7 @@ RequestPayloadError
+ ^^^^^^^^^^^^^^^^^^^
+ 
+ Reading request's payload may raise a `RequestPayloadError` exception. The behavior is similar
+-to `ClientPayloadError`.
++to `ClientPayloadErrorImpl`.
+ 
+ 
+ WSGI
+diff --git a/tests/test_client_functional.py b/tests/test_client_functional.py
+index 4be1fb2930876c848573bfb1f4a45e0f93b75bce..1b406ec13c85f0232ef3d465d3ef5f7a05032c9e 100644
+--- a/tests/test_client_functional.py
++++ b/tests/test_client_functional.py
+@@ -2395,7 +2395,7 @@ async def test_bad_payload_compression(aiohttp_client: AiohttpClient) -> None:
+     async with client.get("/") as resp:
+         assert resp.status == 200
+ 
+-        with pytest.raises(aiohttp.ClientPayloadError):
++        with pytest.raises(aiohttp.ClientPayloadErrorImpl):
+             await resp.read()
+ 
+ 
+@@ -2513,7 +2513,7 @@ async def test_bad_payload_chunked_encoding(aiohttp_client: AiohttpClient) -> No
+     async with client.get("/") as resp:
+         assert resp.status == 200
+ 
+-        with pytest.raises(aiohttp.ClientPayloadError):
++        with pytest.raises(aiohttp.ClientPayloadErrorImpl):
+             await resp.read()
+ 
+ 
+@@ -2609,7 +2609,7 @@ async def test_bad_payload_content_length(aiohttp_client: AiohttpClient) -> None
+     async with client.get("/") as resp:
+         assert 200 == resp.status
+ 
+-        with pytest.raises(aiohttp.ClientPayloadError):
++        with pytest.raises(aiohttp.ClientPayloadErrorImpl):
+             await resp.read()
+ 
+ 
+@@ -2965,7 +2965,7 @@ async def test_broken_connection_2(aiohttp_client: AiohttpClient) -> None:
+     client = await aiohttp_client(app)
+ 
+     async with client.get("/") as resp:
+-        with pytest.raises(aiohttp.ClientPayloadError):
++        with pytest.raises(aiohttp.ClientPayloadErrorImpl):
+             await resp.read()
+ 
+ 
+@@ -4771,7 +4771,7 @@ async def test_network_error_connection_closed(
+     client = await aiohttp_client(app)
+ 
+     # POST request that will fail due to network error
+-    with pytest.raises(aiohttp.ClientPayloadError):
++    with pytest.raises(aiohttp.ClientPayloadErrorImpl):
+         resp = await client.post("/", data=b"request body")
+         async with resp:
+             await resp.read()  # This should fail
+@@ -4811,7 +4811,7 @@ async def test_client_side_network_error_connection_closed(
+     client = await aiohttp_client(app)
+ 
+     # POST request that will fail due to client-side network error
+-    with pytest.raises(aiohttp.ClientPayloadError):
++    with pytest.raises(aiohttp.ClientPayloadErrorImpl):
+         resp = await client.post("/", data=b"request body")
+         async with resp:
+             # Simulate client-side network error by closing the transport
+@@ -4966,7 +4966,7 @@ async def test_async_iterable_payload_redirect(aiohttp_client: AiohttpClient) ->
+     payload = AsyncIterablePayload(async_gen())
+ 
+     with pytest.raises(
+-        aiohttp.ClientPayloadError,
++        aiohttp.ClientPayloadErrorImpl,
+         match="Cannot follow redirect with a consumed request body",
+     ):
+         await client.post("/redirect", data=payload)
+@@ -5002,7 +5002,7 @@ async def test_async_iterable_payload_redirect_non_post_301_302(
+     payload = AsyncIterablePayload(async_gen())
+ 
+     with pytest.raises(
+-        aiohttp.ClientPayloadError,
++        aiohttp.ClientPayloadErrorImpl,
+         match="Cannot follow redirect with a consumed request body",
+     ):
+         await client.put("/redirect", data=payload)
+diff --git a/tests/test_web_sendfile_functional.py b/tests/test_web_sendfile_functional.py
+index 2e68385ba979c8f52ac8438751ff40fffba4fcbd..2a36bb9a95015911c5ca0840f3ca6050c89edf94 100644
+--- a/tests/test_web_sendfile_functional.py
++++ b/tests/test_web_sendfile_functional.py
+@@ -1119,7 +1119,7 @@ async def test_static_file_huge_cancel(
+     while True:
+         try:
+             data += await resp.content.read(1024)
+-        except aiohttp.ClientPayloadError:
++        except aiohttp.ClientPayloadErrorImpl:
+             break
+     assert len(data) < 1024 * 1024 * 20
+ 
