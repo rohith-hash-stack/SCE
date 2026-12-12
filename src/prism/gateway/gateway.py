@@ -290,6 +290,24 @@ def _line_map(a: list[str], b: list[str]) -> dict[int, int | None]:
     return out
 
 
+def _changed_lines(f: str, before: str | None, after: str | None, per_edit: int = 3) -> list[tuple[str, str, str]]:
+    """F2: (file, line text, note) for the lines an applied edit changed or added (non-blank, at most `per_edit`); for a
+    pure deletion, the line after it, noted "lines removed above"."""
+    import difflib
+    if before is None or after is None:
+        return []
+    a, b = before.splitlines(), after.splitlines()
+    out = []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if tag in ("replace", "insert"):
+            out += [(f, x, "") for x in b[j1:j2] if x.strip()][:per_edit]
+        elif tag == "delete":
+            nxt = next((x for x in b[j1:] if x.strip()), None)    # the next line with text after the removed ones
+            if nxt is not None:
+                out.append((f, nxt, f"{i2 - i1} line(s) removed above"))
+    return out[:per_edit * 2]
+
+
 _EDITED_AT = re.compile(r"^edited (\S+) at line (\d+): replaced (\d+) lines? with (\d+)")
 
 
@@ -419,7 +437,7 @@ class Gateway:
         #   (`occurrence`) changed, is not sent (`before`); the note says where the text occurs now.
         self.loop_fixes = False
         self.pre_snapshot: dict | None = None
-        self.edit_log: list[tuple[str, int, int]] = []           # applied edits: (file, first line, lines after)
+        self.edit_log: list[tuple[str, str, str]] = []           # applied edits' changed lines: (file, text, note)
         self._failed_edits: list[tuple] = []                     # consecutive failed edit_file calls
         self._disclaimed = False
         self._start(prompt)
@@ -920,7 +938,8 @@ class Gateway:
         if self.loop_fixes and tool == "edit_file" and not blocked:
             m = _EDITED_AT.match(output)
             if m:
-                self.edit_log.append((m.group(1), int(m.group(2)), int(m.group(4))))
+                f = m.group(1)
+                self.edit_log += _changed_lines(f, self._snap.get(f), self._text(f))
                 self._failed_edits = []
             elif output.startswith("error"):
                 self._failed_edits.append(_edit_sig(args))
@@ -1219,12 +1238,17 @@ class Gateway:
                              "callers": callers, "callees": callees[:12]}
 
     def _pre_changed(self) -> bool:
+        """The target's definition is gone from its file (deleted or moved away). A definition that is still there,
+        edited or not, is read from the file as usual."""
         p = self.pre_snapshot
-        now = self._text(p["file"]) if p else None
-        return bool(p) and (now is None or p["code"] not in now)
+        if not p:
+            return False
+        now = self._text(p["file"])
+        leaf = p["qname"].rsplit(".", 1)[-1]
+        return now is None or not re.search(rf"^[ \t]*(?:async[ \t]+def|def|class)[ \t]+{re.escape(leaf)}\b", now, re.M)
 
     def pre_snapshot_pointer(self) -> str:
-        """F2: one line, once the target's definition is no longer as it was."""
+        """F2: one line, once the target's definition is gone from its file."""
         p = self.pre_snapshot
         if not p or not self._pre_changed():
             return ""
@@ -1244,16 +1268,15 @@ class Gateway:
             return ""
         from prism.gateway import snippet as sn
         seen, rows = set(), []
-        for f, line, n in reversed(self.edit_log):
+        for f, raw, note in reversed(self.edit_log):            # the most recent edits first
             text = self._text(f)
             if text is None:
                 continue
-            lines = text.splitlines()
-            for ln in range(line, min(line + max(n, 1), len(lines) + 1)):
-                if ln in range(1, len(lines) + 1) and lines[ln - 1].strip() and (f, ln) not in seen:
-                    seen.add((f, ln))
-                    rows.append((self.is_test(f) if self.is_test else f.startswith("test"), f, ln, lines[ln - 1]))
-                    break
+            ln = next((i for i, x in enumerate(text.splitlines(), 1) if x == raw and (f, i) not in seen), None)
+            if ln is None:                                       # overwritten by a later edit: that one is listed
+                continue
+            seen.add((f, ln))
+            rows.append((self.is_test(f), f, ln, raw + (f"  ({note})" if note else "")))
         rows.sort(key=lambda r: (r[0], r[1], r[2]))
         out = [f"{PREFIX}the done check failed on tests although no place PRISM tracks is left. The failures may come "
                f"from how you replaced the uses of `{self.leaf}`, not from the test files. Your own edits, as they read "

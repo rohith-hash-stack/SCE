@@ -650,7 +650,7 @@ class ToolLayer:
         return self._menu_definition(qname)
 
     def _pre_snapshot_for(self, t: str) -> str | None:
-        """F2: the target's pre-edit code, when `t` names the target and its definition is no longer as it was."""
+        """F2: the target's pre-edit code, when `t` names the target and its definition is gone from its file."""
         gw = self.pre_gateway
         p = getattr(gw, "pre_snapshot", None) if gw is not None else None
         if not p or not gw._pre_changed():
@@ -662,7 +662,7 @@ class ToolLayer:
         uses = ", ".join(f"{f}:{ln} in `{w}`" for f, ln, w in p["callers"][:8])
         more = f" and {len(p['callers']) - 8} more" if len(p["callers"]) > 8 else ""
         return "\n".join([f"{p['file']}:{p['lo']}-{p['hi']}: `{p['qname']}` as it was before your edits (PRISM's "
-                          f"pre-edit snapshot; the file no longer has it like this)", body]
+                          f"pre-edit snapshot; it is no longer defined in that file)", body]
                          + ([f"Its uses before your edits: {uses}{more}"] if uses else [])
                          + ([f"It calls: {', '.join(p['callees'])}"] if p["callees"] else []))
 

@@ -128,6 +128,9 @@ def test_f2_tool_serves_the_snapshot_only_for_the_target_after_it_changed(repo):
     (repo / "pkg" / "u.py").write_text("")
     out = get("pkg.u.load")
     assert out.startswith("pkg/u.py:1-2: `pkg.u.load` as it was before your edits") and "1\tdef load(path, mode):" in out
+    (repo / "pkg" / "u.py").write_text("def load(path, *, mode):\n    return 1\n")
+    assert get("pkg.u.load") is None                             # still defined (edited): read from the file
+    (repo / "pkg" / "u.py").write_text("")
     assert "pkg/v.py:5 in `pkg.v.run`" in out
     assert get("pkg.u.other") is None
 
