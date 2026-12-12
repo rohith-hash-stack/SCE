@@ -290,6 +290,24 @@ def _line_map(a: list[str], b: list[str]) -> dict[int, int | None]:
     return out
 
 
+_EDITED_AT = re.compile(r"^edited (\S+) at line (\d+): replaced (\d+) lines? with (\d+)")
+
+
+def _edit_sig(args: dict) -> tuple:
+    """(path, old, new, the numeric arguments) of an edit_file call (F3)."""
+    nums = tuple(sorted((k, v) for k, v in args.items() if isinstance(v, int) and not isinstance(v, bool)))
+    return (str(args.get("path", "")), str(args.get("old", "")), str(args.get("new", "")), nums)
+
+
+def _all_offsets(text: str, sub: str) -> list[int]:
+    """Every start offset of `sub` in `text`, overlapping ones included (edit_file's own count)."""
+    out, i = [], text.find(sub) if sub else -1
+    while i != -1:
+        out.append(i)
+        i = text.find(sub, i + 1)
+    return out
+
+
 def _simulate_edit(text: str, old: str, new: str, occurrence) -> str | None:
     """`edit_file`'s result on `text`, or None if the tool would refuse the edit (not found, ambiguous)."""
     if old == "":
@@ -390,6 +408,19 @@ class Gateway:
         # live worklist lists each one whose line is still in its file, in its own section; they never count as
         # places and never block `done` (the code graph does not resolve them). Bare-word counts (tier 4) never.
         self.text_mentions: list[dict] = []
+        # The PRISM_GW_N arm (docs/r4/main_menu/LOOP_AUDIT.md, fixes F1-F3), off by default (`loop_fixes`):
+        # - F1: after any failed `edit_file` (every task family), the nearest pending place's exact current statement
+        #   as a unique `old` (with its occurrence count), and where the agent's own `old` occurs now;
+        # - F2: a pre-edit snapshot of the target (its code, callers and callees), frozen before the agent's first call
+        #   (`capture_pre_snapshot`); a one-line pointer in the live worklist once the definition has changed; and,
+        #   when `done` is rejected on tests with no place left, a checklist of the agent's own edits
+        #   (`after_rejection`);
+        # - F3: an `edit_file` whose `old` and `new` already failed on the last 2 calls, with only a number
+        #   (`occurrence`) changed, is not sent (`before`); the note says where the text occurs now.
+        self.loop_fixes = False
+        self.pre_snapshot: dict | None = None
+        self.edit_log: list[tuple[str, int, int]] = []           # applied edits: (file, first line, lines after)
+        self._failed_edits: list[tuple] = []                     # consecutive failed edit_file calls
         self._disclaimed = False
         self._start(prompt)
         self.start_places = [f"{f}:{ln}" for f, ln in self.pending()] if families else []
@@ -813,6 +844,8 @@ class Gateway:
             before = self._text(f)
             if before is not None:
                 self._snap[f] = before
+            if self.loop_fixes and tool == "edit_file" and not confirm and self._numeric_repeat(args):
+                return self._block(turn, "numeric_loop", self._numeric_loop_note(args), key, open_block)
             if confirm or before is None or not f.endswith(".py"):
                 return Decision(False)
             if tool == "edit_lines":                  # R5 (harness version 2): the agent's line-addressed edit
@@ -884,6 +917,13 @@ class Gateway:
         if self.target is None:
             self._tick(tool, args, False, 0, self._confirmed)
             return ""
+        if self.loop_fixes and tool == "edit_file" and not blocked:
+            m = _EDITED_AT.match(output)
+            if m:
+                self.edit_log.append((m.group(1), int(m.group(2)), int(m.group(4))))
+                self._failed_edits = []
+            elif output.startswith("error"):
+                self._failed_edits.append(_edit_sig(args))
         if not blocked and tool in EDIT_TOOLS and output.startswith(("edited", "created")):
             f = str(args.get("path", "")).replace("\\", "/").removeprefix("./")
             now = self._text(f)
@@ -974,6 +1014,14 @@ class Gateway:
             note = self._exact_fix(turn, args, output)        # arm C: after every other decision, changing none
             if note:
                 extra.append(note)
+            elif self.loop_fixes:
+                note = self._recovery_fix(turn, args, output)
+                if note:
+                    extra.append(note)
+        elif self.loop_fixes and tool == "edit_file" and output.startswith(("error", "not answered again")):
+            note = self._recovery_fix(turn, args, output)     # F1: every family
+            if note:
+                extra.append(note)
         return ("\n\n" + "\n\n".join(extra)) if extra else ""
 
     # ------------------------------------------------------------------ PRISM_GW_M: the live worklist
@@ -1012,8 +1060,9 @@ class Gateway:
         chg = self.changed() if self.family != "delete" else []
         poss = self.open_possible() if self.uncertainty else []
         tmo = self.open_text_mentions()
+        ptr = self.pre_snapshot_pointer() if self.loop_fixes else ""
         if not (pend or chg or tmo):
-            return ""
+            return ptr
         out = [f"PRISM live worklist (rebuilt every turn; earlier lists are out of date): {self._phrase(len(pend))}"
                + (":" if pend else ".")]
         shown_file = None
@@ -1046,9 +1095,181 @@ class Gateway:
             out += [f"  {x['file']}:{x['line']} [{x['kind']}]: {x['text']}" for x in tmo[: self.LIVE_TEXT_LINES]]
             if len(tmo) > self.LIVE_TEXT_LINES:
                 out.append(f"  ... and {len(tmo) - self.LIVE_TEXT_LINES} more")
+        if ptr:
+            out.append(ptr)
         return "\n".join(out)
 
     # ------------------------------------------------------------------ arm C: the exact replacement
+    # ------------------------------------------------------------------ PRISM_GW_N: F1-F3 (LOOP_AUDIT.md)
+    def _place_text(self, f: str, line: int) -> tuple[str, int, int, int, int] | None:
+        """(the whole statement holding `line` as the file has it now, its first line, its last line, how often that
+        text occurs in the file (edit_file's count, overlapping), which occurrence this one is)."""
+        from prism.gateway import snippet as sn
+        text = self._text(f)
+        if text is None:
+            return None
+        lines = text.splitlines()
+        if not 0 < line <= len(lines):
+            return None
+        lo, hi = sn.statement_span(text, line)
+        old = "\n".join(lines[lo - 1:hi])
+        offs = _all_offsets(text, old)
+        start = sum(len(x) + 1 for x in lines[:lo - 1])
+        k = offs.index(start) + 1 if start in offs else 1
+        return old, lo, hi, len(offs), k
+
+    def _recovery_fix(self, turn: int, args: dict, output: str, record: bool = True) -> str | None:
+        """F1: after a failed `edit_file`, the nearest pending place in that file (else the next one anywhere) as an
+        exact, unique `old`; and where the agent's own `old` occurs in the file now. Guidance only."""
+        f = str(args.get("path", "")).replace("\\", "/").removeprefix("./")
+        text = self._text(f)
+        if self.target is None or text is None:
+            return None
+        own = str(args.get("old", ""))
+        own_at = [text.count("\n", 0, o) + 1 for o in _all_offsets(text, own)] if own else []
+        pend = self.pending()
+        here = [ln for pf, ln in pend if pf == f and ln > 0]
+        m = re.search(r"\b(?:at|from) lines? (\d+)", output)
+        ref = int(m.group(1)) if m else (own_at[0] if own_at else None)
+        parts = [f"{PREFIX}the edit was not applied."]
+        occ = args.get("occurrence")
+        if own and isinstance(occ, int) and len(own_at) < occ:
+            where = ", ".join(map(str, own_at[:6])) if own_at else "nowhere"
+            parts.append(f"Your `old` occurs {len(own_at)} time(s) in {f} now (line(s) {where}), so occurrence {occ} "
+                         f"does not exist" + (f"; 1 copy remains, at line {own_at[0]}: use occurrence 1 or leave "
+                                               f"`occurrence` out." if len(own_at) == 1 else "."))
+        if here:
+            line = min(here, key=lambda ln: (abs(ln - ref), ln)) if ref is not None else here[0]
+            pf = f
+        elif pend:
+            pf, line = next((p for p in pend if p[1] > 0), (None, None))
+            if pf is None:
+                return " ".join(parts) if len(parts) > 1 else None
+            parts.append(f"No place is left in {f}.")
+        else:
+            return " ".join(parts) if len(parts) > 1 else None
+        got = self._place_text(pf, line)
+        if got is None:
+            return " ".join(parts) if len(parts) > 1 else None
+        old, lo, hi, count, k = got
+        count_note = ("it occurs once in the file: leave `occurrence` out" if count == 1 else
+                      f"it occurs {count} times in the file; this place is occurrence {k}: pass \"occurrence\": {k}")
+        parts.append(f"The nearest place still to change is {pf}:{line}" + (f" (statement {lo}-{hi})" if hi > lo else "")
+                     + f"; its exact current text, to copy as `old` (the whole statement with its indentation; the "
+                       f"quotes are JSON's) - {count_note}:\nold: {json.dumps(old, ensure_ascii=False)}")
+        msg = " ".join(parts[:-1]) + "\n" + parts[-1]
+        if record:
+            self._add(turn, "recovery_fix", msg, key=self._key("edit_file", args), places=[(pf, line)])
+        return msg
+
+    def _numeric_repeat(self, args: dict) -> bool:
+        """F3: this call's `old` and `new` failed on each of the last 2 edit_file calls, and only a number changed."""
+        sig = _edit_sig(args)
+        last = self._failed_edits[-2:]
+        # the call that drops the number (what the note advises) always goes through
+        return (bool(sig[3]) and len(last) == 2 and all(x[:3] == sig[:3] for x in last)
+                and any(x[3] != sig[3] for x in last))
+
+    def _numeric_loop_note(self, args: dict) -> str:
+        head = (f"{PREFIX}not sent: the last 2 edits with this same `old` and `new` failed and only "
+                f"{', '.join(sorted(k for k, v in args.items() if isinstance(v, int) and not isinstance(v, bool))) or 'a number'}"
+                f" changed; changing the number again fails the same way.")
+        note = self._recovery_fix(0, args, "", record=False) or ""
+        lead = PREFIX + "the edit was not applied."
+        body = note[len(lead):].strip() if note.startswith(lead) else note
+        return head + ("\n" + body if body else "")
+
+    def capture_pre_snapshot(self) -> None:
+        """F2: the target's code as it is now (before the agent's first call), its callers and its callees."""
+        if self.target is None:
+            return
+        try:
+            d = self.refs(self.target)
+        except Exception:                             # noqa: BLE001 - no snapshot, nothing else changes
+            return
+        own, def_line = d.get("file"), d.get("def_line")
+        text = self._text(own) if own else None
+        if not text or not def_line:
+            return
+        import ast as _ast
+        try:
+            tree = _ast.parse(text)
+        except SyntaxError:
+            return
+        node = next((x for x in _ast.walk(tree) if isinstance(x, (_ast.FunctionDef, _ast.AsyncFunctionDef,
+                                                                     _ast.ClassDef)) and x.lineno == def_line), None)
+        if node is None:
+            return
+        lo = min([dd.lineno for dd in node.decorator_list] + [node.lineno])
+        hi = node.end_lineno or node.lineno
+        lines = text.splitlines()
+        callees = []
+        for x in _ast.walk(node):
+            if isinstance(x, _ast.Call):
+                nm = x.func.id if isinstance(x.func, _ast.Name) else (x.func.attr if isinstance(x.func, _ast.Attribute)
+                                                                      else None)
+                if nm and nm not in callees:
+                    callees.append(nm)
+        callers = []
+        for (f, line, _c), (label, where) in sorted(d["rows"].items()):
+            if label != "definition" and not label.startswith("import") and (f, line, where) not in callers:
+                callers.append((f, line, where))
+        self.pre_snapshot = {"qname": d["target"], "file": own, "lo": lo, "hi": hi,
+                             "code": "\n".join(lines[lo - 1:hi]), "header": lines[node.lineno - 1],
+                             "callers": callers, "callees": callees[:12]}
+
+    def _pre_changed(self) -> bool:
+        p = self.pre_snapshot
+        now = self._text(p["file"]) if p else None
+        return bool(p) and (now is None or p["code"] not in now)
+
+    def pre_snapshot_pointer(self) -> str:
+        """F2: one line, once the target's definition is no longer as it was."""
+        p = self.pre_snapshot
+        if not p or not self._pre_changed():
+            return ""
+        callers = sorted({w for _f, _l, w in p["callers"]})
+        return (f"Pre-edit snapshot of `{p['qname']}` (as it was before your edits, {p['file']}:{p['lo']}-{p['hi']}): "
+                f"{len(p['callers'])} use(s) in {', '.join(f'`{w}`' for w in callers[:4])}"
+                + (f" and {len(callers) - 4} more" if len(callers) > 4 else "")
+                + (f"; it calls {', '.join(p['callees'][:6])}" if p["callees"] else "")
+                + f". prism_read_code(\"{p['qname']}\") shows its original code.")
+
+    def after_rejection(self, turn: int, verdict: str) -> str:
+        """F2: `done` was rejected on tests with no place left: the agent's own edits as they read now (outside test
+        files first), and the pre-edit snapshot pointer. Empty when places are still pending or tests are not named."""
+        if not self.loop_fixes or self.target is None or self.pending():
+            return ""
+        if not re.search(r"now fail|fails to load|fail to load|tests? .*fail", verdict):
+            return ""
+        from prism.gateway import snippet as sn
+        seen, rows = set(), []
+        for f, line, n in reversed(self.edit_log):
+            text = self._text(f)
+            if text is None:
+                continue
+            lines = text.splitlines()
+            for ln in range(line, min(line + max(n, 1), len(lines) + 1)):
+                if ln in range(1, len(lines) + 1) and lines[ln - 1].strip() and (f, ln) not in seen:
+                    seen.add((f, ln))
+                    rows.append((self.is_test(f) if self.is_test else f.startswith("test"), f, ln, lines[ln - 1]))
+                    break
+        rows.sort(key=lambda r: (r[0], r[1], r[2]))
+        out = [f"{PREFIX}the done check failed on tests although no place PRISM tracks is left. The failures may come "
+               f"from how you replaced the uses of `{self.leaf}`, not from the test files. Your own edits, as they read "
+               f"now (outside tests first); check that each does what the code before it did:"]
+        out += [f"  {f}:{ln}: {self._shown(raw, 120)}" for _t, f, ln, raw in rows[:8]]
+        if len(rows) > 8:
+            out.append(f"  ... and {len(rows) - 8} more")
+        ptr = self.pre_snapshot_pointer() or (
+            f"prism_read_code(\"{self.pre_snapshot['qname']}\") shows its code as it was before your edits."
+            if self.pre_snapshot else "")
+        if ptr:
+            out.append(ptr)
+        msg = "\n".join(out)
+        self._add(turn, "self_edit_checklist", msg, places=[(f, ln) for _t, f, ln, _r in rows[:8]])
+        return msg
+
     def _exact_fix(self, turn: int, args: dict, output: str) -> str | None:
         """Arm C (Phase 3b): after an `edit_file` the tool refused (its error, or the loop breaker's refusal of a
         repeated call), the exact `old` and `new` for the nearest pending place in that file. Guidance only: no file

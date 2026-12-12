@@ -196,9 +196,10 @@ PARAM_SCHEMAS = {
 # injected up front, and the same tools). BASELINE has `related_code` instead.
 # PRISM_ONLY (Phase 2 D3; support only, run only under its own pre-registration): PRISM's tools with `prism_search`
 # and `prism_read` in place of `grep` and `read_file`, to test whether PRISM can replace standard search.
-PRISM_ARMS = ("PRISM", "INJECTED", "PRISM_ONLY", "PRISM_LSP", "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M")
+PRISM_ARMS = ("PRISM", "INJECTED", "PRISM_ONLY", "PRISM_LSP", "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M",
+              "PRISM_GW_N")
 ARMS = ("PRISM", "BASELINE", "INJECTED", "PRISM_ONLY", "BASELINE_LSP", "PRISM_LSP", "PRISM_GW", "PRISM_GW_C",
-        "PRISM_GW_E", "PRISM_GW_M")
+        "PRISM_GW_E", "PRISM_GW_M", "PRISM_GW_N")
 #: Phase 3b's two variants of PRISM_GW (AMENDMENTS "Phase 3b"). Each is PRISM_GW with one switch on, and is PRISM_GW
 #: everywhere else: the same prompt, tools and flags (`base_version`).
 #: - PRISM_GW_C (arm C): after a refused `edit_file`, the gateway adds the exact replacement for the nearest pending
@@ -208,9 +209,10 @@ ARMS = ("PRISM", "BASELINE", "INJECTED", "PRISM_ONLY", "BASELINE_LSP", "PRISM_LS
 #: - PRISM_GW_M (the tool-menu arm, docs/r4/TOOL_MENU_AUDIT.md): PRISM_GW_C with the 3-tool menu (`PRISM_MENU_DOC`),
 #:   the menu's outputs (`ToolLayer.menu`) and the gateway's live worklist (`Gateway.live_worklist`, appended to the
 #:   newest message every turn). Its prompt differs from PRISM_GW's only in the tool list.
-GW_VARIANTS = {"PRISM_GW_C": "PRISM_GW", "PRISM_GW_E": "PRISM_GW", "PRISM_GW_M": "PRISM_GW"}
-GW_ARMS = ("PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M")
-MENU_ARMS = ("PRISM_GW_M",)
+#: - PRISM_GW_N (docs/r4/main_menu/LOOP_AUDIT.md): PRISM_GW_M with the loop fixes F1-F4 (the same menu and prompt).
+GW_VARIANTS = {"PRISM_GW_C": "PRISM_GW", "PRISM_GW_E": "PRISM_GW", "PRISM_GW_M": "PRISM_GW", "PRISM_GW_N": "PRISM_GW"}
+GW_ARMS = ("PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M", "PRISM_GW_N")
+MENU_ARMS = ("PRISM_GW_M", "PRISM_GW_N")
 PHASE3B_ARMS = ("PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "BASELINE_LSP")
 
 
@@ -1049,6 +1051,11 @@ class AgentRun:
                         res["output"] = verdict
                         rejections += 1
                         rejected_in_a_row += 1
+                        if self.gateway is not None and getattr(self.gateway, "loop_fixes", False):
+                            note = self.gateway.after_rejection(turn, verdict)   # PRISM_GW_N (F2)
+                            if note:
+                                res["output"] += "\n\n" + note
+                                res["gateway"] = (res.get("gateway") or []) + self.gateway.new_interventions()
                 elif tool in ("edit_file", "edit_lines") and res["output"].startswith(("edited", "created")):
                     rejected_in_a_row = 0
                 if self.recovery is not None and not blocked:     # R1 (version 2): no-progress episodes

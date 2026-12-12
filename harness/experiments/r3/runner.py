@@ -238,8 +238,8 @@ def _restore(work: str, tree: str, files: list[str]) -> None:
 #: POC 2 amendment 1: the only arms that construct PRISM's historical snapshot (and get `prism_find_references`'
 #: fallback to it), on deletion tasks. Every POC 2 arm's end state is measured afterwards by a separate process
 #: (`r4/history_eval.py`), the same way for all three; BASELINE_LSP's run never constructs or holds a snapshot.
-HISTORY_ARMS = ("PRISM_LSP", "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M")     # Phase 3b's variants are PRISM_GW here
-HISTORY_MEASURED = ("BASELINE_LSP", "PRISM_LSP", "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M")
+HISTORY_ARMS = ("PRISM_LSP", "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M", "PRISM_GW_N")     # Phase 3b's variants are PRISM_GW here
+HISTORY_MEASURED = ("BASELINE_LSP", "PRISM_LSP", "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M", "PRISM_GW_N")
 
 
 def history_record(snapshot) -> dict:
@@ -261,6 +261,16 @@ def menu_gateway(gateway) -> None:
     (docs/r4/TOOL_MENU_AUDIT.md). Every other arm's gateway is built as before."""
     gateway.exact_fix = True
     gateway.live_worklist = True
+
+
+def loop_fix_gateway(gateway, layer) -> None:
+    """The PRISM_GW_N arm (docs/r4/main_menu/LOOP_AUDIT.md): the menu arm's gateway and tools with F1-F4 on. The
+    pre-edit snapshot is taken here, on the start state, before the agent's first call."""
+    menu_gateway(gateway)
+    gateway.loop_fixes = True
+    gateway.capture_pre_snapshot()
+    layer.fanout_compact = True
+    layer.pre_gateway = gateway
 
 
 def run_task(task: dict, version: str, seed: int, clone: str, out: str, cache: str, model, turn_cap: int,
@@ -366,9 +376,12 @@ def run_task(task: dict, version: str, seed: int, clone: str, out: str, cache: s
                     gateway.stall_on_refusal, gateway.uncertainty = False, True
                 if version == "PRISM_GW_M":                   # the tool-menu arm (`menu_gateway`)
                     menu_gateway(gateway)
+                if version == "PRISM_GW_N":                   # the menu arm with the loop fixes (`loop_fix_gateway`)
+                    loop_fix_gateway(gateway, layer)
                 stage = "loop"
             layer.keep_indent = version == "PRISM_GW_E"       # Phase 3b arm E: PRISM's printed lines keep their indentation
             layer.menu = version == "PRISM_GW_M"              # the tool-menu arm: the 3 tools' outputs
+            layer.menu = layer.menu or version == "PRISM_GW_N"   # PRISM_GW_N: the same menu, with F1-F4
             summary = AgentRun(agent_task, version, seed, model, shared, layer, TOKENIZER, turn_cap, plan=plan,
                                gate=gate, ledger=progress, record_full=record_full, hygiene=hygiene,
                                compact=compact, feedback=feedback, guards=guards, gateway=gateway,
@@ -432,7 +445,7 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
     p.add_argument("task")
     p.add_argument("version", choices=("PRISM", "BASELINE", "INJECTED", "PRISM_ONLY", "BASELINE_LSP", "PRISM_LSP",
-                                       "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M"))
+                                       "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M", "PRISM_GW_N"))
     p.add_argument("seed", type=int)
     p.add_argument("--clone", required=True)
     p.add_argument("--out", required=True)

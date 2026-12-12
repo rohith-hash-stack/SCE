@@ -170,7 +170,7 @@ def test_runner_constructs_the_snapshot_in_the_prism_arms_only():
     from harness.experiments.r3 import runner as R
     # POC 2's two arms, plus only the PRISM_GW variants (Phase 3b's two and the tool-menu arm PRISM_GW_M; each is
     # PRISM_GW on deletion tasks)
-    assert R.HISTORY_ARMS == ("PRISM_LSP", "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M")
+    assert R.HISTORY_ARMS == ("PRISM_LSP", "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M", "PRISM_GW_N")
     assert "BASELINE_LSP" not in R.HISTORY_ARMS and "BASELINE_LSP" in R.HISTORY_MEASURED
     src = open(R.__file__).read()
     run_task = src[src.index("def run_task("):src.index("def main(")]

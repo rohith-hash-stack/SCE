@@ -31,6 +31,9 @@ CAP_TOKENS = 4000
 # `file:line` pointers (docs/r4/main_menu/AMENDMENT_1.md); the same 80 lines as `prism_change_context`'s method list.
 OUTLINE_LINES = 80
 OUTLINE_MAX_PARTS = 40
+# PRISM_GW_N (docs/r4/main_menu/LOOP_AUDIT.md, F4): above this many references, `prism_find_references` lists test files'
+# places as `path [test]: line, line, ...` (pointers), non-test places still as whole statements.
+FANOUT_REFS = 30
 DIGEST_MAX = 10
 RELATED_MAX = 40
 #: Share of the cap the blast radius's list of dependents may take before it is grouped by file
@@ -78,6 +81,10 @@ class ToolLayer:
         # worklist. Reset on every call; None when an answer gave none.
         self.last_pointers = None
         self.last_text_mentions = None
+        # PRISM_GW_N only (LOOP_AUDIT.md): F4, the high fan-out form of `prism_find_references`; F2, the gateway whose
+        # pre-edit snapshot `prism_read_code(<target>)` shows once the definition is gone or changed. Off elsewhere.
+        self.fanout_compact = False
+        self.pre_gateway = None
         self._ctx_builder = None
         self._key = None
         self._tok = None
@@ -536,7 +543,15 @@ class ToolLayer:
                "after the tab as edit_file's `old`."]
         budget, compact = int(CAP_TOKENS * 0.62), False
         used = self._toks("\n".join(out))
+        fanout = self.fanout_compact and n > FANOUT_REFS
+        if fanout:
+            out.append(f"(more than {FANOUT_REFS} references: test files list their places' line numbers only; "
+                       "prism_read_code(\"path:line\") gives any one as its whole statement)")
         for f in files:
+            if fanout and self._is_test(f):
+                nums = sorted({line_of[(f, lo)] for (lo, _hi) in by_file[f]})
+                out.append(f"{f} [test]: " + ", ".join(map(str, nums)))
+                continue
             out.append(f + (" [test]" if self._is_test(f) else ""))
             for (lo, _hi), (snip, labels, where) in sorted(by_file[f].items()):
                 lab = ", ".join(dict.fromkeys(labels)) + f" in `{where}`"
@@ -618,6 +633,9 @@ class ToolLayer:
                 if len(lines) > OUTLINE_LINES and rel.endswith((".py", ".pyi")):
                     return self._outline(rel, text, 1, len(lines), f"whole file, {len(lines)} lines")
                 return self._numbered(rel, lines, 1, len(lines), "whole file")
+        snap = self._pre_snapshot_for(t)
+        if snap is not None:
+            return snap
         from prism.mcp import server
         ctx = server._cache._entries.get(self._key)
         try:
@@ -630,6 +648,23 @@ class ToolLayer:
             raise ToolError(msg.replace(root + os.sep, "").replace(root, ".")
                             + (f"; candidates: {', '.join(cands)}" if cands else "")) from exc
         return self._menu_definition(qname)
+
+    def _pre_snapshot_for(self, t: str) -> str | None:
+        """F2: the target's pre-edit code, when `t` names the target and its definition is no longer as it was."""
+        gw = self.pre_gateway
+        p = getattr(gw, "pre_snapshot", None) if gw is not None else None
+        if not p or not gw._pre_changed():
+            return None
+        norm = lambda x: x.strip("`").removeprefix("src.")
+        if norm(t) != norm(p["qname"]):
+            return None
+        body = "\n".join(f"{i}\t{ln}" for i, ln in enumerate(p["code"].split("\n"), p["lo"]))
+        uses = ", ".join(f"{f}:{ln} in `{w}`" for f, ln, w in p["callers"][:8])
+        more = f" and {len(p['callers']) - 8} more" if len(p["callers"]) > 8 else ""
+        return "\n".join([f"{p['file']}:{p['lo']}-{p['hi']}: `{p['qname']}` as it was before your edits (PRISM's "
+                          f"pre-edit snapshot; the file no longer has it like this)", body]
+                         + ([f"Its uses before your edits: {uses}{more}"] if uses else [])
+                         + ([f"It calls: {', '.join(p['callees'])}"] if p["callees"] else []))
 
     def _menu_definition(self, qname: str) -> str:
         """A definition's code; longer than `OUTLINE_LINES`, its outline of `file:line` pointers instead."""
