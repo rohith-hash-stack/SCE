@@ -1,9 +1,5 @@
 # PRISM_GW_N: offline verification of the loop fixes F1-F4 (2026-12-12)
 
-> **DRAFT.** Being updated: F4's threshold moves from 30 to 40 references, because the study had three 31-reference
-> calls (bd-signature-05 × 3) that 30 would change. Those three runs are being re-replayed. The figures below are from
-> the replay with 30.
-
 **What PRISM_GW_N is:** PRISM_GW_M (the menu study's arm) with the four fixes from `LOOP_AUDIT.md` §5 that the user
 chose (F5 skipped).
 - Each fix is behind a switch that only PRISM_GW_N turns on (`runner.loop_fix_gateway`).
@@ -32,7 +28,7 @@ chose (F5 skipped).
 | **F1** | `PRISM gateway: the edit was not applied.` It says where the agent's own `old` occurs now (with "1 copy remains, at line N" when one is left). It then gives the nearest pending place's whole current statement as an exact `old`, with its occurrence count ("leave `occurrence` out" or "pass occurrence k"). | after any failed `edit_file`, in every task family, when the gateway tracks a target (for renames, only when the existing exact-fix note gives nothing) |
 | **F2** | (a) The target's code, uses and callees are frozen before the agent's first call. (b) `prism_read_code(<target>)` serves that code once the definition is gone from its file. (c) The live worklist adds one line: "Pre-edit snapshot: `X` is no longer in F; prism_read_code("X") shows its original code, its uses and what it calls." (d) When `done` is rejected on tests with no place left, a checklist follows: the lines the agent's own edits changed, found again by their text (outside tests first), with the snapshot pointer. | (b), (c): no `def`/`class` of the name **and** not the original body left in the file. A rename or a signature change keeps the body, so it is read from the file as usual. (d): gate rejection naming failing tests, with the worklist empty. |
 | **F3** | `PRISM gateway: not sent: the last 2 edits with this same old and new failed and only occurrence changed …`, followed by F1's guidance. | the same `old` / `new` failed on the last 2 `edit_file` calls, only a number changed, and **this call would fail too** on the file as it is now. The call without the number, or any call that would succeed, always goes through. |
-| **F4** | Above 30 references: `(more than 30 references: test files list their places' line numbers only …)`; test files as `path [test]: line, line, …`; non-test places as whole statements. | > 30 references (none of the study's other 101 calls) |
+| **F4** | Above 40 references: `(more than 40 references: test files list their places' line numbers only …)`; test files as `path [test]: line, line, …`; non-test places as whole statements. | > 40 references (only `RootModel`, 139, and `create_environ`, 73, in the study) |
 
 ## 2. Results on the 90 replayed runs
 
@@ -48,16 +44,16 @@ chose (F5 skipped).
 | F2 snapshot served | bd-delete-08 / 903, turn 47: `prism_read_code("src.werkzeug._reloader._get_args_for_reloading")` returned the original code. The live run got "not found". |
 | F2 pointer | Shown on 935 turns: delete 711, move 186, rename 38. 57 tokens. |
 | **F4** `RootModel` (139 refs) and `create_environ` (73) under 2K tokens, every place kept | **Yes.** `RootModel` 6,910 → **1,975** tokens (1,241 places + 734 text mentions); `create_environ` 3,956 → **960**. Both have the same set of places as the uncapped long form (140 and 74). The compact list gives each place's own line, which falls inside the long form's multi-line statement. |
-| F4 leaves the other 101 calls unchanged | By construction: the path runs only above 30 references, and every other call of the study had ≤ 31 (one had 31, so 30 is the threshold). Unit test: the same answer with the switch off. |
+| F4 leaves the other 101 calls unchanged | By construction: the path runs only above 40 references, and every other call of the study had ≤ 31 (three bd-signature-05 calls had 31, which is why the threshold is 40, not 30). Unit test: the same answer with the switch off. |
 
 **Cost:** tokens per turn, server scale with the loop breaker included, on the same 2,944 turns:
 - PRISM_GW_M logged: **7,442**;
-- PRISM_GW_N replayed: **7,653** (+211, +2.8%).
+- PRISM_GW_N replayed: **7,655** (+213, +2.9%).
 
 ## 3. Corrections made during verification
 
 The first full replay (kept in the session scratchpad as `replay_n_v1`) found three problems. All are fixed, with
-tests, before the replay above.
+tests, before the replay above. A fourth was found while writing this report.
 
 1. **The F2 checklist listed the wrong lines.** It recorded each edit's first line number, which later edits shift.
    It now records the lines each edit changed, by their text (difflib), and finds them again when the checklist is
@@ -67,6 +63,9 @@ tests, before the replay above.
 3. **F3 held back 2 calls that succeeded live** (p3-hidden-12 / 903 turn 24, p3-hidden-07 / 901 turn 30: the agent
    had returned to a valid `occurrence`). F3 now holds back only a call that `edit_file`'s own rule would refuse on the
    current file.
+4. **F4's threshold was 30, but the study had three 31-reference calls** (bd-signature-05, every seed), which 30 would
+   have changed. It is now 40, and those three runs were replayed again. The two high fan-out answers were replayed at 30;
+   at 40 they are the same apart from the header's number.
 
 ## 4. Tests
 
@@ -77,8 +76,10 @@ tests, before the replay above.
   - F2 served only when gone, never for a renamed or edited definition;
   - switches off by default;
   - F4 above 30.
-- **Existing:** the menu, history, gateway-family, loop and runner tests pass (205). The full suite's result is in
-  the commit that adds this file.
+- **Existing:** the menu, history, gateway-family, loop and runner tests pass (205).
+- **Full suite:** 3,847 passed, 62 skipped, 17 xfailed, 1 xpassed, 1 failed. The failure is
+  `test_index_cache_decorated_parity::test_real_django_decorated_symbol_survives_warm_rebuild`, PRISM's index cache,
+  untouched here: one of the two cache tests that already failed before this work.
 
 ## 5. What this does not show
 
