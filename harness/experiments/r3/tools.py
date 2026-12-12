@@ -32,8 +32,9 @@ CAP_TOKENS = 4000
 OUTLINE_LINES = 80
 OUTLINE_MAX_PARTS = 40
 # PRISM_GW_N (docs/r4/main_menu/LOOP_AUDIT.md, F4): above this many references, `prism_find_references` lists test files'
-# places as `path [test]: line, line, ...` (pointers), non-test places still as whole statements.
-FANOUT_REFS = 30
+# places as `path [test]: line, line, ...` (pointers), non-test places still as whole statements. 40: the menu study's
+# calls had at most 31 references below its two high fan-out targets (73 and 139), so every other call is unchanged.
+FANOUT_REFS = 40
 DIGEST_MAX = 10
 RELATED_MAX = 40
 #: Share of the cap the blast radius's list of dependents may take before it is grouped by file

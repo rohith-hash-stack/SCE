@@ -146,7 +146,7 @@ def test_switches_off_by_default(repo):
         assert out.startswith("error")                          # never blocked without the switch
 
 
-def test_f4_fanout_lists_test_files_as_line_numbers_above_30(monkeypatch):
+def test_f4_fanout_lists_test_files_as_line_numbers_above_40(monkeypatch):
     from harness.experiments.r3 import tools as T
 
     class Sym:
@@ -154,7 +154,7 @@ def test_f4_fanout_lists_test_files_as_line_numbers_above_30(monkeypatch):
 
     rows = {("pkg/a.py", 1, 0): ("definition", "pkg.a")}
     rows.update({("pkg/b.py", 3, 0): ("import", "<module>")})
-    rows.update({(f"tests/test_{i % 3}.py", 10 + i, 0): ("call", f"tests.test_{i % 3}.t") for i in range(40)})
+    rows.update({(f"tests/test_{i % 3}.py", 10 + i, 0): ("call", f"tests.test_{i % 3}.t") for i in range(45)})
     texts = {"pkg/a.py": "class A:\n    pass\n", "pkg/b.py": "\n\nfrom pkg.a import A\n"}
     for k in range(3):
         texts[f"tests/test_{k}.py"] = "\n" * 9 + "".join(f"A({i})\n" for i in range(45))
@@ -174,7 +174,7 @@ def test_f4_fanout_lists_test_files_as_line_numbers_above_30(monkeypatch):
     d = {"target": "pkg.a.A", "sym": Sym(), "leaf": "A", "rows": rows, "possible": {}, "file": "pkg/a.py",
          "def_line": 1, "truncated": 0, "limits": []}
     out = T.ToolLayer._menu_find_references(Stub(), d)
-    assert "more than 30 references" in out and "tests/test_0.py [test]: 10, 13, 16" in out
+    assert "more than 40 references" in out and "tests/test_0.py [test]: 10, 13, 16" in out
     assert "3\tfrom pkg.a import A" in out                       # non-test places stay whole statements
     Stub.fanout_compact = False
     assert "[test]: 10" not in T.ToolLayer._menu_find_references(Stub(), d)
