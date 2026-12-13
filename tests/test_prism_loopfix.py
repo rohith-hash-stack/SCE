@@ -113,7 +113,7 @@ def test_f2_snapshot_is_served_once_the_definition_is_gone_and_the_checklist_lis
     note = gw.after_rejection(6, "Done rejected: the task is not complete.\n- 1 test that passed at the start now "
                                  "fails: tests/test_v.py::test_run")
     assert "Your own edits, as they read now" in note and "pkg/v.py:" in note and "b = ('w', 'q')" in note
-    assert "Pre-edit snapshot" in note
+    assert "`pkg.u.load` as it was before your edits (pkg/u.py:1-2" in note and "  1\tdef load(path, mode):" in note
     assert gw.after_rejection(7, "Done rejected: `load` is still defined") == ""     # not a test failure
 
 
@@ -197,3 +197,39 @@ def test_f2_pointer_is_not_shown_for_a_renamed_definition(repo):
     assert gw.pre_snapshot is not None
     _call(gw, repo, 1, "pkg/u.py", "def load(path, mode):", "def load_all(path, mode):")
     assert gw.pre_snapshot_pointer() == "" and not gw._pre_changed()     # same body, new name: not gone
+
+
+# F5: a signature change whose calls PRISM could not resolve; one receiver is a standard-library name
+U5 = "class Clock:\n    def shift(self, tz):\n        return self._dt.shift(tz)\n"
+V5 = ("from datetime import datetime as dt_datetime\nfrom pkg.u import Clock\n\n\n"
+      "def run(c, x):\n    a = c.shift(1)\n    b = dt_datetime.now().shift(2)\n    return x.shift(3)\n")
+SIG5 = ("Make the parameter `tz` of the method `Clock.shift` in `pkg/u.py` (it is defined at line 2) keyword-only: "
+        "callers must pass it as `tz=...`. Update every call that passes it positionally.")
+
+
+def _refs5(sym):
+    if sym in ("pkg/u.py:2", "pkg.u.Clock.shift"):
+        rows = {("pkg/u.py", 2, 8): ("definition", "pkg.u.Clock")}
+        possible = {("pkg/v.py", 6, 8): ("possible", "pkg.v.run"), ("pkg/v.py", 8, 13): ("possible", "pkg.v.run")}
+        return {"target": "pkg.u.Clock.shift", "leaf": "shift", "rows": rows, "possible": possible,
+                "file": "pkg/u.py", "def_line": 2}
+    raise KeyError(sym)
+
+
+def test_f5_lists_unresolved_calls_and_leaves_out_standard_library_receivers(tmp_path):
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "u.py").write_text(U5)
+    (tmp_path / "pkg" / "v.py").write_text(V5)
+    (tmp_path / "pkg" / "__init__.py").write_text("")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    gw = Gateway(str(tmp_path), SIG5, _refs5, exact_fix=True, families=True)
+    gw.uncertainty, gw.live_worklist, gw.loop_fixes = True, True, True
+    gw.capture_pre_snapshot()
+    _call(gw, tmp_path, 1, "pkg/u.py", "    def shift(self, tz):", "    def shift(self, *, tz):")
+    assert gw.pending() == []
+    note = gw.after_rejection(2, "Done rejected: the task is not complete.\n- 4 call(s) still pass `tz` positionally")
+    assert "the done check still counts calls of `shift` that pass `tz` positionally" in note
+    assert "pkg/u.py:3: return self._dt.shift(tz)" in note             # inside the target's own body (self: kept)
+    assert "pkg/v.py:6: a = c.shift(1)" in note and "pkg/v.py:8: return x.shift(3)" in note
+    assert "dt_datetime.now().shift(2)" not in note and "Left out: 1 call(s) on standard-library names (dt_datetime)" in note
+    assert gw.after_rejection(3, "Done rejected: `tz` is not keyword-only") == ""     # not a count of calls

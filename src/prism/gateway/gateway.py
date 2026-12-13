@@ -143,6 +143,47 @@ def _positional_lines(tree, name: str, limit: int) -> set[int]:
     return out
 
 
+def _call_lines(tree, name: str, limit: int) -> set[int]:
+    """F5: the lines where a call to `name` passing more than `limit` positional arguments starts."""
+    out: set[int] = set()
+    for c in ast.walk(tree) if tree is not None else ():
+        if isinstance(c, ast.Call):
+            f = c.func
+            callee = f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else None
+            if callee == name and len(c.args) > limit and not any(isinstance(a, ast.Starred) for a in c.args):
+                out.add(f.end_lineno or c.lineno)
+    return out
+
+
+def _stdlib_bound_names(tree) -> set[str]:
+    """F5: the names a file binds to standard-library modules or their members (`import datetime`,
+    `from datetime import datetime as dt_datetime`)."""
+    import sys as _sys
+    std = set(getattr(_sys, "stdlib_module_names", ()))
+    out: set[str] = set()
+    for node in ast.walk(tree) if tree is not None else ():
+        if isinstance(node, ast.Import):
+            for a in node.names:
+                if a.name.split(".")[0] in std:
+                    out.add((a.asname or a.name).split(".")[0])
+        elif isinstance(node, ast.ImportFrom) and node.level == 0 and (node.module or "").split(".")[0] in std:
+            out |= {a.asname or a.name for a in node.names}
+    return out
+
+
+def _receiver_root(tree, name: str, line: int) -> str | None:
+    """F5: the root name of the receiver of a `x.name(...)` call on `line` (`dt_datetime.now().astimezone()` ->
+    `dt_datetime`; `self._datetime.astimezone(tz)` -> `self`); None for a bare call or none found."""
+    for c in ast.walk(tree) if tree is not None else ():
+        if isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute) and c.func.attr == name and \
+                (c.func.end_lineno or c.lineno) == line:
+            v = c.func.value
+            while isinstance(v, (ast.Attribute, ast.Call, ast.Subscript)):
+                v = v.func if isinstance(v, ast.Call) else v.value
+            return v.id if isinstance(v, ast.Name) else None
+    return None
+
+
 def _resolve_from(rel: str, module: str | None, level: int) -> str:
     """The absolute module a `from` import in file `rel` names."""
     if level == 0:
@@ -1268,14 +1309,83 @@ class Gateway:
         return (f"Pre-edit snapshot: `{p['qname']}` is no longer in {p['file']}; prism_read_code(\"{p['qname']}\") "
                 f"shows its original code, its {len(p['callers'])} use(s) and what it calls.")
 
+    PRE_BODY_LINES = 30
+
     def after_rejection(self, turn: int, verdict: str) -> str:
-        """F2: `done` was rejected on tests with no place left: the agent's own edits as they read now (outside test
-        files first), and the pre-edit snapshot pointer. Empty when places are still pending or tests are not named."""
+        """What PRISM adds to a rejected `done` when no place it tracks is left (empty otherwise):
+        - F2, the check names failing tests: the agent's own edits as they read now (outside tests first) and, once
+          the target's definition is gone, its pre-edit code (at most `PRE_BODY_LINES` lines) next to them;
+        - F5, the check counts remaining calls or uses: the candidates PRISM did not resolve (`_unresolved_note`)."""
         if not self.loop_fixes or self.target is None or self.pending():
             return ""
-        if not re.search(r"now fail|fails to load|fail to load|tests? .*fail", verdict):
+        parts = []
+        if re.search(r"now fail|fails to load|fail to load|tests? .*fail", verdict):
+            parts.append(self._test_checklist(turn))
+        if re.search(r"\d+ (?:call|use|import)\(s\)[^\n]*still|still used in \d+ place", verdict):
+            note = self._unresolved_note(turn)
+            if note:
+                parts.append(note)
+        return "\n\n".join(p for p in parts if p)
+
+    def _pre_body(self) -> list[str]:
+        """F2 (bounded): the target's pre-edit code, numbered as it was, once its definition is gone."""
+        p = self.pre_snapshot
+        if not p or not self._pre_changed():
+            return []
+        code = p["code"].split("\n")
+        out = [f"`{p['qname']}` as it was before your edits ({p['file']}:{p['lo']}-{p['hi']}, PRISM's pre-edit "
+               f"snapshot); compare each replacement with it:"]
+        out += [f"  {i}\t{ln}" for i, ln in enumerate(code[:self.PRE_BODY_LINES], p["lo"])]
+        if len(code) > self.PRE_BODY_LINES:
+            out.append(f"  … ({len(code) - self.PRE_BODY_LINES} more line(s); prism_read_code(\"{p['qname']}\") "
+                       f"shows them all)")
+        return out
+
+    def _unresolved_note(self, turn: int) -> str:
+        """F5: the done check still counts calls or uses that no place PRISM tracks covers. The candidates PRISM did
+        not resolve, as they read now: its possible references not edited yet and, for a signature change, every call
+        of the name that still passes the parameter positionally (the check's own rule) in the files PRISM tied to
+        the target. Calls whose receiver is visibly a standard-library name in that file are left out, and counted."""
+        cands: dict[tuple[str, int], str] = {}
+        for f, ln, e in self.open_possible():
+            if ln > 0 and not e["edited"]:
+                cands[(f, ln)] = e.get("reason") or "possible reference"
+        if self.family == "signature" and self.limit is not None:
+            files = {self.own} | set(self.lines) | set(self.possible)
+            for f in sorted(x for x in files if x and x.endswith(".py")):
+                text = self._text(f)
+                tree = _tree(text) if text else None
+                for ln in sorted(_call_lines(tree, self.leaf, self.limit)):
+                    cands.setdefault((f, ln), f"passes `{self.param}` positionally")
+        kept, dropped = [], []
+        stdlib_names: dict[str, set] = {}
+        for (f, ln), why in sorted(cands.items(), key=lambda kv: (kv[0][0] != self.own, self.is_test(kv[0][0]), kv[0])):
+            text = self._text(f) or ""
+            if f not in stdlib_names:
+                stdlib_names[f] = _stdlib_bound_names(_tree(text))
+            root = _receiver_root(_tree(text), self.leaf, ln)
+            (dropped if root in stdlib_names[f] else kept).append((f, ln, why, root))
+        if not kept and not dropped:
             return ""
-        from prism.gateway import snippet as sn
+        lines = (self._text(kept[0][0]) or "").splitlines() if kept else []
+        what = (f"calls of `{self.leaf}` that pass `{self.param}` positionally" if self.family == "signature"
+                else f"uses of `{self.leaf}`")
+        out = [f"{PREFIX}the done check still counts {what} that no place PRISM tracks covers. PRISM did not resolve "
+               f"these (their receiver's type is unknown); as they read now, check each:"]
+        for f, ln, why, _r in kept[:10]:
+            src = (self._text(f) or "").splitlines()
+            out.append(f"  {f}:{ln}: {self._shown(src[ln - 1], 110) if 0 < ln <= len(src) else ''}  [{why}]")
+        if len(kept) > 10:
+            out.append(f"  ... and {len(kept) - 10} more")
+        if dropped:
+            roots = sorted({r for *_x, r in dropped})
+            out.append(f"Left out: {len(dropped)} call(s) on standard-library names ({', '.join(roots[:4])}); "
+                       f"they are other objects' `{self.leaf}`, not the target.")
+        msg = "\n".join(out)
+        self._add(turn, "unresolved_candidates", msg, places=[(f, ln) for f, ln, _w, _r in kept[:10]])
+        return msg
+
+    def _test_checklist(self, turn: int) -> str:
         seen, rows = set(), []
         for f, raw, note in reversed(self.edit_log):            # the most recent edits first
             text = self._text(f)
@@ -1293,11 +1403,11 @@ class Gateway:
         out += [f"  {f}:{ln}: {self._shown(raw, 120)}" for _t, f, ln, raw in rows[:8]]
         if len(rows) > 8:
             out.append(f"  ... and {len(rows) - 8} more")
-        ptr = self.pre_snapshot_pointer() or (
-            f"prism_read_code(\"{self.pre_snapshot['qname']}\") shows its code as it was before your edits."
-            if self.pre_snapshot else "")
-        if ptr:
-            out.append(ptr)
+        body = self._pre_body()
+        if body:
+            out += body
+        elif self.pre_snapshot:
+            out.append(f"prism_read_code(\"{self.pre_snapshot['qname']}\") shows its code as it was before your edits.")
         msg = "\n".join(out)
         self._add(turn, "self_edit_checklist", msg, places=[(f, ln) for _t, f, ln, _r in rows[:8]])
         return msg
