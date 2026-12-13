@@ -89,3 +89,71 @@ spiral and whether F2 sends the model back to its own replacement line need mode
 **The proposed next step** (the user's decision) is a small pilot on the four tasks that carry the deficit:
 - bd-delete-08, bd-delete-06, bd-signature-05, bd-signature-03;
 - PRISM_GW_N on the menu study's seeds or new ones, BASELINE_LSP's runs already in hand.
+
+## 6. Addendum (2026-12-13): F5 and the deleted code inline in F2's checklist
+
+**Asked after the pilot (`PILOT_N_REPORT.md`):** a task-agnostic hint of unresolved calls on a rejected `done` (F5),
+and the removed definition's code inside F2's checklist (a bounded version of option 3). Both only add to a rejected
+`done`, so only the runs with a rejected `done` were replayed again:
+- 14 study runs;
+- 5 pilot runs (bd-signature-03 × 3, bd-delete-08 901 / 903);
+- the six bd-signature-03 runs once more after each F5 correction.
+
+The other 76 replays are unchanged.
+
+### 6.1 As built
+
+**F5.** When `done` is rejected because calls or uses remain ("N call(s) still pass …", "N use(s) … still use",
+"still used in N place(s)", "N import(s) still …") and no place PRISM tracks is left, the note lists the candidates
+PRISM did not resolve, as they read now:
+- its possible references not edited yet;
+- for a signature change, every call of the name that still passes the parameter positionally, in every file that
+  has the name. This is the check's own rule, and the scan uses `git grep`, only on a rejection.
+- **Calls whose receiver is visibly a standard-library name in that file** (bound by `import X` /
+  `from X import …` from a standard-library module) are **listed apart**. The label says they are other objects'
+  calls that the check counts too, and that only those lines should change.
+
+**F2 (bounded body).** When `done` fails on tests and the target's definition is gone from its file, the checklist
+shows its pre-edit code (at most 30 lines, numbered as it was) after the agent's own edits. Normal turns keep the
+one-line pointer.
+
+### 6.2 Two corrections, both found by the replay
+
+1. **F5 first scanned only the files PRISM had tied to the target.** At several rejections the gate counted more
+   calls than F5 listed: `tests/test_factory.py` has no link to the target in PRISM's graph. It now scans every file
+   that has the name.
+2. **F5 first *left out* calls on standard-library names.** But the gate counts calls by name: bd-signature-03's
+   four `datetime.fromtimestamp(...).astimezone(ZoneInfo(...))` calls in `tests/test_factory.py` must change in every
+   resolved run, so leaving them out hid required edits. They are now listed apart.
+   - The over-edits that broke the study's seed 903 were `datetime.now().astimezone()` calls with no argument. The
+     check does not count those, and F5 never lists them.
+   - This departs from the request's "filtering out standard-library calls", for the reason above.
+
+### 6.3 Results
+
+| Check | Result |
+|---|---|
+| F5 names the call the pilot's bd-signature-03 / 901 never found (`arrow/arrow.py:1596: return self._datetime.astimezone(tz)`, inside the target's own body) | **Yes**, in its first note in all 6 bd-signature-03 runs (study and pilot) |
+| F5's list covers what the gate counts | **17 / 17 rejections:** the calls listed (target-group plus standard-library group) equal the gate's count every time |
+| F5 fires elsewhere | No: only on bd-signature-03 among the 90 + 5 replays. 83–305 tokens per note. |
+| F2 shows the deleted code next to the culprit line | **14 / 14** delete checklists (bd-delete-08 × 3 seeds, bd-delete-01 × 3, bd-delete-05 × 3) name the culprit and show the code (340–820 tokens, once per rejected `done`) |
+| F2 in the pilot's failed bd-delete-08 runs | Seed 901: `exit_code = subprocess.call(sys.argv, …)` directly above the original `rv = [sys.executable]`, `py_script = sys.argv[0]`, `args = sys.argv[1:]`. Seed 903: `args = [sys.executable] + sys.argv[1:]` likewise. |
+
+**Limit:** the 30 lines end at line 198 of the 57-line `_get_args_for_reloading`, so the script-path branches after it
+are not shown (`prism_read_code` gives them).
+
+**Cost:** tokens per turn on all 90 runs, server scale with the loop breaker included:
+
+| | Tokens per turn |
+|---|---|
+| PRISM_GW_M logged | 7,442 |
+| F1-F4 | 7,655 |
+| **F1-F5 + bounded body** | **7,701** (+3.5% over PRISM_GW_M) |
+
+**Tests:** `tests/test_prism_loopfix.py`, 9 tests. The F5 test covers:
+- a call inside the target's own body;
+- calls on untyped receivers;
+- a standard-library receiver listed apart;
+- no note for a rejection that is not a count of calls.
+
+**What this cannot show:** as before, whether the model then edits the listed lines needs model runs.
