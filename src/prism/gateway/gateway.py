@@ -1315,7 +1315,8 @@ class Gateway:
         """What PRISM adds to a rejected `done` when no place it tracks is left (empty otherwise):
         - F2, the check names failing tests: the agent's own edits as they read now (outside tests first) and, once
           the target's definition is gone, its pre-edit code (at most `PRE_BODY_LINES` lines) next to them;
-        - F5, the check counts remaining calls or uses: the candidates PRISM did not resolve (`_unresolved_note`)."""
+        - F5, the check counts remaining calls or uses: the candidates PRISM did not resolve (`_unresolved_note`), calls
+          on standard-library names apart."""
         if not self.loop_fixes or self.target is None or self.pending():
             return ""
         parts = []
@@ -1345,7 +1346,8 @@ class Gateway:
         """F5: the done check still counts calls or uses that no place PRISM tracks covers. The candidates PRISM did
         not resolve, as they read now: its possible references not edited yet and, for a signature change, every call
         of the name that still passes the parameter positionally (the check's own rule), in every file that has the
-        name (`git grep`, only when done is rejected). Calls whose receiver is visibly a standard-library name in that file are left out, and counted."""
+        name (`git grep`, only when done is rejected). Calls whose receiver is visibly a standard-library name in that
+        file are listed apart: they are not the target, but a check that matches the call's name counts them too."""
         cands: dict[tuple[str, int], str] = {}
         for f, ln, e in self.open_possible():
             if ln > 0 and not e["edited"]:
@@ -1379,8 +1381,14 @@ class Gateway:
             out.append(f"  ... and {len(kept) - 10} more")
         if dropped:
             roots = sorted({r for *_x, r in dropped})
-            out.append(f"Left out: {len(dropped)} call(s) on standard-library names ({', '.join(roots[:4])}); "
-                       f"they are other objects' `{self.leaf}`, not the target.")
+            out.append(f"Apart: {len(dropped)} call(s) on standard-library names ({', '.join(roots[:4])}). They are other "
+                       f"objects' `{self.leaf}`, not the target, but the done check counts them too (it matches the "
+                       f"name); change only these lines, not other `{self.leaf}` calls:")
+            for f, ln, _why, _r in dropped[:10]:
+                src = (self._text(f) or "").splitlines()
+                out.append(f"  {f}:{ln}: {self._shown(src[ln - 1], 110) if 0 < ln <= len(src) else ''}")
+            if len(dropped) > 10:
+                out.append(f"  ... and {len(dropped) - 10} more")
         msg = "\n".join(out)
         self._add(turn, "unresolved_candidates", msg, places=[(f, ln) for f, ln, _w, _r in kept[:10]])
         return msg

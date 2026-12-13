@@ -231,5 +231,6 @@ def test_f5_lists_unresolved_calls_and_leaves_out_standard_library_receivers(tmp
     assert "the done check still counts calls of `shift` that pass `tz` positionally" in note
     assert "pkg/u.py:3: return self._dt.shift(tz)" in note             # inside the target's own body (self: kept)
     assert "pkg/v.py:6: a = c.shift(1)" in note and "pkg/v.py:8: return x.shift(3)" in note
-    assert "dt_datetime.now().shift(2)" not in note and "Left out: 1 call(s) on standard-library names (dt_datetime)" in note
+    head, _, apart = note.partition("Apart: 1 call(s) on standard-library names (dt_datetime)")
+    assert "dt_datetime.now().shift(2)" not in head and "pkg/v.py:7: b = dt_datetime.now().shift(2)" in apart
     assert gw.after_rejection(3, "Done rejected: `tz` is not keyword-only") == ""     # not a count of calls
