@@ -1344,14 +1344,14 @@ class Gateway:
     def _unresolved_note(self, turn: int) -> str:
         """F5: the done check still counts calls or uses that no place PRISM tracks covers. The candidates PRISM did
         not resolve, as they read now: its possible references not edited yet and, for a signature change, every call
-        of the name that still passes the parameter positionally (the check's own rule) in the files PRISM tied to
-        the target. Calls whose receiver is visibly a standard-library name in that file are left out, and counted."""
+        of the name that still passes the parameter positionally (the check's own rule), in every file that has the
+        name (`git grep`, only when done is rejected). Calls whose receiver is visibly a standard-library name in that file are left out, and counted."""
         cands: dict[tuple[str, int], str] = {}
         for f, ln, e in self.open_possible():
             if ln > 0 and not e["edited"]:
                 cands[(f, ln)] = e.get("reason") or "possible reference"
         if self.family == "signature" and self.limit is not None:
-            files = {self.own} | set(self.lines) | set(self.possible)
+            files = {self.own} | set(self.lines) | set(self.possible) | self._files_with_word()
             for f in sorted(x for x in files if x and x.endswith(".py")):
                 text = self._text(f)
                 tree = _tree(text) if text else None
