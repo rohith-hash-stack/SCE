@@ -156,4 +156,11 @@ are not shown (`prism_read_code` gives them).
 - a standard-library receiver listed apart;
 - no note for a rejection that is not a count of calls.
 
+**Full suite** on this code (3 workers in parallel): 3,847 passed, 62 skipped, 17 xfailed, 1 xpassed, 2 failed.
+- `test_fuzzy_seed_suggestion::test_fuzzy_match_performance_on_real_corpus` (a timing benchmark) failed under the parallel
+  run's load and passes alone.
+- `test_two_pass_benchmark::...test_budget_2000_now_keeps_the_needed_call_site` (retrieval under a token budget) likewise
+  passes alone.
+- Neither imports the gateway or the harness tools changed here.
+
 **What this cannot show:** as before, whether the model then edits the listed lines needs model runs.
