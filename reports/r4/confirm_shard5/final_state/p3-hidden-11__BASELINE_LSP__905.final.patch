@@ -1,0 +1,340 @@
+diff --git a/aiohttp/web.py b/aiohttp/web.py
+index ae2f098c554a77a63ca6efcebc9fc3081b38c63b..2d825f8698b184d7858ad30dc77939d95c7cc079 100644
+--- a/aiohttp/web.py
++++ b/aiohttp/web.py
+@@ -91,7 +91,7 @@ from .web_response import (
+ from .web_routedef import (
+     AbstractRouteDef,
+     RouteDef,
+-    RouteTableDef,
++    RouteTableDefImpl,
+     StaticDef,
+     delete,
+     get,
+@@ -220,7 +220,7 @@ __all__ = (
+     # web_routedef
+     "AbstractRouteDef",
+     "RouteDef",
+-    "RouteTableDef",
++    "RouteTableDefImpl",
+     "StaticDef",
+     "delete",
+     "get",
+diff --git a/aiohttp/web_routedef.py b/aiohttp/web_routedef.py
+index c396774fa54e98138f0b74f34b03cd1daa603f6d..30c5657b04ba9ce46f3150daa8c9e907037eb624 100644
+--- a/aiohttp/web_routedef.py
++++ b/aiohttp/web_routedef.py
+@@ -19,7 +19,7 @@ __all__ = (
+     "AbstractRouteDef",
+     "RouteDef",
+     "StaticDef",
+-    "RouteTableDef",
++    "RouteTableDefImpl",
+     "head",
+     "options",
+     "get",
+@@ -139,14 +139,14 @@ def static(prefix: str, path: PathLike, **kwargs: Any) -> StaticDef:
+ _Deco = Callable[[_HandlerType], _HandlerType]
+ 
+ 
+-class RouteTableDef(Sequence[AbstractRouteDef]):
++class RouteTableDefImpl(Sequence[AbstractRouteDef]):
+     """Route definition table"""
+ 
+     def __init__(self) -> None:
+         self._items: list[AbstractRouteDef] = []
+ 
+     def __repr__(self) -> str:
+-        return f"<RouteTableDef count={len(self._items)}>"
++        return f"<RouteTableDefImpl count={len(self._items)}>"
+ 
+     @overload
+     def __getitem__(self, index: int) -> AbstractRouteDef: ...
+diff --git a/docs/faq.rst b/docs/faq.rst
+index 3f50b8555883413fa268bdba05dd1632c45027a5..096f6d980d3c4666fcdc42e4b1abc28812b10d39 100644
+--- a/docs/faq.rst
++++ b/docs/faq.rst
+@@ -17,7 +17,7 @@ to circular imports).
+ 
+ Instead, a :class:`~aiohttp.web.RouteTableDef` is decoupled from an application instance::
+ 
+-   routes = web.RouteTableDef()
++   routes = web.RouteTableDefImpl()
+ 
+    @routes.get('/get')
+    async def handle_get(request):
+diff --git a/docs/web_advanced.rst b/docs/web_advanced.rst
+index 171ab80972489f69448f18053752223065c7b82a..593fe3e09de4a72388e8074cd5f497c90e1445b1 100644
+--- a/docs/web_advanced.rst
++++ b/docs/web_advanced.rst
+@@ -262,7 +262,7 @@ But for development it's very convenient to handle static files by
+ aiohttp server itself.
+ 
+ To do it just register a new static route by
+-:meth:`RouteTableDef.static` or :func:`static` calls::
++:meth:`RouteTableDefImpl.static` or :func:`static` calls::
+ 
+    app.add_routes([web.static('/prefix', path_to_static_folder)])
+ 
+@@ -330,7 +330,7 @@ If you prefer the `Mako`_ template engine, please take a look at the
+ .. warning::
+ 
+    :func:`aiohttp_jinja2.template` should be applied **before**
+-   :meth:`RouteTableDef.get` decorator and family, e.g. it must be
++   :meth:`RouteTableDefImpl.get` decorator and family, e.g. it must be
+    the *first* (most *down* decorator in the chain)::
+ 
+ 
+diff --git a/docs/web_quickstart.rst b/docs/web_quickstart.rst
+index 5c565dfc5aed0b422390e9b979dc0d5da9532ec3..4edbd4ce1d136dde3e177006cb25c370c7250ea1 100644
+--- a/docs/web_quickstart.rst
++++ b/docs/web_quickstart.rst
+@@ -35,7 +35,7 @@ That's it. Now, head over to ``http://localhost:8080/`` to see the results.
+ Alternatively if you prefer *route decorators* create a *route table*
+ and register a :term:`web-handler`::
+ 
+-   routes = web.RouteTableDef()
++   routes = web.RouteTableDefImpl()
+ 
+    @routes.get('/')
+    async def hello(request):
+@@ -117,7 +117,7 @@ Handlers are setup to handle requests by registering them with the
+ 
+ Or use *route decorators*::
+ 
+-    routes = web.RouteTableDef()
++    routes = web.RouteTableDefImpl()
+ 
+     @routes.get('/')
+     async def get_handler(request):
+@@ -374,7 +374,7 @@ instances) created by :func:`aiohttp.web.get` or
+ 
+ Route decorators are closer to Flask approach::
+ 
+-   routes = web.RouteTableDef()
++   routes = web.RouteTableDefImpl()
+ 
+    @routes.get('/get')
+    async def handle_get(request):
+@@ -389,7 +389,7 @@ Route decorators are closer to Flask approach::
+ 
+ It is also possible to use decorators with class-based views::
+ 
+-   routes = web.RouteTableDef()
++   routes = web.RouteTableDefImpl()
+ 
+    @routes.view("/view")
+    class MyView(web.View):
+@@ -401,10 +401,10 @@ It is also possible to use decorators with class-based views::
+ 
+    app.router.add_routes(routes)
+ 
+-The example creates a :class:`aiohttp.web.RouteTableDef` container first.
++The example creates a :class:`aiohttp.web.RouteTableDefImpl` container first.
+ 
+ The container is a list-like object with additional decorators
+-:meth:`aiohttp.web.RouteTableDef.get`,
++:meth:`aiohttp.web.RouteTableDefImpl.get`,
+ :meth:`aiohttp.web.RouteTableDef.post` etc. for registering new
+ routes.
+ 
+diff --git a/docs/web_reference.rst b/docs/web_reference.rst
+index efb1d6e160875206c87c86660cda5c28374cec11..226c1fd4835885373936dd0f40610790f917df88 100644
+--- a/docs/web_reference.rst
++++ b/docs/web_reference.rst
+@@ -1644,7 +1644,7 @@ Application and Router
+       Register route definitions from *routes_table*.
+ 
+       The table is a :class:`list` of :class:`RouteDef` items or
+-      :class:`RouteTableDef`.
++      :class:`RouteTableDefImplImpl`.
+ 
+       :returns: :class:`list` of registered :class:`AbstractRoute` instances.
+ 
+@@ -1820,7 +1820,7 @@ Application and Router
+       Register route definitions from *routes_table*.
+ 
+       The table is a :class:`list` of :class:`RouteDef` items or
+-      :class:`RouteTableDef`.
++      :class:`RouteTableDefImpl`.
+ 
+       :returns: :class:`list` of registered :class:`AbstractRoute` instances.
+ 
+@@ -2540,7 +2540,7 @@ A routes table definition used for describing routes by decorators
+ 
+    from aiohttp import web
+ 
+-   routes = web.RouteTableDef()
++   routes = web.RouteTableDefImpl()
+ 
+    @routes.get('/get')
+    async def handle_get(request):
+@@ -2562,7 +2562,7 @@ A routes table definition used for describing routes by decorators
+        async def post(self):
+            ...
+ 
+-.. class:: RouteTableDef()
++.. class:: RouteTableDefImpl()
+    :canonical: aiohttp.web_routedef.RouteTableDef
+ 
+    A sequence of :class:`RouteDef` instances (implements
+diff --git a/examples/web_srv_route_deco.py b/examples/web_srv_route_deco.py
+index 46240d1e198474828fbd01de3de7caa20a921ae5..e0a6b18c9ea716b6716e62f4e8299534dd4b86b3 100644
+--- a/examples/web_srv_route_deco.py
++++ b/examples/web_srv_route_deco.py
+@@ -5,7 +5,7 @@ import textwrap
+ 
+ from aiohttp import web
+ 
+-routes = web.RouteTableDef()
++routes = web.RouteTableDefImpl()
+ 
+ 
+ @routes.get("/")
+diff --git a/tests/test_route_def.py b/tests/test_route_def.py
+index 923b3f659d55e5202b16f4b31633b436bb86086a..9019bd895a6e176222077708544e507bd26afce4 100644
+--- a/tests/test_route_def.py
++++ b/tests/test_route_def.py
+@@ -5,6 +5,8 @@ import pytest
+ from yarl import URL
+ 
+ from aiohttp import web
++
++RouteTableDef = web.RouteTableDefImpl
+ from aiohttp.web_urldispatcher import UrlDispatcher
+ 
+ 
+@@ -134,7 +136,7 @@ def test_static(router: UrlDispatcher) -> None:
+ 
+ 
+ def test_head_deco(router: UrlDispatcher) -> None:
+-    routes = web.RouteTableDef()
++    routes = RouteTableDef()
+ 
+     @routes.head("/path")
+     async def handler(request: web.Request) -> NoReturn:
+@@ -150,7 +152,7 @@ def test_head_deco(router: UrlDispatcher) -> None:
+ 
+ 
+ def test_get_deco(router: UrlDispatcher) -> None:
+-    routes = web.RouteTableDef()
++    routes = RouteTableDef()
+ 
+     @routes.get("/path")
+     async def handler(request: web.Request) -> NoReturn:
+@@ -170,7 +172,7 @@ def test_get_deco(router: UrlDispatcher) -> None:
+ 
+ 
+ def test_post_deco(router: UrlDispatcher) -> None:
+-    routes = web.RouteTableDef()
++    routes = RouteTableDef()
+ 
+     @routes.post("/path")
+     async def handler(request: web.Request) -> NoReturn:
+@@ -186,7 +188,7 @@ def test_post_deco(router: UrlDispatcher) -> None:
+ 
+ 
+ def test_put_deco(router: UrlDispatcher) -> None:
+-    routes = web.RouteTableDef()
++    routes = RouteTableDef()
+ 
+     @routes.put("/path")
+     async def handler(request: web.Request) -> NoReturn:
+@@ -202,7 +204,7 @@ def test_put_deco(router: UrlDispatcher) -> None:
+ 
+ 
+ def test_patch_deco(router: UrlDispatcher) -> None:
+-    routes = web.RouteTableDef()
++    routes = RouteTableDef()
+ 
+     @routes.patch("/path")
+     async def handler(request: web.Request) -> NoReturn:
+@@ -218,7 +220,7 @@ def test_patch_deco(router: UrlDispatcher) -> None:
+ 
+ 
+ def test_delete_deco(router: UrlDispatcher) -> None:
+-    routes = web.RouteTableDef()
++    routes = RouteTableDef()
+ 
+     @routes.delete("/path")
+     async def handler(request: web.Request) -> NoReturn:
+@@ -234,7 +236,7 @@ def test_delete_deco(router: UrlDispatcher) -> None:
+ 
+ 
+ def test_options_deco(router: UrlDispatcher) -> None:
+-    routes = web.RouteTableDef()
++    routes = RouteTableDef()
+ 
+     @routes.options("/path")
+     async def handler(request: web.Request) -> NoReturn:
+@@ -250,7 +252,7 @@ def test_options_deco(router: UrlDispatcher) -> None:
+ 
+ 
+ def test_route_deco(router: UrlDispatcher) -> None:
+-    routes = web.RouteTableDef()
++    routes = RouteTableDef()
+ 
+     @routes.route("OTHER", "/path")
+     async def handler(request: web.Request) -> NoReturn:
+@@ -266,7 +268,7 @@ def test_route_deco(router: UrlDispatcher) -> None:
+ 
+ 
+ def test_routedef_sequence_protocol() -> None:
+-    routes = web.RouteTableDef()
++    routes = RouteTableDef()
+ 
+     @routes.delete("/path")
+     async def handler(request: web.Request) -> NoReturn:
+@@ -281,7 +283,7 @@ def test_routedef_sequence_protocol() -> None:
+ 
+ 
+ def test_repr_route_def() -> None:
+-    routes = web.RouteTableDef()
++    routes = RouteTableDef()
+ 
+     @routes.get("/path")
+     async def handler(request: web.Request) -> NoReturn:
+@@ -292,7 +294,7 @@ def test_repr_route_def() -> None:
+ 
+ 
+ def test_repr_route_def_with_extra_info() -> None:
+-    routes = web.RouteTableDef()
++    routes = RouteTableDef()
+ 
+     @routes.get("/path", extra="info")
+     async def handler(request: web.Request) -> NoReturn:
+@@ -303,7 +305,7 @@ def test_repr_route_def_with_extra_info() -> None:
+ 
+ 
+ def test_repr_static_def() -> None:
+-    routes = web.RouteTableDef()
++    routes = RouteTableDef()
+ 
+     routes.static("/prefix", "/path", name="name")
+ 
+@@ -312,10 +314,10 @@ def test_repr_static_def() -> None:
+ 
+ 
+ def test_repr_route_table_def() -> None:
+-    routes = web.RouteTableDef()
++    routes = RouteTableDef()
+ 
+     @routes.get("/path")
+     async def handler(request: web.Request) -> NoReturn:
+         assert False
+ 
+-    assert repr(routes) == "<RouteTableDef count=1>"
++    assert repr(routes) == "<RouteTableDefImpl count=1>"
+diff --git a/tests/test_web_urldispatcher.py b/tests/test_web_urldispatcher.py
+index d9938c36c2ab68d615e7454e39ffbcdb2c7718c9..4b741af993f38def2081bbc69aeceb3d6a7fb6ed 100644
+--- a/tests/test_web_urldispatcher.py
++++ b/tests/test_web_urldispatcher.py
+@@ -763,7 +763,7 @@ async def test_add_view(aiohttp_client: AiohttpClient) -> None:
+ 
+ 
+ async def test_decorate_view(aiohttp_client: AiohttpClient) -> None:
+-    routes = web.RouteTableDef()
++    routes = web.RouteTableDefImpl()
+ 
+     @routes.view("/a")
+     class MyView(web.View):
