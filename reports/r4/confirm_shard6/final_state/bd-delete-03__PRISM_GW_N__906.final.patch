@@ -1,0 +1,31 @@
+diff --git a/src/fastmcp/server/context.py b/src/fastmcp/server/context.py
+index 6f5a70c52417312a87e227cf8a0f89e35dbc0ab8..ccae77affd19d1519256a55eaf60a69625dff0c4 100644
+--- a/src/fastmcp/server/context.py
++++ b/src/fastmcp/server/context.py
+@@ -91,11 +91,7 @@ class Context(BaseModel, Generic[ServerSessionT, LifespanContextT]):
+         return self._request_context
+ 
+     @property
+-    def request(self) -> Request:
+-        """Access to the underlying request."""
+-        if self._request is None:
+-            raise ValueError("Context is not available outside of a request")
+-        return self._request
++
+ 
+     async def report_progress(
+         self, progress: float, total: float | None = None
+diff --git a/src/fastmcp/server/openapi.py b/src/fastmcp/server/openapi.py
+index c7fb0c0caa92fce37d5c9b66eb56b545270f8616..8ec21670a2775678e2aefd57fc564964019251a2 100644
+--- a/src/fastmcp/server/openapi.py
++++ b/src/fastmcp/server/openapi.py
+@@ -340,8 +340,7 @@ class OpenAPIResource(Resource):
+                     if value is not None and value != "":
+                         query_params[param.name] = value
+ 
+-            response = await self._client.request(
+-                method=self._route.method,
++            response = await self._client.get(
+                 url=path,
+                 params=query_params,
+                 timeout=self._timeout,
