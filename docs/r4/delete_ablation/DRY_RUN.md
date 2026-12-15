@@ -33,3 +33,14 @@ No GPU and no Kaggle job were used. Every check below ran locally against the pi
 These are the confirmation study's code, unchanged.
 
 **Expected time:** about 4.7 h (shard 1) and 4.6 h (shard 2), plus 20–30 min of set-up each. The estimate uses the confirmation study's times on the same cells, with PRISM_GW_N as the proxy for PRISM_GW_P.
+
+## Full test suite on the pinned code
+
+**First run:** `pytest -n 4 tests`, 1 h 21 min: 3,854 passed, 4 failed, 62 skipped, 17 xfailed.
+
+| Failure | Cause | Now |
+|---|---|---|
+| `test_prism_history.py::test_runner_constructs_the_snapshot_in_the_prism_arms_only` | **Real, caused by this change.** The test pins the tuple of PRISM arms that build the deletion-history snapshot, and `PRISM_GW_P` is now in it. | Test updated, passes. Only `tests/` changed: the pinned `src` and `harness` trees, and so the cell's pin, are unaffected. |
+| `test_nlq_p1.py::test_planned_run_on_the_gold_set` | Its worker was killed for lack of memory (4 workers). | Passes when run alone (with the whole of `test_prism_history.py`: 18 passed, 1 xfailed). |
+| `test_index_cache_consistency.py::test_cache_write_then_cache_hit_matches_fresh_build` | Its worker was killed for lack of memory. | Passes when run alone. |
+| `test_index_cache_decorated_parity.py::test_real_django_decorated_symbol_survives_warm_rebuild` | Known flaky; it also failed in the PRISM_GW_N full suite (`LOOPFIX_VERIFY.md`). | Unrelated to this change. |
