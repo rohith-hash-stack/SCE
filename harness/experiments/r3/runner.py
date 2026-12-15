@@ -238,8 +238,9 @@ def _restore(work: str, tree: str, files: list[str]) -> None:
 #: POC 2 amendment 1: the only arms that construct PRISM's historical snapshot (and get `prism_find_references`'
 #: fallback to it), on deletion tasks. Every POC 2 arm's end state is measured afterwards by a separate process
 #: (`r4/history_eval.py`), the same way for all three; BASELINE_LSP's run never constructs or holds a snapshot.
-HISTORY_ARMS = ("PRISM_LSP", "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M", "PRISM_GW_N")     # Phase 3b's variants are PRISM_GW here
-HISTORY_MEASURED = ("BASELINE_LSP", "PRISM_LSP", "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M", "PRISM_GW_N")
+HISTORY_ARMS = ("PRISM_LSP", "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M", "PRISM_GW_N", "PRISM_GW_P")     # Phase 3b's variants are PRISM_GW here
+HISTORY_MEASURED = ("BASELINE_LSP", "PRISM_LSP", "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M", "PRISM_GW_N",
+                    "PRISM_GW_P")
 
 
 def history_record(snapshot) -> dict:
@@ -274,8 +275,8 @@ def loop_fix_gateway(gateway, layer) -> None:
 
 
 def delete_packet_gateway(gateway, layer) -> None:
-    """The Delete-packet prototype (docs/r4/confirm/DELETE_PACKET_OFFLINE_VERIFY.md): PRISM_GW_N's gateway with D1-D3
-    on, its facts taken from PRISM's index on the start state. Not an arm yet: only the offline replay calls it."""
+    """The PRISM_GW_P arm (docs/r4/delete_ablation/PLAN.md): PRISM_GW_N's gateway with the Delete packet D1-D3 on
+    (docs/r4/confirm/DELETE_PACKET_OFFLINE_VERIFY.md), its facts taken from PRISM's index on the start state."""
     loop_fix_gateway(gateway, layer)
     gateway.delete_packet = True
     gateway.symbol_facts = layer.symbol_facts
@@ -387,10 +388,12 @@ def run_task(task: dict, version: str, seed: int, clone: str, out: str, cache: s
                     menu_gateway(gateway)
                 if version == "PRISM_GW_N":                   # the menu arm with the loop fixes (`loop_fix_gateway`)
                     loop_fix_gateway(gateway, layer)
+                if version == "PRISM_GW_P":                   # PRISM_GW_N with the Delete packet (`delete_packet_gateway`)
+                    delete_packet_gateway(gateway, layer)
                 stage = "loop"
             layer.keep_indent = version == "PRISM_GW_E"       # Phase 3b arm E: PRISM's printed lines keep their indentation
             layer.menu = version == "PRISM_GW_M"              # the tool-menu arm: the 3 tools' outputs
-            layer.menu = layer.menu or version == "PRISM_GW_N"   # PRISM_GW_N: the same menu, with F1-F4
+            layer.menu = layer.menu or version in ("PRISM_GW_N", "PRISM_GW_P")   # the same menu, with F1-F4 (and D1-D3)
             summary = AgentRun(agent_task, version, seed, model, shared, layer, TOKENIZER, turn_cap, plan=plan,
                                gate=gate, ledger=progress, record_full=record_full, hygiene=hygiene,
                                compact=compact, feedback=feedback, guards=guards, gateway=gateway,
@@ -454,7 +457,8 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
     p.add_argument("task")
     p.add_argument("version", choices=("PRISM", "BASELINE", "INJECTED", "PRISM_ONLY", "BASELINE_LSP", "PRISM_LSP",
-                                       "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M", "PRISM_GW_N"))
+                                       "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M", "PRISM_GW_N",
+                                       "PRISM_GW_P"))
     p.add_argument("seed", type=int)
     p.add_argument("--clone", required=True)
     p.add_argument("--out", required=True)

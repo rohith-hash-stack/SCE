@@ -296,7 +296,7 @@ def _delete_build(gw, drepo, turn):
 
 def test_d1_packet_on_the_deleting_edit_has_the_full_code_and_what_it_used(drepo):
     gw = _dgw(drepo)
-    out = _call(gw, drepo, 1, "pkg/user.py", "    return build('a')", "    return os.path.join('a', '3')")
+    out = _call(gw, drepo, 1, "pkg/core.py", "    return s\n", "    return s.strip()\n")   # not a use of it
     assert "no longer in pkg/core.py" not in out                     # not before the target is gone
     out = _delete_build(gw, drepo, 2)
     assert "`pkg.core.build` is no longer in pkg/core.py" in out
@@ -309,10 +309,10 @@ def test_d1_packet_on_the_deleting_edit_has_the_full_code_and_what_it_used(drepo
     assert "def get" not in out                                    # not used by the target
     assert "pkg/other.py:1: def build(spec):" in out               # D2, the text fallback (no index given)
     assert "tests/test_core.py" not in out                         # test files left out
-    assert "pkg/user.py:5: return os.path.join('a', '3')" in out  # the agent's own replacement so far
+    assert "return s.strip()" in out.split("Your edits so far")[1]   # the agent's own edits so far
     assert [iv["type"] for iv in gw.interventions].count("delete_packet") == 1
-    again = _call(gw, drepo, 3, "pkg/core.py", "def get(s):", "def get(s, t=None):")
-    assert "no longer in pkg/core.py" not in again                 # once
+    again = _call(gw, drepo, 3, "pkg/user.py", "    return build('a')", "    return 'a'")
+    assert "no longer in pkg/core.py" not in again and "which this task removes" not in again   # once
 
 
 def test_d1_d2_use_prism_index_facts_when_given(drepo):
@@ -366,3 +366,23 @@ def test_d1_checklist_shows_the_deleted_code_whole(drepo):
     _call(gw, drepo, 3, "pkg/user.py", "from pkg.core import build\n", "")
     note = gw.after_rejection(3, "Done rejected: the task is not complete.\n- test file tests/test_core.py now fails")
     assert "    y = y + 39" in note and "more line(s)" not in note
+
+
+def test_d1_packet_fires_on_the_first_call_site_edit_before_the_deletion(drepo):
+    gw = _dgw(drepo)
+    out = _call(gw, drepo, 1, "pkg/core.py", "def get(s):", "def get(s, t=None):")   # not a use of the target
+    assert "which this task removes" not in out and "no longer in" not in out
+    out = _call(gw, drepo, 2, "pkg/user.py", "    return build('a')", "    return 'a'")       # its call site
+    assert "you are replacing a use of `pkg.core.build`, which this task removes" in out
+    assert "    y = y + 39" in out and "pkg/other.py:1: def build(spec):" in out
+    assert "pkg/user.py:5: return 'a'" in out                       # the edit just made, to compare
+    assert gw.interventions[-1]["type"] == "delete_packet" and gw.interventions[-1]["trigger"] == "call site"
+    assert "no longer in" not in _delete_build(gw, drepo, 3)        # once per target
+
+
+def test_d1_an_import_edit_alone_does_not_fire_the_packet(drepo):
+    gw = _dgw(drepo)
+    out = _call(gw, drepo, 1, "pkg/user.py", "from pkg.core import build\n", "from pkg import core\n")
+    assert "which this task removes" not in out
+    out = _delete_build(gw, drepo, 2)
+    assert "`pkg.core.build` is no longer in pkg/core.py" in out and gw.interventions[-1]["trigger"] == "deletion"

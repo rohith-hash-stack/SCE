@@ -496,6 +496,8 @@ class Gateway:
         self._packet_sent = False
         self._orig: dict[str, str] = {}                          # file -> its text before the run's first edit of it
         self._last_timeout: tuple | None = None
+        self._call_starts: set[tuple[str, int]] = set()
+        self._packet_trigger: str | None = None                  # "call site" / "deletion": what fired D1
         self._start(prompt)
         self.start_places = [f"{f}:{ln}" for f, ln in self.pending()] if families else []
 
@@ -549,6 +551,10 @@ class Gateway:
                     self.lines.setdefault(f, {})[line] = {"kind": "lookalike", "keep": names[line], "start": line}
         if self.family == "delete":
             self._start_delete(d, texts)
+            # D1's early trigger: the start lines of PRISM's confirmed uses that are not the definition, an import or
+            # an export (its call sites and other references in code)
+            self._call_starts = {(f, line) for (f, line, _c), (label, _w) in d["rows"].items()
+                                 if label != "definition" and not label.startswith(("import", "export"))}
         self.places_total = sum(1 for f in self.lines for e in self.lines[f].values() if e["kind"] == "place")
 
     def _start_delete(self, d: dict, texts: dict[str, str]):
@@ -1004,6 +1010,9 @@ class Gateway:
         if not blocked and tool in EDIT_TOOLS and output.startswith(("edited", "created")):
             f = str(args.get("path", "")).replace("\\", "/").removeprefix("./")
             now = self._text(f)
+            if self.delete_packet and not self._packet_sent and self._packet_trigger is None and now is not None \
+                    and self._touches_call_site(f, self._snap.get(f), now):
+                self._packet_trigger = "call site"          # before `_remap`: the tracked lines' numbers before the edit
             if f in self.lines and f in self._snap and now is not None:
                 self._remap(f, self._snap[f], now)
             if f in self.possible and f in self._snap and now is not None:
@@ -1100,8 +1109,11 @@ class Gateway:
             if note:
                 extra.append(note)
         if self.delete_packet and self.loop_fixes and applied and not self._packet_sent and self.del_facts \
-                and self._pre_changed():
-            extra.append(self._delete_packet(turn))         # D1 + D2: once, on the edit that removed the target
+                and (self._packet_trigger == "call site" or self._pre_changed()):
+            # D1 + D2: once, on whichever comes first: the first edit of a confirmed call site, or the edit that
+            # removed the target from its file
+            self._packet_trigger = self._packet_trigger or "deletion"
+            extra.append(self._delete_packet(turn))
         if self.delete_packet:
             note = self._timeout_note(turn, tool, output)  # D3
             if note:
@@ -1478,13 +1490,32 @@ class Gateway:
                             "text": src[ln - 1].strip()[:160] if 0 < ln <= len(src) else ""})
         self.del_facts = {"deps": deps, "homonyms": hom_out}
 
+    def _touches_call_site(self, f: str, before: str | None, after: str) -> bool:
+        """D1's early trigger: an applied edit of `f` changed or removed a line that holds one of PRISM's confirmed
+        uses of the target (not its definition, an import or an export), as the lines were numbered before the edit."""
+        if before is None or not self._call_starts:
+            return False
+        tracked = {ln for ln, e in self.lines.get(f, {}).items()
+                   if e["kind"] == "place" and (f, e["start"]) in self._call_starts}
+        if not tracked:
+            return False
+        for tag, i1, i2, _j1, _j2 in difflib.SequenceMatcher(None, before.splitlines(), after.splitlines(),
+                                                              autojunk=False).get_opcodes():
+            if tag in ("replace", "delete") and any(i1 < ln <= i2 for ln in tracked):
+                return True
+        return False
+
     def _delete_packet(self, turn: int) -> str:
-        """D1 + D2: the note on the edit that removed the target from its file (once)."""
+        """D1 + D2 (once): on the first edit of a confirmed call site, or on the edit that removed the target."""
         self._packet_sent = True
         p, facts = self.pre_snapshot, self.del_facts
         code = p["code"].split("\n")
-        out = [f"{PREFIX}`{p['qname']}` is no longer in {p['file']}. Every use you replace must still do what it did. "
-               f"Its full code before your edit ({p['file']}:{p['lo']}-{p['hi']}):"]
+        if self._packet_trigger == "call site" and not self._pre_changed():
+            out = [f"{PREFIX}you are replacing a use of `{p['qname']}`, which this task removes. Every use you replace "
+                   f"must still do what it did. Its full code ({p['file']}:{p['lo']}-{p['hi']}, as it was at the start):"]
+        else:
+            out = [f"{PREFIX}`{p['qname']}` is no longer in {p['file']}. Every use you replace must still do what it "
+                   f"did. Its full code before your edit ({p['file']}:{p['lo']}-{p['hi']}):"]
         out += [f"  {i}\t{ln}" for i, ln in enumerate(code[:self.PACKET_BODY_LINES], p["lo"])]
         if len(code) > self.PACKET_BODY_LINES:
             out.append(f"  … ({len(code) - self.PACKET_BODY_LINES} more line(s); prism_read_code(\"{p['qname']}\"))")
@@ -1528,7 +1559,8 @@ class Gateway:
             out.append("Your edits so far outside tests, as they read now (compare each with the code above):")
             out += [f"  - {f}:{ln}: {self._shown(raw, 120)}" for f, ln, raw in rows[:self.PACKET_EDITS]]
         msg = "\n".join(out)
-        self._add(turn, "delete_packet", msg, places=[(h["file"], h["line"]) for h in homs[:self.PACKET_HOMONYMS]])
+        i = self._add(turn, "delete_packet", msg, places=[(h["file"], h["line"]) for h in homs[:self.PACKET_HOMONYMS]])
+        self.interventions[i]["trigger"] = self._packet_trigger
         return msg
 
     _TIMEOUT = re.compile(r"(?:produced no results \(exit 124\)|it was stopped after \d|\(stopped after \d+ ?s\))")
