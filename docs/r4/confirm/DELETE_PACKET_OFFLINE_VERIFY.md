@@ -207,3 +207,67 @@ The largest single-turn addition per Delete task:
 | other Delete tasks | 185–292 |
 
 For bd-delete-08 the packet is about 1,000 tokens, carrying the 57-line body, and the timeout notes add more. The packet stays in the history once shown, so its cost repeats on every later turn of the run. Run means rise by 112–1,155 tokens per turn, the most in bd-delete-08/905 (7,609 → 8,764).
+
+## 5. Addendum: the early call-site trigger (commit `aa300ac0`)
+
+### 5.1 What changed
+
+D1/D2 now fire once per target on whichever comes first:
+- **the first applied edit that changes or removes a line holding one of PRISM's confirmed uses of the target.** These are the rows of `reference_places` whose label is not `definition`, `import*` or `export*`, recorded at the start and followed across edits like the gateway's other tracked lines.
+- **the edit that removes the target from its file**, as before.
+
+When the call-site edit comes first, the note opens "you are replacing a use of `Q`, which this task removes". Its content is the same as before: the full pre-edit code, what the code used, same-name definitions, and the agent's edits so far, including the one just made. The intervention records which trigger fired (`trigger`: `call site` / `deletion`). D3 is unchanged.
+
+The arm `PRISM_GW_P` turns the switch on (`runner.delete_packet_gateway`). Its prompt and tool definitions are byte-identical to PRISM_GW_N's.
+
+### 5.2 Unit tests
+
+`tests/test_prism_loopfix.py`, 17 tests, all pass. Two are new:
+
+| Test | What it checks |
+|---|---|
+| `test_d1_packet_fires_on_the_first_call_site_edit_before_the_deletion` | An edit elsewhere in the file does not fire. The edit of the target's call site fires the packet, with the full code, the same-name definition and the edit just made, and with `trigger == "call site"`. The later deletion does not fire again. |
+| `test_d1_an_import_edit_alone_does_not_fire_the_packet` | An import edit alone does not fire; the deletion does, with `trigger == "deletion"`. |
+
+The related suites also pass: 101 tests across the gateway, menu, loop, edit and baseline-tool test files.
+
+### 5.3 Replay
+
+The method is §1.4's, on 27 runs:
+- the 14 failed Delete runs;
+- the other 13 PRISM_GW_N Delete runs, which were solved in the study.
+
+Summary: `reports/r4/delete_packet_verify/early/early_summary.json`.
+
+| Run | Packet turn (trigger) | Deletion-only packet turn (§2) | First source edit | Deletion |
+|---|---|---|---|---|
+| **bd-delete-05 / PRISM 906** | **13 (call site)** | 25 | 13 | 25 |
+| **bd-delete-08 / PRISM 904** | **6 (call site)** | 7 | 6 | 7 |
+| **bd-delete-08 / PRISM 905** | **6 (call site)** | 7 | 6 | 7 |
+| bd-delete-08 / PRISM 906 (solved) | 5 (call site) | 6 | 5 | 6 |
+| bd-delete-06 / PRISM 904–906 (solved) | 7, 6, 7 (call site: the test file's use, edited first) | 8, 7, 8 | 8, 7, 8 | 8, 7, 8 |
+| the other 18 runs | unchanged (deletion): the deletion was their first edit | same | same | same |
+
+**What changed for the 3 runs the trigger was meant for:**
+- **bd-delete-05 / 906:** the packet, with `src/packaging/_ranges.py:306: def _coerce_version(...)`, arrives with the first of the 7 call-site rewrites (turn 13) instead of after all of them (turn 25).
+- **bd-delete-08 / 904 and 905:** the packet arrives on the caller edit itself (turn 6), one turn before the deletion. It shows all 57 lines, including line 176 `return [sys.executable, *sys.orig_argv[1:]]`, beside the edit just made (`_reloader.py:274: exit_code = subprocess.call(sys.argv, …)`).
+
+**Before or after the first rewrite?** The packet is part of the answer to that first call-site edit. The model therefore sees it before its next action: before every later rewrite and before the deletion.
+- **bd-delete-05 / 906:** 6 of 7 rewrites come after the packet.
+- **bd-delete-08:** there is one call site, so its rewrite is the trigger; the packet shows it next to the original code.
+
+Arriving before the first rewrite would need a note before any edit, for example on the first read of the target. That is outside this request and was not built.
+
+**Coverage:** in all 27 runs the packet arrives no later than the first source edit. The D3 notes and the bd-delete-01 / 05 content checks are unchanged from §2.
+
+### 5.4 Cost
+
+On the 21 PRISM_GW_N Delete runs (877 turns), prompt tokens per turn:
+
+| Variant | Tokens per turn |
+|---|---|
+| N | 6,635 |
+| D1–D3, deletion trigger only | 7,040 |
+| D1–D3, early trigger | 7,047 |
+
+The early trigger moves the same note earlier, so it adds 7 tokens per turn. Over all 90 runs: 6,269 → 6,402 per turn (+2.1%). The other families are unchanged: none of the three notes fires there.
