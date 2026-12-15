@@ -138,3 +138,28 @@ The offline replay predicted about +6% for the packet on Delete runs over PRISM_
 - keep D3 and drop D1/D2's extra tokens;
 - try a stronger intervention for the "rewrite instead of reuse" pattern, for example a gateway check that compares a replacement's behaviour with the deleted code on the call site's own test;
 - stop the Delete track here.
+
+## Follow-up: PRISM_GW_Q, the timeout note without the packet
+
+This follows the user's decision on 2026-12-15 to keep the timeout warning and drop the upfront packet.
+
+**What changed:**
+- `Gateway.timeout_warning` turns on D3 alone.
+- The arm `PRISM_GW_Q` is PRISM_GW_N plus D3 (`runner.timeout_warning_gateway`). It never sends D1/D2, and F2's checklist keeps its 30-line excerpt.
+- PRISM_GW_P is unchanged, so this study's record stays reproducible.
+- Q's prompt, system prompt and tool definitions are byte-identical to PRISM_GW_N's (checked through the pre-flight cases, `system_prompt` and `native_tools`).
+
+**Tests:**
+- A new unit test, `test_d3_alone_warns_on_a_timeout_and_never_sends_the_packet`.
+- The arm-list test has been updated.
+- 100 tests pass across the loop-fix, history, gateway, families, menu and loop files.
+
+**Offline replay** (arm PRISM_GW_Q run directly through `run_task` with the recorded replies):
+
+| Confirmation run | D3 notes | Prompt tokens per turn (Q / N) |
+|---|---|---|
+| bd-delete-08/904 | turns 10, 13, 20, 26 | 9,100 / 9,130 |
+| bd-delete-08/905 | turns 10, 13 | 7,621 / 7,609 |
+| bd-delete-06/904 | none, no packet | 2,758 / 2,758 |
+
+The first note names `_reloader.py:169` (the removed definition) and `_reloader.py:216-218` (the changed call). The cost is noise-level. In the 90-run replay (`DELETE_PACKET_OFFLINE_VERIFY.md` §4), no run outside bd-delete-08 hit a timeout after a source edit.

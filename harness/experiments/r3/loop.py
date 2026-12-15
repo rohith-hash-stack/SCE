@@ -197,9 +197,9 @@ PARAM_SCHEMAS = {
 # PRISM_ONLY (Phase 2 D3; support only, run only under its own pre-registration): PRISM's tools with `prism_search`
 # and `prism_read` in place of `grep` and `read_file`, to test whether PRISM can replace standard search.
 PRISM_ARMS = ("PRISM", "INJECTED", "PRISM_ONLY", "PRISM_LSP", "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M",
-              "PRISM_GW_N", "PRISM_GW_P")
+              "PRISM_GW_N", "PRISM_GW_P", "PRISM_GW_Q")
 ARMS = ("PRISM", "BASELINE", "INJECTED", "PRISM_ONLY", "BASELINE_LSP", "PRISM_LSP", "PRISM_GW", "PRISM_GW_C",
-        "PRISM_GW_E", "PRISM_GW_M", "PRISM_GW_N", "PRISM_GW_P")
+        "PRISM_GW_E", "PRISM_GW_M", "PRISM_GW_N", "PRISM_GW_P", "PRISM_GW_Q")
 #: Phase 3b's two variants of PRISM_GW (AMENDMENTS "Phase 3b"). Each is PRISM_GW with one switch on, and is PRISM_GW
 #: everywhere else: the same prompt, tools and flags (`base_version`).
 #: - PRISM_GW_C (arm C): after a refused `edit_file`, the gateway adds the exact replacement for the nearest pending
@@ -212,10 +212,12 @@ ARMS = ("PRISM", "BASELINE", "INJECTED", "PRISM_ONLY", "BASELINE_LSP", "PRISM_LS
 #: - PRISM_GW_N (docs/r4/main_menu/LOOP_AUDIT.md): PRISM_GW_M with the loop fixes F1-F4 (the same menu and prompt).
 #: - PRISM_GW_P (docs/r4/delete_ablation/PLAN.md): PRISM_GW_N with the Delete packet D1-D3 (`Gateway.delete_packet`,
 #:   docs/r4/confirm/DELETE_PACKET_OFFLINE_VERIFY.md); the same menu, prompt and tool definitions.
+#: - PRISM_GW_Q (docs/r4/delete_ablation/REPORT.md): PRISM_GW_N with only D3, the test-timeout source-diff note
+#:   (`Gateway.timeout_warning`); the same menu, prompt and tool definitions.
 GW_VARIANTS = {"PRISM_GW_C": "PRISM_GW", "PRISM_GW_E": "PRISM_GW", "PRISM_GW_M": "PRISM_GW", "PRISM_GW_N": "PRISM_GW",
-               "PRISM_GW_P": "PRISM_GW"}
-GW_ARMS = ("PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M", "PRISM_GW_N", "PRISM_GW_P")
-MENU_ARMS = ("PRISM_GW_M", "PRISM_GW_N", "PRISM_GW_P")
+               "PRISM_GW_P": "PRISM_GW", "PRISM_GW_Q": "PRISM_GW"}
+GW_ARMS = ("PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M", "PRISM_GW_N", "PRISM_GW_P", "PRISM_GW_Q")
+MENU_ARMS = ("PRISM_GW_M", "PRISM_GW_N", "PRISM_GW_P", "PRISM_GW_Q")
 PHASE3B_ARMS = ("PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "BASELINE_LSP")
 
 

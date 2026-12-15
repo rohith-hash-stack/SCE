@@ -386,3 +386,18 @@ def test_d1_an_import_edit_alone_does_not_fire_the_packet(drepo):
     assert "which this task removes" not in out
     out = _delete_build(gw, drepo, 2)
     assert "`pkg.core.build` is no longer in pkg/core.py" in out and gw.interventions[-1]["trigger"] == "deletion"
+
+
+def test_d3_alone_warns_on_a_timeout_and_never_sends_the_packet(drepo):
+    gw = _dgw(drepo, packet=False)
+    gw.timeout_warning = True
+    out = _call(gw, drepo, 1, "pkg/user.py", "    return build('a')", "    return 'a'")
+    assert "which this task removes" not in out
+    assert "no longer in" not in _delete_build(gw, drepo, 2)
+    stopped = "t.py: the test run produced no results (exit 124): it was stopped after 60s"
+    note = _run(gw, 3, stopped)
+    assert "stopped (timeout) after you changed source files" in note and "pkg/user.py:5" in note
+    assert "pkg/core.py:11" in note                                   # the removed definition's range
+    assert not any(iv["type"] == "delete_packet" for iv in gw.interventions)
+    note = gw.after_rejection(4, "Done rejected: the task is not complete.\n- test file t.py now fails")
+    assert "more line(s)" in note or "y = y + 39" not in note        # F2's checklist keeps its 30-line excerpt

@@ -491,6 +491,9 @@ class Gateway:
         # - D3: a `run_tests` answer that says the run was stopped (a timeout) after source files changed names the
         #   changed source lines (`_timeout_note`), every task family.
         self.delete_packet = False
+        # D3 alone (`timeout_warning`, the PRISM_GW_Q arm, docs/r4/delete_ablation/REPORT.md): the test-timeout
+        # source-diff note without D1/D2. `delete_packet` turns D3 on as well (PRISM_GW_P, unchanged).
+        self.timeout_warning = False
         self.symbol_facts = None                                 # callable(qname) -> {"callees", "homonyms"}
         self.del_facts: dict | None = None
         self._packet_sent = False
@@ -997,7 +1000,7 @@ class Gateway:
         extra: list[str] = []
         if self.target is None:
             self._tick(tool, args, False, 0, self._confirmed)
-            note = self._timeout_note(turn, tool, output) if self.delete_packet and not blocked else ""
+            note = self._timeout_note(turn, tool, output) if self._d3_on() and not blocked else ""
             return ("\n\n" + note) if note else ""
         if self.loop_fixes and tool == "edit_file" and not blocked:
             m = _EDITED_AT.match(output)
@@ -1114,7 +1117,7 @@ class Gateway:
             # removed the target from its file
             self._packet_trigger = self._packet_trigger or "deletion"
             extra.append(self._delete_packet(turn))
-        if self.delete_packet:
+        if self._d3_on():
             note = self._timeout_note(turn, tool, output)  # D3
             if note:
                 extra.append(note)
@@ -1489,6 +1492,9 @@ class Gateway:
             hom_out.append({"qname": q, "file": f, "line": ln,
                             "text": src[ln - 1].strip()[:160] if 0 < ln <= len(src) else ""})
         self.del_facts = {"deps": deps, "homonyms": hom_out}
+
+    def _d3_on(self) -> bool:
+        return self.delete_packet or self.timeout_warning
 
     def _touches_call_site(self, f: str, before: str | None, after: str) -> bool:
         """D1's early trigger: an applied edit of `f` changed or removed a line that holds one of PRISM's confirmed
