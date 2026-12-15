@@ -80,7 +80,7 @@ The PRISM_GW_N/P/Q arms expose three tools, defined in `harness/experiments/r3/l
 
 | Tool | Source | Sections kept | Sections computed and dropped |
 |---|---|---|---|
-| `prism_change_context` | `server.prism_change_context` → `impact/context.py`, re-rendered by `ToolLayer._menu_change_context` | header and exits (from the digest), code (≤ 80 lines), "needs from its module", callers (one line each, ≤ 15), references (≤ 10), impact counts | codebase map (layer 5), group API and conventions (layer 4), **callees' errors, empty returns and state changes** (section 5), **siblings' full code and conventions** (section 6), callers' code (section 7), entry points reached, test names, **breakage statements** (`breaks.py`, which needs proposed code the menu never passes) |
+| `prism_change_context` | `server.prism_change_context` → `impact/context.py`, re-rendered by `ToolLayer._menu_change_context` | header and exits (from the digest), code (≤ 80 lines), "needs from its module", callers (one line each, ≤ 15), references (≤ 10), impact counts | codebase map (layer 5), group API and conventions (layer 4), **callees' errors, empty returns and state changes** (section 5), **siblings' full code and conventions** (section 6), callers' code (section 7), entry points reached, test names, **breakage statements** (`breaks.py`, which needs the `new_code` argument the menu never passes) |
 | `prism_find_references` | `reference_places` (graph in-edges plus `references_to`) | every place as a statement, possible references, text mentions | entry-point and registration links, runtime confirmation |
 | `prism_read_code` | the definition's text, the F2 snapshot | the code | contracts and tags |
 
