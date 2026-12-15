@@ -273,6 +273,15 @@ def loop_fix_gateway(gateway, layer) -> None:
     layer.pre_gateway = gateway
 
 
+def delete_packet_gateway(gateway, layer) -> None:
+    """The Delete-packet prototype (docs/r4/confirm/DELETE_PACKET_OFFLINE_VERIFY.md): PRISM_GW_N's gateway with D1-D3
+    on, its facts taken from PRISM's index on the start state. Not an arm yet: only the offline replay calls it."""
+    loop_fix_gateway(gateway, layer)
+    gateway.delete_packet = True
+    gateway.symbol_facts = layer.symbol_facts
+    gateway.capture_delete_facts()
+
+
 def run_task(task: dict, version: str, seed: int, clone: str, out: str, cache: str, model, turn_cap: int,
              score_run: bool = True, plan: bool = False, ledger: bool = False, record_full: bool = False,
              hygiene: bool = False, compact: bool = False, feedback: bool = False, guards: bool = False,

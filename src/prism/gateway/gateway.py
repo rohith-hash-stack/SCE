@@ -481,6 +481,21 @@ class Gateway:
         self.edit_log: list[tuple[str, str, str]] = []           # applied edits' changed lines: (file, text, note)
         self._failed_edits: list[tuple] = []                     # consecutive failed edit_file calls
         self._disclaimed = False
+        # The Delete-packet prototype (docs/r4/confirm/DELETE_PACKET_OFFLINE_VERIFY.md), off by default
+        # (`delete_packet`, on top of `loop_fixes`; no arm turns it on yet):
+        # - D1: on the edit that removes a delete task's target from its file, its full pre-edit code and what it used
+        #   (the imports and module-level helpers its body names, and the callees PRISM's graph resolved), with the
+        #   agent's own edits so far (`capture_delete_facts`, `_delete_packet`); F2's checklist also shows the code whole;
+        # - D2: in the same note, other definitions in the repository with the target's name (PRISM's symbol index,
+        #   test files left out): existing code that may be imported instead of rewritten at each call site;
+        # - D3: a `run_tests` answer that says the run was stopped (a timeout) after source files changed names the
+        #   changed source lines (`_timeout_note`), every task family.
+        self.delete_packet = False
+        self.symbol_facts = None                                 # callable(qname) -> {"callees", "homonyms"}
+        self.del_facts: dict | None = None
+        self._packet_sent = False
+        self._orig: dict[str, str] = {}                          # file -> its text before the run's first edit of it
+        self._last_timeout: tuple | None = None
         self._start(prompt)
         self.start_places = [f"{f}:{ln}" for f, ln in self.pending()] if families else []
 
@@ -903,6 +918,7 @@ class Gateway:
             before = self._text(f)
             if before is not None:
                 self._snap[f] = before
+            self._orig.setdefault(f, before if before is not None else "")
             if self.loop_fixes and tool == "edit_file" and not confirm and self._numeric_repeat(args):
                 return self._block(turn, "numeric_loop", self._numeric_loop_note(args), key, open_block)
             if confirm or before is None or not f.endswith(".py"):
@@ -975,7 +991,8 @@ class Gateway:
         extra: list[str] = []
         if self.target is None:
             self._tick(tool, args, False, 0, self._confirmed)
-            return ""
+            note = self._timeout_note(turn, tool, output) if self.delete_packet and not blocked else ""
+            return ("\n\n" + note) if note else ""
         if self.loop_fixes and tool == "edit_file" and not blocked:
             m = _EDITED_AT.match(output)
             if m:
@@ -1080,6 +1097,13 @@ class Gateway:
                     extra.append(note)
         elif self.loop_fixes and tool == "edit_file" and output.startswith(("error", "not answered again")):
             note = self._recovery_fix(turn, args, output)     # F1: every family
+            if note:
+                extra.append(note)
+        if self.delete_packet and self.loop_fixes and applied and not self._packet_sent and self.del_facts \
+                and self._pre_changed():
+            extra.append(self._delete_packet(turn))         # D1 + D2: once, on the edit that removed the target
+        if self.delete_packet:
+            note = self._timeout_note(turn, tool, output)  # D3
             if note:
                 extra.append(note)
         return ("\n\n" + "\n\n".join(extra)) if extra else ""
@@ -1334,13 +1358,239 @@ class Gateway:
         if not p or not self._pre_changed():
             return []
         code = p["code"].split("\n")
+        cap = self.PACKET_BODY_LINES if self.delete_packet else self.PRE_BODY_LINES
         out = [f"`{p['qname']}` as it was before your edits ({p['file']}:{p['lo']}-{p['hi']}, PRISM's pre-edit "
                f"snapshot); compare each replacement with it:"]
-        out += [f"  {i}\t{ln}" for i, ln in enumerate(code[:self.PRE_BODY_LINES], p["lo"])]
-        if len(code) > self.PRE_BODY_LINES:
-            out.append(f"  … ({len(code) - self.PRE_BODY_LINES} more line(s); prism_read_code(\"{p['qname']}\") "
+        out += [f"  {i}\t{ln}" for i, ln in enumerate(code[:cap], p["lo"])]
+        if len(code) > cap:
+            out.append(f"  … ({len(code) - cap} more line(s); prism_read_code(\"{p['qname']}\") "
                        f"shows them all)")
         return out
+
+    # ------------------------------------------------------------------ the Delete-packet prototype (D1-D3)
+    PACKET_BODY_LINES = 200     # D1: the deleted code is shown whole up to this many lines (a guard, not a summary)
+    PACKET_DEPS = 16            # D1: names it used, listed
+    PACKET_HELPER_LINES = 12    # D1: a same-file helper's code is shown whole up to this many lines, else its header
+    PACKET_HOMONYMS = 6         # D2: other definitions with the target's name, listed
+    PACKET_EDITS = 8            # D1: the agent's own edits so far, listed
+    TIMEOUT_RANGES = 8          # D3: changed source ranges listed
+
+    def capture_delete_facts(self) -> None:
+        """D1/D2, on the start state (after `capture_pre_snapshot`): what the delete task's target uses and other
+        definitions with its name. Nothing is shown until the target is removed from its file."""
+        p = self.pre_snapshot
+        if not (self.delete_packet and p and self.family == "delete"):
+            return
+        text = self._text(p["file"]) or ""
+        tree = _tree(text)
+        if tree is None:
+            return
+        leaf = p["qname"].rsplit(".", 1)[-1]
+        node = next((x for x in ast.walk(tree) if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                     and x.name == leaf and p["lo"] <= x.lineno <= p["hi"]), None)
+        if node is None:
+            return
+        lines = text.splitlines()
+        imports, defs, consts = {}, {}, {}
+
+        def scan(body):                                    # module level, and inside `if` / `try` blocks there
+            for st in body:
+                if isinstance(st, (ast.Import, ast.ImportFrom)):
+                    seg = " ".join((ast.get_source_segment(text, st) or "").split())
+                    for a in st.names:
+                        bound = a.asname or a.name.split(".")[0]
+                        imports.setdefault(bound, (st.lineno, seg[:160]))
+                elif isinstance(st, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    defs.setdefault(st.name, st)
+                elif isinstance(st, (ast.Assign, ast.AnnAssign)):
+                    for t in (st.targets if isinstance(st, ast.Assign) else [st.target]):
+                        if isinstance(t, ast.Name):
+                            consts.setdefault(t.id, st)
+                elif isinstance(st, ast.If):
+                    scan(st.body + st.orelse)
+                elif isinstance(st, ast.Try):
+                    scan(st.body + [x for h in st.handlers for x in h.body] + st.orelse + st.finalbody)
+        scan(tree.body)
+        local = {a.arg for a in ast.walk(node.args) if isinstance(a, ast.arg)} if not isinstance(node, ast.ClassDef) else set()
+        local |= {x.id for x in ast.walk(node) if isinstance(x, ast.Name) and isinstance(x.ctx, (ast.Store, ast.Del))}
+        local |= {x.name for x in ast.walk(node) if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef,
+                                                                   ast.ClassDef)) and x is not node}
+        import builtins
+        used = []
+        for x in ast.walk(node):
+            if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Load) and x.id not in local and x.id != leaf \
+                    and not hasattr(builtins, x.id) and x.id not in used:
+                used.append(x.id)
+        used.sort(key=lambda nm: min(x.lineno for x in ast.walk(node) if isinstance(x, ast.Name) and x.id == nm))
+        deps, seen_stmt = [], set()
+        for nm in used:
+            if nm in imports:
+                ln, seg = imports[nm]
+                if ln in seen_stmt:
+                    continue
+                seen_stmt.add(ln)
+                deps.append({"kind": "import", "names": [nm], "file": p["file"], "line": ln, "text": seg})
+            elif nm in defs:
+                d = defs[nm]
+                head_end = d.body[0].lineno - 1 if d.body else d.lineno
+                code = lines[d.lineno - 1:(d.end_lineno or d.lineno)]
+                short = len(code) <= self.PACKET_HELPER_LINES
+                deps.append({"kind": "helper", "names": [nm], "file": p["file"], "line": d.lineno,
+                             "text": "\n".join(code if short else lines[d.lineno - 1:max(head_end, d.lineno)]),
+                             "whole": short})
+            elif nm in consts:
+                st = consts[nm]
+                deps.append({"kind": "constant", "names": [nm], "file": p["file"], "line": st.lineno,
+                             "text": lines[st.lineno - 1].strip()[:160]})
+        for dd in deps:                                    # an import statement: every name the body uses from it
+            if dd["kind"] == "import":
+                dd["names"] = [nm for nm in used if imports.get(nm, (None,))[0] == dd["line"]]
+        facts = {}
+        if self.symbol_facts is not None:
+            try:
+                facts = self.symbol_facts(p["qname"]) or {}
+            except Exception:                              # noqa: BLE001 - the index's part is left out
+                facts = {}
+        for c in facts.get("callees", []):                 # what PRISM's graph resolved the body's calls to
+            if c["file"] == p["file"] and c["qname"].rsplit(".", 1)[-1] in defs:
+                continue                                   # a same-file helper: listed above
+            src = (self._text(c["file"]) or "").splitlines()
+            ln = c.get("line") or 0
+            deps.append({"kind": "callee", "names": [c["qname"]], "file": c["file"], "line": ln,
+                         "text": src[ln - 1].strip()[:160] if 0 < ln <= len(src) else ""})
+        if "homonyms" in facts:
+            homs = [(h["file"], h.get("line") or 0, h["qname"]) for h in facts["homonyms"]]
+        else:                                              # no index given: definitions found by their text
+            r = subprocess.run(["git", "-C", self.root, "grep", "-n", "-I", "-E",
+                                rf"^\s*(async\s+)?def\s+{re.escape(leaf)}\b", "--", "*.py"],
+                               capture_output=True, text=True, errors="replace")
+            homs = []
+            for row in r.stdout.splitlines():
+                f, ln, _t = row.split(":", 2)
+                homs.append((f, int(ln), f"{f}:{ln}"))
+        hom_out = []
+        for f, ln, q in sorted(set(homs)):
+            if q == p["qname"] or (f == p["file"] and p["lo"] <= ln <= p["hi"]) or self.is_test(f) \
+                    or "/.r3-" in f or f.startswith(".r3-"):
+                continue
+            src = (self._text(f) or "").splitlines()
+            hom_out.append({"qname": q, "file": f, "line": ln,
+                            "text": src[ln - 1].strip()[:160] if 0 < ln <= len(src) else ""})
+        self.del_facts = {"deps": deps, "homonyms": hom_out}
+
+    def _delete_packet(self, turn: int) -> str:
+        """D1 + D2: the note on the edit that removed the target from its file (once)."""
+        self._packet_sent = True
+        p, facts = self.pre_snapshot, self.del_facts
+        code = p["code"].split("\n")
+        out = [f"{PREFIX}`{p['qname']}` is no longer in {p['file']}. Every use you replace must still do what it did. "
+               f"Its full code before your edit ({p['file']}:{p['lo']}-{p['hi']}):"]
+        out += [f"  {i}\t{ln}" for i, ln in enumerate(code[:self.PACKET_BODY_LINES], p["lo"])]
+        if len(code) > self.PACKET_BODY_LINES:
+            out.append(f"  … ({len(code) - self.PACKET_BODY_LINES} more line(s); prism_read_code(\"{p['qname']}\"))")
+        deps = facts["deps"]
+        if deps:
+            out.append("What it used, as PRISM resolved it before your edit (code that replaces it at a call site "
+                       "needs the same names, imported in that file):")
+            for d in deps[:self.PACKET_DEPS]:
+                names = ", ".join(f"`{n}`" for n in d["names"])
+                if d["kind"] == "import":
+                    out.append(f"  - {names}: imported at {d['file']}:{d['line']}: {d['text']}")
+                elif d["kind"] == "constant":
+                    out.append(f"  - {names}: defined at {d['file']}:{d['line']}: {d['text']}")
+                elif d["kind"] == "callee":
+                    out.append(f"  - calls {names}, {d['file']}:{d['line']}: {d['text']}")
+                else:
+                    body = d["text"].split("\n")
+                    out.append(f"  - {names}: a helper in the same file, {d['file']}:{d['line']}"
+                               + (":" if d.get("whole") else " (its header):"))
+                    out += [f"      {x}" for x in body]
+            if len(deps) > self.PACKET_DEPS:
+                out.append(f"  ... and {len(deps) - self.PACKET_DEPS} more")
+        homs = facts["homonyms"]
+        if homs:
+            out.append(f"Other definitions named `{self.leaf}` in the repository (test files left out). One may already "
+                       f"do what the deleted code did; read it before you choose between importing it and rewriting the "
+                       f"code at each call site:")
+            out += [f"  - {h['file']}:{h['line']}: {h['text']}" for h in homs[:self.PACKET_HOMONYMS]]
+            if len(homs) > self.PACKET_HOMONYMS:
+                out.append(f"  ... and {len(homs) - self.PACKET_HOMONYMS} more")
+        seen, rows = set(), []
+        for f, raw, note in self.edit_log:
+            if self.is_test(f) or note:                 # a pure removal (the target's own) is not a replacement
+                continue
+            now = (self._text(f) or "").splitlines()
+            ln = next((i for i, x in enumerate(now, 1) if x == raw and (f, i) not in seen), None)
+            if ln is not None:
+                seen.add((f, ln))
+                rows.append((f, ln, raw))
+        if rows:
+            out.append("Your edits so far outside tests, as they read now (compare each with the code above):")
+            out += [f"  - {f}:{ln}: {self._shown(raw, 120)}" for f, ln, raw in rows[:self.PACKET_EDITS]]
+        msg = "\n".join(out)
+        self._add(turn, "delete_packet", msg, places=[(h["file"], h["line"]) for h in homs[:self.PACKET_HOMONYMS]])
+        return msg
+
+    _TIMEOUT = re.compile(r"(?:produced no results \(exit 124\)|it was stopped after \d|\(stopped after \d+ ?s\))")
+
+    def _source_changes(self) -> list[tuple[str, int, int, list[str], int]]:
+        """(file, first line, last line, the changed lines as they read now, lines removed) for each range of a non-test
+        Python file that differs from its text before the run's first edit of it; ranges at most 2 lines apart are
+        merged. A pure removal is a range of no lines at the line after it."""
+        out = []
+        for f in sorted(self._orig):
+            if self.is_test(f) or not f.endswith(".py"):
+                continue
+            now = self._text(f)
+            if now is None or now == self._orig[f]:
+                continue
+            b = now.splitlines()
+            spans: list[list] = []                       # [first, last (inclusive, first - 1 if none), removed]
+            for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, self._orig[f].splitlines(), b,
+                                                                autojunk=False).get_opcodes():
+                if tag == "equal":
+                    continue
+                gone = max(0, (i2 - i1) - (j2 - j1))
+                if spans and j1 + 1 <= spans[-1][1] + 3:
+                    spans[-1][1] = max(spans[-1][1], j2)
+                    spans[-1][2] += gone
+                else:
+                    spans.append([j1 + 1, j2, gone])
+            out += [(f, lo, hi, b[lo - 1:hi], gone) for lo, hi, gone in spans]
+        return out
+
+    def _timeout_note(self, turn: int, tool: str, output: str) -> str:
+        """D3: a `run_tests` answer that says the run was stopped, after source files changed."""
+        if tool != "run_tests" or not self._TIMEOUT.search(output or ""):
+            return ""
+        ranges = self._source_changes()
+        if not ranges:
+            return ""
+        key = tuple((f, a, b, g) for f, a, b, _x, g in ranges)
+        if key == self._last_timeout:
+            msg = (f"{PREFIX}the test run was stopped again, with the same source changes as before (listed in the "
+                   f"earlier note); a hang points to how that code behaves now.")
+            self._add(turn, "timeout_source_diff", msg)
+            return msg
+        self._last_timeout = key
+        out = [f"{PREFIX}the test run was stopped (timeout) after you changed source files. A test that hangs usually "
+               f"means changed source code now behaves differently (it waits, loops, or starts something that never "
+               f"comes up), not that the test file is wrong. Your source changes, as they read now:"]
+        for f, a, b, now, gone in ranges[:self.TIMEOUT_RANGES]:
+            removed = f"{gone} line(s) removed" if gone else ""
+            text = [x for x in now if x.strip()]
+            if not text:
+                out.append(f"  - {f}:{a}: {removed or 'blank line(s)'} here")
+                continue
+            out.append(f"  - {f}:{a}" + (f"-{b}" if b > a else "") + (f" ({removed})" if removed else "") + ":")
+            out += [f"      {self._shown(x, 120)}" for x in text[:3]]
+            if len(text) > 3:
+                out.append("      …")
+        if len(ranges) > self.TIMEOUT_RANGES:
+            out.append(f"  ... and {len(ranges) - self.TIMEOUT_RANGES} more range(s)")
+        msg = "\n".join(out)
+        self._add(turn, "timeout_source_diff", msg, places=[(f, a) for f, a, *_x in ranges[:self.TIMEOUT_RANGES]])
+        return msg
 
     def _unresolved_note(self, turn: int) -> str:
         """F5: the done check still counts calls or uses that no place PRISM tracks covers. The candidates PRISM did

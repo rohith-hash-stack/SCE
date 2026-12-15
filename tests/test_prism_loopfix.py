@@ -234,3 +234,135 @@ def test_f5_lists_unresolved_calls_and_leaves_out_standard_library_receivers(tmp
     head, _, apart = note.partition("Apart: 1 call(s) on standard-library names (dt_datetime)")
     assert "dt_datetime.now().shift(2)" not in head and "pkg/v.py:7: b = dt_datetime.now().shift(2)" in apart
     assert gw.after_rejection(3, "Done rejected: `tz` is not keyword-only") == ""     # not a count of calls
+
+
+# ---------------------------------------------------------------- the Delete-packet prototype (D1-D3)
+CORE = ("import os\nfrom pkg.util import norm as _norm\n\nLIMIT = 3\n\n\n"
+        "def _helper(x):\n    return x * 2\n\n\n"
+        "def build(x, y=None):\n    \"\"\"Join and normalise.\"\"\"\n    if y is None:\n        y = LIMIT\n"
+        + "".join(f"    y = y + {i}\n" for i in range(40))
+        + "    return _norm(os.path.join(x, str(_helper(y))))\n\n\n"
+        "def get(s):\n    return s\n")
+USER = "from pkg.core import build\n\n\ndef run():\n    return build('a')\n"
+DELETE_BUILD = "Remove the function `build` from `pkg/core.py` (it is defined at line 11). Remaining tests must still pass."
+BUILD_END = 11 + 3 + 40 + 1
+
+
+def _refs_build(sym):
+    if sym in ("pkg/core.py:11", "pkg.core.build"):
+        rows = {("pkg/core.py", 11, 4): ("definition", "pkg.core"), ("pkg/user.py", 1, 21): ("import", "<module>"),
+                ("pkg/user.py", 5, 11): ("call", "pkg.user.run")}
+        return {"target": "pkg.core.build", "leaf": "build", "rows": rows, "possible": {}, "file": "pkg/core.py",
+                "def_line": 11}
+    raise KeyError(sym)
+
+
+@pytest.fixture
+def drepo(tmp_path):
+    for d in ("pkg", "tests"):
+        (tmp_path / d).mkdir()
+    (tmp_path / "pkg" / "__init__.py").write_text("")
+    (tmp_path / "pkg" / "core.py").write_text(CORE)
+    (tmp_path / "pkg" / "user.py").write_text(USER)
+    (tmp_path / "pkg" / "util.py").write_text("def norm(p):\n    return p\n")
+    (tmp_path / "pkg" / "other.py").write_text("def build(spec):\n    return spec\n")
+    (tmp_path / "tests" / "test_core.py").write_text("def build():\n    pass\n")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "add", "-A"], check=True)
+    return tmp_path
+
+
+def _dgw(drepo, packet=True, facts=None):
+    gw = Gateway(str(drepo), DELETE_BUILD, _refs_build, exact_fix=True, families=True)
+    gw.uncertainty, gw.live_worklist, gw.loop_fixes = True, True, True
+    gw.capture_pre_snapshot()
+    gw.delete_packet = packet
+    gw.symbol_facts = facts
+    gw.capture_delete_facts()
+    return gw
+
+
+def _run(gw, turn, output):
+    """run_tests as the harness runs it: the gateway's verdict, then its note on the recorded answer."""
+    gw.before(turn, "run_tests", {})
+    return gw.after(turn, "run_tests", {}, output)
+
+
+def _delete_build(gw, drepo, turn):
+    text = (drepo / "pkg" / "core.py").read_text()
+    lines = text.splitlines(keepends=True)
+    return _call(gw, drepo, turn, "pkg/core.py", "".join(lines[10:BUILD_END]), "")
+
+
+def test_d1_packet_on_the_deleting_edit_has_the_full_code_and_what_it_used(drepo):
+    gw = _dgw(drepo)
+    out = _call(gw, drepo, 1, "pkg/user.py", "    return build('a')", "    return os.path.join('a', '3')")
+    assert "no longer in pkg/core.py" not in out                     # not before the target is gone
+    out = _delete_build(gw, drepo, 2)
+    assert "`pkg.core.build` is no longer in pkg/core.py" in out
+    assert "    y = y + 39" in out and "return _norm(os.path.join" in out     # whole: no 30-line cut
+    assert "more line(s)" not in out
+    assert "`os`: imported at pkg/core.py:1: import os" in out
+    assert "`_norm`: imported at pkg/core.py:2: from pkg.util import norm as _norm" in out
+    assert "`LIMIT`: defined at pkg/core.py:4: LIMIT = 3" in out
+    assert "`_helper`: a helper in the same file, pkg/core.py:7:" in out and "return x * 2" in out
+    assert "def get" not in out                                    # not used by the target
+    assert "pkg/other.py:1: def build(spec):" in out               # D2, the text fallback (no index given)
+    assert "tests/test_core.py" not in out                         # test files left out
+    assert "pkg/user.py:5: return os.path.join('a', '3')" in out  # the agent's own replacement so far
+    assert [iv["type"] for iv in gw.interventions].count("delete_packet") == 1
+    again = _call(gw, drepo, 3, "pkg/core.py", "def get(s):", "def get(s, t=None):")
+    assert "no longer in pkg/core.py" not in again                 # once
+
+
+def test_d1_d2_use_prism_index_facts_when_given(drepo):
+    facts = lambda q: {"callees": [{"qname": "pkg.util.norm", "kind": "function", "file": "pkg/util.py", "line": 1},
+                                   {"qname": "pkg.core._helper", "kind": "function", "file": "pkg/core.py", "line": 7}],
+                       "homonyms": [{"qname": "pkg.other.build", "kind": "function", "file": "pkg/other.py", "line": 1},
+                                    {"qname": "tests.test_core.build", "kind": "function",
+                                     "file": "tests/test_core.py", "line": 1}]}
+    gw = _dgw(drepo, facts=facts)
+    out = _delete_build(gw, drepo, 1)
+    assert "calls `pkg.util.norm`, pkg/util.py:1: def norm(p):" in out
+    assert out.count("_helper`") == 1                              # a same-file helper is listed once
+    assert "pkg/other.py:1: def build(spec):" in out and "tests/test_core.py" not in out
+
+
+def test_d3_timeout_after_source_edits_names_the_changed_source_lines(drepo):
+    gw = _dgw(drepo)
+    stopped = "pkg/test_x.py: the test run produced no results (exit 124): it was stopped after 60s while running `t`"
+    assert "stopped (timeout)" not in _run(gw, 1, stopped)   # nothing changed yet: no note
+    _call(gw, drepo, 2, "tests/test_core.py", "    pass", "    return 1")
+    assert "timeout" not in _run(gw, 3, stopped)  # only a test file changed
+    _call(gw, drepo, 4, "pkg/user.py", "    return build('a')", "    return 'a'")
+    out = _run(gw, 5, stopped)
+    assert "stopped (timeout) after you changed source files" in out
+    assert "pkg/user.py:5:" in out and "return 'a'" in out and "tests/test_core.py" not in out
+    assert "not that the test file is wrong" in out
+    out2 = _run(gw, 6, stopped)
+    assert "same source changes" in out2 and "pkg/user.py:5" not in out2
+    assert "stopped" not in _run(gw, 7, "pkg/test_x.py: 3 passed, 0 failed, 0 skipped")
+
+
+def test_d3_applies_to_every_family(repo):
+    gw = _gw(repo, SIG)
+    gw.delete_packet = True
+    _call(gw, repo, 1, "pkg/u.py", "def load(path, mode):", "def load(path, *, mode):")
+    out = _run(gw, 2, "t.py: the test run produced no results (exit 124): it was stopped after 9s")
+    assert "pkg/u.py:1:" in out
+
+
+def test_d1_d3_are_off_by_default(drepo):
+    off = _dgw(drepo, packet=False)
+    assert off.del_facts is None
+    assert "no longer in pkg/core.py" not in _delete_build(off, drepo, 1)
+    assert "stopped (timeout)" not in _run(off, 2, "t.py: the test run produced no results (exit 124): it was stopped after 9s")
+
+
+def test_d1_checklist_shows_the_deleted_code_whole(drepo):
+    gw = _dgw(drepo)
+    _delete_build(gw, drepo, 1)
+    _call(gw, drepo, 2, "pkg/user.py", "    return build('a')", "    return 'a'")
+    _call(gw, drepo, 3, "pkg/user.py", "from pkg.core import build\n", "")
+    note = gw.after_rejection(3, "Done rejected: the task is not complete.\n- test file tests/test_core.py now fails")
+    assert "    y = y + 39" in note and "more line(s)" not in note

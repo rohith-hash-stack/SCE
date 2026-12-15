@@ -430,6 +430,32 @@ class ToolLayer:
                        f"other objects (not listed).")
         return "\n".join(out)
 
+    def symbol_facts(self, symbol: str) -> dict:
+        """The Delete-packet prototype (D1/D2; `prism.gateway`, `delete_packet`): from PRISM's index as it is now,
+        `callees` (what the symbol's body calls or instantiates, as the graph resolved it; calls matched only by name
+        left out) and `homonyms` (every other function or method with the same bare name), each with its qualified
+        name, file and the line of its `def`/`class`."""
+        b, root = self._bld(), self.wi.shadow
+        q = self._view.resolve(symbol) if self._view is not None else self._find_target(symbol)
+        rel = lambda path: os.path.relpath(path, root) if path and os.path.isabs(path) else path
+        callees, seen = [], set()
+        for _s, dst, e in b.graph.out_edges(q, data=True):
+            if e.get("relation") not in ("CALLS", "INSTANTIATES") or dst in seen:
+                continue
+            if e.get("kind") == "TENTATIVE_CALL" or e.get("via") == "name_match":
+                continue
+            s = b.symbol_table.get(dst)
+            if s is None or not s.file:
+                continue
+            seen.add(dst)
+            callees.append({"qname": dst, "kind": s.kind, "file": rel(s.file), "line": self._def_line(dst)})
+        homonyms = []
+        for s in b.symbol_table.candidates_for_simple_name(q.rsplit(".", 1)[-1]):
+            if s.qualified_name != q and s.kind in ("function", "method") and s.file:
+                homonyms.append({"qname": s.qualified_name, "kind": s.kind, "file": rel(s.file),
+                                 "line": self._def_line(s.qualified_name)})
+        return {"callees": callees, "homonyms": homonyms}
+
     def reference_places(self, symbol: str) -> dict:
         """`prism_find_references`'s places as data (also what the PRISM gateway, `prism.gateway`, tracks):
         `target` (the qualified name), `leaf`, `file` / `def_line` (the definition), `rows` ({(rel, line, byte col):
