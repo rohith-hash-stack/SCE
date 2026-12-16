@@ -410,6 +410,9 @@ def _simulate_line_edit(text: str, start, end, expected: str, new: str) -> str |
     return "\n".join(body[:start - 1] + repl + body[end:]) + ("\n" if trailing else "")
 
 
+#: Phase 2: a `run_tests` answer that reports failing or erroring tests
+_FAILED_RUN = re.compile(r"\b(\d+ failed|\d+ errors?|FAILED |ERROR |Traceback \(most recent call last\))")
+
 class Gateway:
     def __init__(self, root: str, prompt: str, refs, is_test=None, exact_fix: bool = False, keep_indent: bool = False,
                  families: bool = False, stall_on_refusal: bool = True, uncertainty: bool = False):
@@ -510,6 +513,10 @@ class Gateway:
         # - `compact_references` (Proposal 2): a `prism_find_references` answer about the target, once an edit was
         #   applied after it, is replaced in the prompt by a pointer to the live worklist (`compact_reference_outputs`).
         self.static_guard = None
+        # Phase 2 (docs/r4/phase2/PHASE2_VERIFY.md; the PRISM_GW_S arm), off by default: `failure_slice`, a
+        # callable(run_tests output) -> note, the backward slice from a failing run's traceback
+        # (`prism.slicer.bidirectional.traceback_slice` through the tool layer's `failure_slice`).
+        self.failure_slice = None
         self.delta_status = False
         self.compact_references = False
         self._st_calls = 0
@@ -1023,6 +1030,11 @@ class Gateway:
             guard_note = self.static_guard(gpath) or ""
             if guard_note:
                 self._add(turn, "static_check", guard_note, places=[])
+        if self.failure_slice is not None and not blocked and tool == "run_tests" and _FAILED_RUN.search(output or ""):
+            slice_note = self.failure_slice(output) or ""          # Phase 2: the backward slice from the traceback
+            if slice_note:
+                self._add(turn, "failure_slice", slice_note, places=[])
+                guard_note = (guard_note + "\n\n" + slice_note) if guard_note else slice_note
         if self.target is None:
             self._tick(tool, args, False, 0, self._confirmed)
             note = self._timeout_note(turn, tool, output) if self._d3_on() and not blocked else ""

@@ -55,6 +55,9 @@ class ToolError(Exception):
     """A tool call the agent made wrongly (unknown symbol, bad argument): its text goes back to the agent."""
 
 
+#: Phase 2 (PRISM_GW_S): lines per list, slice items and the exemplar's token budget
+P2_MAX_LINES, P2_SLICE_ITEMS, P2_EXEMPLAR_BUDGET = 8, 12, 1200
+
 class ToolLayer:
     def __init__(self, wi, tokenizer_path: str | None = None, shared=None, lazy_install: bool = False):
         """`shared`: the run's SharedTools, which `prism_read` and `prism_search` read the working files through (the
@@ -69,6 +72,9 @@ class ToolLayer:
         self.route_symbols = False
         # Proposal 1 (the PRISM_GW_R arm): the post-edit static guardrail (`prism.gateway.static_guard`); None elsewhere.
         self.guard = None
+        # Phase 2 (the PRISM_GW_S arm, docs/r4/phase2/PHASE2_VERIFY.md): the change context's dropped sections, the
+        # wiring graph's connections, the forward slice and the sibling exemplar, and `failure_slice`. Off elsewhere.
+        self.phase2 = False
         self.shared = shared
         # POC 2 amendment 1: PRISM's historical snapshot (`prism.history.HistoricalGraph`), set by the runner for the
         # PRISM arms on deletion tasks only; None everywhere else. `_view` is set only while an answer is computed from
@@ -626,6 +632,11 @@ class ToolLayer:
                + f"); {tests} in test files.",
                "Each place is its whole statement as the file holds it now (line number, tab, text): copy the text "
                "after the tab as edit_file's `old`."]
+        if getattr(self, "phase2", False):
+            try:
+                out += self._connected_lines(q, sym.kind)
+            except Exception as exc:  # noqa: BLE001 - never hides the references
+                out.append(f"(wiring not available: {type(exc).__name__})")
         budget, compact = int(CAP_TOKENS * 0.62), False
         used = self._toks("\n".join(out))
         fanout = self.fanout_compact and n > FANOUT_REFS
@@ -944,8 +955,157 @@ class ToolLayer:
                    + (" (" + ", ".join(f"{h} hop{'s' if str(h) != '1' else ''}: {v}" for h, v in sorted(
                        hops.items(), key=lambda kv: int(kv[0]))) + ")" if hops else "")
                    + f"; tests that reach it: {imp.get('tests_total', 0)}.")
+        if getattr(self, "phase2", False):
+            res += self._phase2_context(q, kind, c)
         res.append(f"Every place to change, each as an editable statement: prism_find_references(\"{q}\").")
         return "\n".join(res)
+
+    # ------------------------------------------------------------------ Phase 2 (PRISM_GW_S)
+    def _wiring(self):
+        from prism.graph.wiring import wiring_of
+        return wiring_of(self.wi.builder, self.wi.shadow)
+
+    def _phase2_context(self, q: str, kind: str, c: dict) -> list[str]:
+        """The change context's Phase 2 sections: callees' errors / empty returns / state changes and the group's
+        conventions (computed by `prism.impact.context`, dropped by the slim menu answer before), the wiring, the
+        forward slice of a class or field, and the sibling exemplar of a registry or a registered handler."""
+        out = []
+        deps = c.get("callees") or []
+        if deps:
+            out.append("What it relies on in the functions it calls:")
+            out += [f"  - L{d['line']} {d['text']}" + ("" if d.get("certainty") == "certain" else " [possible call]")
+                    for d in deps[:P2_MAX_LINES]]
+            if len(deps) > P2_MAX_LINES:
+                out.append(f"  … {len(deps) - P2_MAX_LINES} more")
+        conv = c.get("conventions") or []
+        if conv:
+            out.append("Conventions of its directory (how many of its functions follow each):")
+            out += [f"  - {x['text']}" + ("" if " of " in x["text"] else f" ({x['count']}/{x['total']})")
+                    for x in conv[:4]]
+        try:
+            wl = self._wiring_lines(q)
+            if wl:
+                out.append("Wiring (read from the code: registrations, routes, signals, re-exports):")
+                out += wl
+            out += self._forward_lines(q, kind)
+            out += self._exemplar_lines(q)
+        except Exception as exc:  # noqa: BLE001 - a Phase 2 section that fails never hides the change context
+            out.append(f"(wiring not available: {type(exc).__name__})")
+        return out
+
+    def _wiring_lines(self, q: str) -> list[str]:
+        from prism.graph.wiring import EMITS, LISTENS
+        w = self._wiring()
+        out = []
+        for x in w.registrations_of(q)[:4]:
+            what = (f"route `{x.src.split(':', 1)[1]}`" if x.relation == "ROUTES" else
+                    f"on signal `{x.src.split(':', 1)[1]}`" if x.relation == "LISTENS" else
+                    f"registered by `{x.src.split(':', 1)[1]}`")
+            out.append(f"  - {what} at {x.file}:{x.line}" + (f" ({x.detail})" if x.detail and x.detail not in what else "")
+                       + (" [by name]" if x.provenance == "lexical" else ""))
+        hs = w.handlers_of(q)
+        if hs:
+            out.append(f"  - registers {len(hs)} handler(s), e.g. " + ", ".join(
+                f"`{x.dst.rsplit('.', 1)[-1]}` ({x.file}:{x.line})" for x in hs[:4]))
+        for x in w.wires_out(q, (EMITS,))[:3]:
+            ls = w.wires_out(x.dst, (LISTENS,))
+            out.append(f"  - emits `{x.dst.split(':', 1)[1]}` at {x.file}:{x.line}"
+                       + (" -> handled by " + ", ".join(f"`{y.dst}` ({y.file}:{y.line})" for y in ls[:3]) if ls else ""))
+        for x in w.wires_in(q, (LISTENS,))[:3]:
+            es = w.wires_in(x.src, (EMITS,))
+            out.append(f"  - runs on `{x.src.split(':', 1)[1]}` (connected at {x.file}:{x.line})"
+                       + (" <- emitted by " + ", ".join(f"`{y.src}` ({y.file}:{y.line})" for y in es[:3]) if es else ""))
+        for x in w.reexports_of(q)[:3]:
+            out.append(f"  - re-exported by {x.file}:{x.line} ({x.detail})")
+        return out
+
+    def _forward_lines(self, q: str, kind: str) -> list[str]:
+        from prism.graph.wiring import field_node
+        from prism.slicer.bidirectional import forward_slice
+        b, w = self.wi.builder, self._wiring()
+        anchor = None
+        if kind == "class" and w.fields_of(q):
+            anchor = q
+        elif kind == "attribute" and "." in q:
+            cls, name = q.rsplit(".", 1)
+            if name in w.fields_of(cls):
+                anchor = field_node(w._owner_of(cls, name) or cls, name)
+        if anchor is None:
+            return []
+        sl = forward_slice(b, self.wi.shadow, anchor, limit=P2_SLICE_ITEMS)
+        if not sl.items:
+            return []
+        what = "its fields" if kind == "class" else "this field"
+        out = [f"Who reads, writes or builds {what} (forward slice, nearest first, by role):"]
+        roles: dict[str, list] = {}
+        for it in sl.items:
+            roles.setdefault(it.role, []).append(it)
+        for role in ("declaration", "validation", "serialization", "handler", "consumer", "test"):
+            items = roles.get(role)
+            if items:
+                out.append(f"  {role}: " + "; ".join(f"`{it.qname.rsplit('.', 2)[-2] + '.' if it.qname.count('.') > 1 else ''}"
+                                                    f"{it.qname.rsplit('.', 1)[-1]}` ({it.file}:{it.lines[0]})"
+                                                    for it in items[:5]) + (f"; … {len(items) - 5} more" if len(items) > 5 else ""))
+        return out
+
+    def _exemplar_lines(self, q: str) -> list[str]:
+        from prism.impact.exemplar import exemplar_for, render
+        w = self._wiring()
+        if not (w.handlers_of(q) or w.registrations_of(q)):
+            return []
+        ex = exemplar_for(self.wi.builder, self.wi.shadow, q, budget=P2_EXEMPLAR_BUDGET)
+        return render(ex) if ex is not None else []
+
+    def _connected_lines(self, q: str, kind: str) -> list[str]:
+        """`prism_find_references`' Phase 2 block: what the wiring graph connects to the target that the reference
+        list does not hold (field uses through other objects and string keys, registrations, signals, barrels)."""
+        from prism.graph.wiring import field_node
+        w = self._wiring()
+        out = self._wiring_lines(q)
+        uses = []
+        if kind == "class" and w.fields_of(q):
+            uses = w.consumers(q)
+        elif kind == "attribute" and "." in q:
+            cls, name = q.rsplit(".", 1)
+            if name in w.fields_of(cls):
+                uses = w.consumers(cls, name)
+        own = self.wi.builder.symbol_table.get(q)
+        own_file = os.path.relpath(own.file, self.wi.shadow) if own is not None and os.path.isabs(own.file) else ""
+        uses = [u for u in uses if u.file != own_file]
+        if uses:
+            by_file: dict[str, list] = {}
+            for u in sorted(uses, key=lambda u: (-u.confidence, u.file, u.line)):
+                by_file.setdefault(u.file, []).append(u)
+            files = sorted(by_file, key=lambda f: (self._is_test(f), -max(u.confidence for u in by_file[f]), f))
+            out.append(f"  field uses outside its file: {len(uses)} in {len(files)} file(s):")
+            for f in files[:P2_MAX_LINES]:
+                us = by_file[f]
+                names = ", ".join(dict.fromkeys(u.dst.rsplit(".", 1)[-1] for u in us))
+                tier = "by name" if all(u.provenance == "lexical" for u in us) else "typed"
+                out.append(f"    {f}{' [test]' if self._is_test(f) else ''}: lines "
+                           + ",".join(str(u.line) for u in us[:6]) + f" ({names}; {tier})")
+            if len(files) > P2_MAX_LINES:
+                out.append(f"    … {len(files) - P2_MAX_LINES} more file(s)")
+        if not out:
+            return []
+        return ["Also connected (read from the code, not counted above; check each):"] + out
+
+    def failure_slice(self, output: str) -> str:
+        """Phase 2: the backward slice from the traceback in a `run_tests` answer (empty when no frame is in the
+        repository)."""
+        from prism.slicer.bidirectional import traceback_slice
+        try:
+            sl = traceback_slice(self.wi.builder, self.wi.shadow, output, limit=P2_SLICE_ITEMS)
+        except Exception:  # noqa: BLE001 - no slice rather than a broken answer
+            return ""
+        if not sl.items:
+            return ""
+        frames = [f for f in sl.frames if f.in_repo]
+        out = [f"PRISM slice from this failure ({len(frames)} repository frame(s); the innermost first, then what can "
+               f"have caused it - callees, callers, writers of the state it reads, what triggers it):"]
+        for i, it in enumerate(sl.items[:P2_SLICE_ITEMS], 1):
+            out.append(f"  {i}. `{it.qname}` ({it.file}:{it.lines[0]}-{it.lines[1]}) {it.why}")
+        return "\n".join(out)
 
     # ------------------------------------------------------------------ POC 2 amendment 1: historical references
     def _bld(self):

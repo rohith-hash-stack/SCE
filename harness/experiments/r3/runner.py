@@ -239,9 +239,9 @@ def _restore(work: str, tree: str, files: list[str]) -> None:
 #: fallback to it), on deletion tasks. Every POC 2 arm's end state is measured afterwards by a separate process
 #: (`r4/history_eval.py`), the same way for all three; BASELINE_LSP's run never constructs or holds a snapshot.
 HISTORY_ARMS = ("PRISM_LSP", "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M", "PRISM_GW_N", "PRISM_GW_P",
-                "PRISM_GW_Q", "PRISM_GW_R")     # Phase 3b's variants are PRISM_GW here
+                "PRISM_GW_Q", "PRISM_GW_R", "PRISM_GW_S")     # Phase 3b's variants are PRISM_GW here
 HISTORY_MEASURED = ("BASELINE_LSP", "PRISM_LSP", "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M", "PRISM_GW_N",
-                    "PRISM_GW_P", "PRISM_GW_Q", "PRISM_GW_R")
+                    "PRISM_GW_P", "PRISM_GW_Q", "PRISM_GW_R", "PRISM_GW_S")
 
 
 def history_record(snapshot) -> dict:
@@ -304,6 +304,19 @@ def phase1_gateway(gateway, layer) -> None:
     gateway.compact_references = True
 
 
+def phase2_tools(layer) -> None:
+    """Phase 2's tool-layer switches (docs/r4/phase2/PHASE2_VERIFY.md), also what the offline benchmark turns on."""
+    layer.phase2 = True
+
+
+def phase2_gateway(gateway, layer) -> None:
+    """The PRISM_GW_S arm: PRISM_GW_R (`phase1_gateway`, applied first) with Phase 2: the change context's extra
+    sections and `prism_find_references`' connected places (`ToolLayer.phase2`), and after a failing `run_tests`, the
+    backward slice from its traceback (`Gateway.failure_slice`)."""
+    phase2_tools(layer)
+    gateway.failure_slice = layer.failure_slice
+
+
 def run_task(task: dict, version: str, seed: int, clone: str, out: str, cache: str, model, turn_cap: int,
              score_run: bool = True, plan: bool = False, ledger: bool = False, record_full: bool = False,
              hygiene: bool = False, compact: bool = False, feedback: bool = False, guards: bool = False,
@@ -345,7 +358,7 @@ def run_task(task: dict, version: str, seed: int, clone: str, out: str, cache: s
         if hv.timeout_feedback:                           # R4 (version 2, every arm): name and locate a test that hangs
             env.timeout_feedback = True
         stage = "index"
-        phase1 = version == "PRISM_GW_R"                  # W2/W3: lazy tags, incremental re-index
+        phase1 = version in ("PRISM_GW_R", "PRISM_GW_S")  # W2/W3: lazy tags, incremental re-index
         wi = WorkingIndex(work, shadow, incremental=phase1, lazy_tags=phase1,
                           verify_parity=phase1 and os.environ.get("PRISM_VERIFY_PARITY") == "1")
         apply_patch(work, task.get("after_index_patch"))
@@ -415,12 +428,15 @@ def run_task(task: dict, version: str, seed: int, clone: str, out: str, cache: s
                     delete_packet_gateway(gateway, layer)
                 if version == "PRISM_GW_Q":                   # PRISM_GW_N with the timeout note only (`timeout_warning_gateway`)
                     timeout_warning_gateway(gateway, layer)
-                if version == "PRISM_GW_R":                   # PRISM_GW_Q with Phase 1 (`phase1_gateway`)
+                if version in ("PRISM_GW_R", "PRISM_GW_S"):   # PRISM_GW_Q with Phase 1 (`phase1_gateway`)
                     phase1_gateway(gateway, layer)
+                if version == "PRISM_GW_S":                   # PRISM_GW_R with Phase 2 (`phase2_gateway`)
+                    phase2_gateway(gateway, layer)
                 stage = "loop"
             layer.keep_indent = version == "PRISM_GW_E"       # Phase 3b arm E: PRISM's printed lines keep their indentation
             layer.menu = version == "PRISM_GW_M"              # the tool-menu arm: the 3 tools' outputs
-            layer.menu = layer.menu or version in ("PRISM_GW_N", "PRISM_GW_P", "PRISM_GW_Q", "PRISM_GW_R")   # the same menu
+            layer.menu = layer.menu or version in ("PRISM_GW_N", "PRISM_GW_P", "PRISM_GW_Q", "PRISM_GW_R",
+                                                   "PRISM_GW_S")   # the same menu
             summary = AgentRun(agent_task, version, seed, model, shared, layer, TOKENIZER, turn_cap, plan=plan,
                                gate=gate, ledger=progress, record_full=record_full, hygiene=hygiene,
                                compact=compact, feedback=feedback, guards=guards, gateway=gateway,
@@ -485,7 +501,7 @@ def main(argv=None) -> int:
     p.add_argument("task")
     p.add_argument("version", choices=("PRISM", "BASELINE", "INJECTED", "PRISM_ONLY", "BASELINE_LSP", "PRISM_LSP",
                                        "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M", "PRISM_GW_N",
-                                       "PRISM_GW_P", "PRISM_GW_Q", "PRISM_GW_R"))
+                                       "PRISM_GW_P", "PRISM_GW_Q", "PRISM_GW_R", "PRISM_GW_S"))
     p.add_argument("seed", type=int)
     p.add_argument("--clone", required=True)
     p.add_argument("--out", required=True)

@@ -111,10 +111,42 @@ def anchors(b, inst: dict, idents: list[str], root: str) -> list[str]:
     out = []
     for n in names:
         for q in sorted(idx[n], key=lambda q: (len(q), q))[:1]:      # one definition per name: the shortest path
-            out.append(q)
-        if len(out) >= ANCHORS:
-            break
-    return out
+            if q not in out:
+                out.append(q)
+    if inst["track"] == "feature":
+        # the decorator's definition first, then what an agent sees opening the file it adds to: the definition
+        # there carrying the same decorator, then the rest
+        sib = [q for d in inst["new_definitions"] if (q := _decorated_sibling(b, root, d["file"], d["decorator"]))]
+        out = out[:1] + [q for q in dict.fromkeys(sib) if q not in out[:1]] + out[1:]
+    return list(dict.fromkeys(out))[:ANCHORS]
+
+
+def _decorated_sibling(b, root: str, rel: str, decorator: str) -> str | None:
+    """The first definition (in file order) of `rel`, at the parent, decorated like the new one (`@head(...)`)."""
+    import ast as _ast
+    head = decorator.lstrip("@").split("(", 1)[0].strip()
+    path = os.path.join(root, rel)
+    try:
+        tree = _ast.parse(open(path, encoding="utf8", errors="replace").read())
+    except (OSError, SyntaxError, ValueError):
+        return None
+    by_line = {s.line_range[0]: s.qualified_name for s in b.symbol_table
+               if s.file == path and s.kind in ("function", "method", "class")}
+    for node in _ast.walk(tree):
+        if isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef, _ast.ClassDef)):
+            for dec in node.decorator_list:
+                d = dec.func if isinstance(dec, _ast.Call) else dec
+                try:
+                    text = _ast.unparse(d)
+                except Exception:  # noqa: BLE001
+                    continue
+                if text == head:
+                    q = by_line.get(node.lineno) or by_line.get(dec.lineno)
+                    if q is None:
+                        q = next((v for k, v in by_line.items() if dec.lineno <= k <= node.lineno), None)
+                    if q:
+                        return q
+    return None
 
 
 def _worktree(clone: str, rev: str, path: str) -> None:
@@ -142,8 +174,11 @@ def run_instance(job: tuple) -> dict:
     rec = {"repo": inst["repo"], "commit": inst["commit"], "track": inst["track"], "arm": arm}
     wi = layer = None
     try:
+        import time
+        t0 = time.time()
         _worktree(clone, inst["parent"], work)
         wi = WorkingIndex(work, shadow, incremental=True, lazy_tags=True)
+        rec["index_seconds"] = round(time.time() - t0, 1)
         layer = ToolLayer(wi, TOKENIZER if os.path.exists(TOKENIZER) else None, lazy_install=True)
         layer.menu, layer.route_symbols = True, True
         if arm == "PRISM_GW_S":
@@ -159,7 +194,7 @@ def run_instance(job: tuple) -> dict:
         anc = anchors(b, inst, idents, shadow)
         calls = []
         if arm == "PRISM_GW_S" and inst["track"] == "bugfix" and tb and tb.get("text"):
-            calls.append(("prism_find_references", {"symbol": "traceback:" + tb["text"]}))
+            calls.append(("failure_slice", {"text": tb["text"]}))
             rec["anchor_source"] = "traceback"
         else:
             rec["anchor_source"] = "anchors"
@@ -167,8 +202,9 @@ def run_instance(job: tuple) -> dict:
             calls += [("prism_change_context", {"symbol": a}), ("prism_find_references", {"symbol": a})]
         ranked, offset, spent, outs = [], {}, 0, []
         for tool, args in calls:
-            out = layer.call(tool, **args)
-            outs.append((tool, args.get("symbol", "")[:80], layer._toks(out)))
+            t1 = time.time()
+            out = layer.failure_slice(args["text"]) if tool == "failure_slice" else layer.call(tool, **args)
+            outs.append((tool, args.get("symbol", "")[:80], layer._toks(out), round(time.time() - t1, 1)))
             pos = 0
             for line in out.splitlines(keepends=True):
                 for f in _mentions(line, files):
@@ -177,6 +213,8 @@ def run_instance(job: tuple) -> dict:
                         ranked.append(f)
                 pos += layer._toks(line)
             spent += layer._toks(out)
+            if "Example to follow: `" in out and "exemplar" not in rec:
+                rec["exemplar"] = _exemplar_summary(out)
         rec.update(anchors=anc, calls=outs, tokens=spent, gold=sorted(gold), gold_present=len(present),
                    top10=ranked[:10], ranked=ranked[:50], first_token={f: offset[f] for f in ranked[:50]})
         for k in K:
@@ -197,6 +235,19 @@ def run_instance(job: tuple) -> dict:
         subprocess.run(["git", "-C", clone, "worktree", "prune"], capture_output=True)
         shutil.rmtree(tmp, ignore_errors=True)
     return rec
+
+
+def _exemplar_summary(out: str) -> dict:
+    """The first exemplar an output shows: its sibling, the parts it packed (kind -> file) and its token count."""
+    text = out[out.index("Example to follow: `"):]
+    head = text.splitlines()[0]
+    m = re.match(r"Example to follow: `([^`]+)`.*?; (\d+) tokens\):", head)
+    parts: dict[str, list[str]] = {}
+    for kind, label in (("definition", "Definition"), ("registration", "Registered"), ("test", "Its test"),
+                        ("reexport", "Re-exported")):
+        for f in re.findall(rf"^  {label}(?: \(shortened\))? \(([^:)]+)", text, re.M):
+            parts.setdefault(kind, []).append(f)
+    return {"sibling": m.group(1) if m else None, "tokens": int(m.group(2)) if m else None, "parts": parts}
 
 
 def summarize(rows: list[dict]) -> dict:

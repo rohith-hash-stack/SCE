@@ -1,0 +1,310 @@
+"""The four-axis sibling exemplar (TASK_GENERAL_PRISM_AUDIT.md section 4.4, Proposal 4; docs/r4/phase2/PHASE2_VERIFY.md):
+when a component is added next to existing ones (a route, handler, plugin, converter hook), one complete working
+sibling, packed under a token budget: its definition, the line that registers it, a test that exercises it and the
+barrel line that re-exports it.
+
+**Candidates** (`candidates`), strongest evidence first:
+1. handlers registered through the anchor, when the anchor is a registry (a function / method other code registers
+   handlers with; `prism.graph.wiring.Wiring.handlers_of`);
+2. handlers registered the same way as the anchor, when the anchor is itself registered (`Wiring.peers`);
+3. `prism.impact.style.siblings` (same class, file or directory), when neither applies.
+
+**Ranking** (`pick_exemplar`): candidates that are registered come before ones that are not (a wrong exemplar
+teaches the wrong wiring: the audit's mitigation), then the four-axis distance to the anchor (or, for a registry
+anchor, to the candidates' most common shape): the Hamming distance of the Form, Output and Role bits of
+`prism.semantics.extractor.compute_feature_masks`, Substance bits as the tie-break; then whether a test reaches it;
+then the name.
+
+**Packing** (`pack_exemplar`): the parts in precedence order (definition, registration, test, re-export), each priced
+in tokens and valued with the knapsack's own `compute_candidate_value` (a part's precedence rank is its distance and
+its four-axis bits its novelty), admitted greedily by value per token under `budget`. A part that does not fit whole
+is admitted in its compressed form (the definition's header and first lines; the test's first lines) when that fits;
+the definition is never dropped.
+"""
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+
+from prism.graph.wiring import LISTENS, REEXPORTS, REGISTERS, ROUTES, wiring_of
+from prism.semantics.bitmask import FORM_BITS, OUTPUT_BITS, ROLE_BITS, SUBSTANCE_BITS
+from prism.slicer.tokenizer import count_tokens
+
+DEFAULT_BUDGET = 1500
+MAX_CANDIDATES = 24
+COMPRESSED_LINES = {"definition": 14, "test": 18}
+
+
+def _mask(bits) -> int:
+    m = 0
+    for b in bits:
+        m |= int(b)
+    return m
+
+
+SHAPE = _mask(FORM_BITS) | _mask(OUTPUT_BITS) | _mask(ROLE_BITS)
+SUBST = _mask(SUBSTANCE_BITS)
+
+
+@dataclass
+class Part:
+    kind: str           # "definition" | "registration" | "test" | "reexport"
+    where: str          # file:line(-line)
+    text: str
+    tokens: int
+    compressed: bool = False
+
+
+@dataclass
+class Exemplar:
+    sibling: str
+    reason: str
+    parts: list[Part] = field(default_factory=list)
+    budget: int = DEFAULT_BUDGET
+    tokens: int = 0
+    considered: int = 0
+
+    def covers(self) -> set[str]:
+        return {p.kind for p in self.parts}
+
+    def files(self) -> list[str]:
+        out = []
+        for p in self.parts:
+            f = p.where.split(":", 1)[0]
+            if f not in out:
+                out.append(f)
+        return out
+
+
+def feature_masks(builder) -> dict[str, int]:
+    m = getattr(builder, "_prism_feature_masks", None)
+    if m is None:
+        try:
+            from prism.semantics.extractor import compute_feature_masks
+            m = compute_feature_masks(builder)
+        except Exception:  # noqa: BLE001 - no masks: ranking falls back to registration, tests and names
+            m = {}
+        builder._prism_feature_masks = m
+    return m
+
+
+def _rel(builder, root, q) -> tuple[str, tuple[int, int]]:
+    s = builder.symbol_table.get(q)
+    f = os.path.relpath(s.file, root) if os.path.isabs(s.file) else s.file
+    return f, tuple(s.line_range)
+
+
+def _lines(builder, q) -> list[str]:
+    s = builder.symbol_table.get(q)
+    parsed = builder.parsed_file(s.file) if s is not None else None
+    return parsed.source.decode("utf8", "replace").splitlines() if parsed is not None else []
+
+
+def candidates(builder, root: str, anchor: str) -> list[tuple[str, str]]:
+    """`[(qname, why)]` in evidence order, the anchor itself excluded."""
+    root = os.path.abspath(root)
+    w = wiring_of(builder, root)
+    out: list[tuple[str, str]] = []
+
+    def add(q, why):
+        if q != anchor and q in builder.symbol_table and q not in [x for x, _ in out]:
+            out.append((q, why))
+    for wire in w.handlers_of(anchor):
+        add(wire.dst, f"registered through `{anchor.rsplit('.', 1)[-1]}` ({wire.file}:{wire.line})")
+    for q in w.peers(anchor):
+        reg = next((x for x in w.registrations_of(q) if x.relation in (REGISTERS, LISTENS)), None)
+        add(q, "registered the same way" + (f" ({reg.src.split(':', 1)[-1]})" if reg else ""))
+    if not out:
+        from prism.impact.style import siblings
+        s = builder.symbol_table.get(anchor)
+        if s is not None:
+            for sib in siblings(builder, anchor, lambda q: os.path.dirname(builder.symbol_table.get(q).file)
+                                if builder.symbol_table.get(q) else None, k=MAX_CANDIDATES):
+                add(sib.qname, sib.reason)
+    return out[:MAX_CANDIDATES]
+
+
+def tests_of(builder, root: str, q: str, limit: int = 3) -> list[str]:
+    """Test functions that exercise `q`: transitive callers in test files (nearest first), then test functions whose
+    code uses it (imports aside)."""
+    from prism.packer.candidate_index import upstream_callers_by_hop
+    st = builder.symbol_table
+    walked = upstream_callers_by_hop(builder, q, max_hops=3, include_tests=True)
+    out = [t for t, _h in sorted(walked.items(), key=lambda kv: (kv[1], kv[0]))
+           if (s := st.get(t)) is not None and builder._in_test_file(s.file) and s.kind in ("function", "method")]
+    if len(out) < limit and q in builder.reference_graph:
+        for src, _dst in builder.reference_graph.in_edges(q):
+            s = st.get(src)
+            if s is not None and builder._in_test_file(s.file) and s.kind in ("function", "method") and src not in out:
+                out.append(src)
+    return sorted(out[:12], key=lambda t: (walked.get(t, 9), _size(builder, t), t))[:limit]
+
+
+def _size(builder, q) -> int:
+    s = builder.symbol_table.get(q)
+    return s.line_range[1] - s.line_range[0] if s is not None else 10 ** 6
+
+
+def pick_exemplar(builder, root: str, anchor: str) -> list[tuple[str, str, tuple]]:
+    """Candidates ranked: `[(qname, why, sort key)]`."""
+    root = os.path.abspath(root)
+    w = wiring_of(builder, root)
+    masks = feature_masks(builder)
+    cands = candidates(builder, root, anchor)
+    if not cands:
+        return []
+    target = masks.get(anchor)
+    if target is None or anchor not in builder.symbol_table or builder.symbol_table.get(anchor).kind == "class":
+        # a registry (or a class) is not the shape to copy: the candidates' most common shape is
+        from collections import Counter
+        common = Counter(masks.get(q, 0) & SHAPE for q, _ in cands).most_common(1)
+        target = common[0][0] if common else 0
+    ranked = []
+    for q, why in cands:
+        m = masks.get(q, 0)
+        registered = bool(w.registrations_of(q))
+        has_test = bool(tests_of(builder, root, q, limit=1))
+        key = (not registered, bin((m ^ target) & SHAPE).count("1"), bin((m ^ target) & SUBST).count("1"),
+               not has_test, _size(builder, q) > 80, q)
+        ranked.append((q, why, key))
+    ranked.sort(key=lambda t: t[2])
+    return ranked
+
+
+def _part_definition(builder, root, q) -> tuple[Part, Part]:
+    f, (lo, hi) = _rel(builder, root, q)
+    lines = _lines(builder, q)
+    body = lines[lo - 1:hi]
+    full = Part("definition", f"{f}:{lo}-{hi}", "\n".join(body), count_tokens("\n".join(body)))
+    n = COMPRESSED_LINES["definition"]
+    short = body[:n] + ([f"    ... ({len(body) - n} more lines, {f}:{lo + n}-{hi})"] if len(body) > n else [])
+    return full, Part("definition", f"{f}:{lo}-{hi}", "\n".join(short), count_tokens("\n".join(short)), True)
+
+
+def _parts_registration(builder, root, q) -> list[Part]:
+    w = wiring_of(builder, root)
+    f, (lo, hi) = _rel(builder, root, q)
+    out, seen = [], set()
+    for wire in w.registrations_of(q):
+        if (wire.file, wire.line) in seen:
+            continue
+        seen.add((wire.file, wire.line))
+        lines = _lines_of_file(builder, root, wire.file)
+        ln = wire.line
+        if wire.file == f and lo <= ln <= hi:
+            # a decorator: the definition shows it; name the registry anyway, briefly
+            text = lines[ln - 1].strip() if 0 < ln <= len(lines) else wire.detail
+            out.append(Part("registration", f"{wire.file}:{ln}", f"{text}    # the decorator registers it",
+                            count_tokens(text) + 8))
+        else:
+            a, z = max(1, ln - 1), min(len(lines), ln + 1)
+            text = "\n".join(lines[a - 1:z])
+            out.append(Part("registration", f"{wire.file}:{a}-{z}", text, count_tokens(text)))
+        if len(out) >= 2:
+            break
+    return out
+
+
+def _lines_of_file(builder, root, rel) -> list[str]:
+    path = os.path.join(root, rel)
+    parsed = builder.parsed_file(path)
+    if parsed is not None:
+        return parsed.source.decode("utf8", "replace").splitlines()
+    try:
+        with open(path, encoding="utf8", errors="replace") as fh:
+            return fh.read().splitlines()
+    except OSError:
+        return []
+
+
+def _parts_test(builder, root, q) -> list[tuple[Part, Part]]:
+    out = []
+    for t in tests_of(builder, root, q):
+        f, (lo, hi) = _rel(builder, root, t)
+        body = _lines(builder, t)[lo - 1:hi]
+        full = Part("test", f"{f}:{lo}-{hi}", "\n".join(body), count_tokens("\n".join(body)))
+        n = COMPRESSED_LINES["test"]
+        short = body[:n] + ([f"    ... ({len(body) - n} more lines)"] if len(body) > n else [])
+        out.append((full, Part("test", f"{f}:{lo}-{hi}", "\n".join(short), count_tokens("\n".join(short)), True)))
+    return out
+
+
+def _parts_reexport(builder, root, q) -> list[Part]:
+    w = wiring_of(builder, root)
+    out = []
+    for wire in w.reexports_of(q)[:2]:
+        lines = _lines_of_file(builder, root, wire.file)
+        text = lines[wire.line - 1].strip() if 0 < wire.line <= len(lines) else wire.detail
+        out.append(Part("reexport", f"{wire.file}:{wire.line}", text, count_tokens(text) + 4))
+    return out
+
+
+def pack_exemplar(builder, root: str, sibling: str, reason: str = "", budget: int = DEFAULT_BUDGET) -> Exemplar:
+    """One sibling's slice under `budget` tokens, parts in precedence order (see the module docstring)."""
+    from prism.packer.submodular_knapsack import compute_candidate_value
+    root = os.path.abspath(root)
+    ex = Exemplar(sibling, reason, budget=budget)
+    mask = feature_masks(builder).get(sibling, 0)
+    full_def, short_def = _part_definition(builder, root, sibling)
+    options: list[tuple[int, list[Part]]] = [(0, [full_def, short_def])]
+    for p in _parts_registration(builder, root, sibling):
+        options.append((1, [p]))
+    for full, short in _parts_test(builder, root, sibling):
+        options.append((2, [full, short]))
+    for p in _parts_reexport(builder, root, sibling):
+        options.append((3, [p]))
+    ex.considered = sum(len(o) for _r, o in options)
+    spent, covered, kinds = 0, 0, set()
+    # the definition first, always (compressed if need be)
+    for p in options[0][1]:
+        if spent + p.tokens <= budget or p.compressed:
+            ex.parts.append(p)
+            spent += p.tokens
+            covered |= mask
+            kinds.add("definition")
+            break
+    rest = []
+    for rank, alts in options[1:]:
+        for p in alts:
+            value = compute_candidate_value(float(rank), mask if p.kind == "definition" else (1 << (rank + 1)),
+                                            covered)
+            rest.append((-(value / max(p.tokens, 1)), rank, p))
+    for _density, _rank, p in sorted(rest, key=lambda t: (t[1], t[0])):
+        if p.kind in kinds and p.kind != "registration":
+            continue                                   # one test, one re-export: the best that fits
+        if spent + p.tokens > budget:
+            continue
+        ex.parts.append(p)
+        spent += p.tokens
+        kinds.add(p.kind)
+    ex.parts.sort(key=lambda p: ("definition", "registration", "test", "reexport").index(p.kind))
+    ex.tokens = spent
+    return ex
+
+
+def exemplar_for(builder, root: str, anchor: str, budget: int = DEFAULT_BUDGET) -> Exemplar | None:
+    ranked = pick_exemplar(builder, root, anchor)
+    if not ranked:
+        return None
+    q, why, _key = ranked[0]
+    ex = pack_exemplar(builder, root, q, why, budget)
+    ex.considered = len(ranked)
+    return ex
+
+
+def render(ex: Exemplar) -> list[str]:
+    head = {"definition": "Definition", "registration": "Registered", "test": "Its test", "reexport": "Re-exported"}
+    out = [f"Example to follow: `{ex.sibling}` ({ex.reason}; best of {ex.considered} by registration, four-axis shape "
+           f"and tests; {ex.tokens} tokens):"]
+    for p in ex.parts:
+        tag = " (shortened)" if p.compressed else ""
+        if "\n" in p.text or p.kind in ("definition", "test"):
+            out.append(f"  {head[p.kind]}{tag} ({p.where}):")
+            out += [f"    {ln}" for ln in p.text.splitlines()]
+        else:
+            out.append(f"  {head[p.kind]} ({p.where}): {p.text}")
+    return out
+
+
+# relations a registry anchor exposes, for callers that want to say why no exemplar was found
+REGISTRY_RELATIONS = (REGISTERS, ROUTES, LISTENS, REEXPORTS)
