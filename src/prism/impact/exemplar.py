@@ -145,6 +145,19 @@ def _size(builder, q) -> int:
     return s.line_range[1] - s.line_range[0] if s is not None else 10 ** 6
 
 
+NON_PRODUCT_DIRS = {"docs", "doc", "docs_src", "examples", "example", "samples", "test_apps", "benchmarks"}
+
+
+def _outside_product(builder, root: str, q: str) -> bool:
+    """A definition in a test, docs or examples tree: a worse pattern to copy than one in the product's own code."""
+    s = builder.symbol_table.get(q)
+    if s is None:
+        return True
+    rel = os.path.relpath(s.file, root) if os.path.isabs(s.file) else s.file
+    parts = rel.replace(os.sep, "/").split("/")[:-1]
+    return bool(builder._in_test_file(s.file)) or any(p in NON_PRODUCT_DIRS or p.startswith("test") for p in parts)
+
+
 def pick_exemplar(builder, root: str, anchor: str) -> list[tuple[str, str, tuple]]:
     """Candidates ranked: `[(qname, why, sort key)]`."""
     root = os.path.abspath(root)
@@ -164,8 +177,8 @@ def pick_exemplar(builder, root: str, anchor: str) -> list[tuple[str, str, tuple
         m = masks.get(q, 0)
         registered = bool(w.registrations_of(q))
         has_test = bool(tests_of(builder, root, q, limit=1))
-        key = (not registered, not has_test, bin((m ^ target) & SHAPE).count("1"), bin((m ^ target) & SUBST).count("1"),
-               _size(builder, q) > 80, q)
+        key = (_outside_product(builder, root, q), not registered, not has_test, bin((m ^ target) & SHAPE).count("1"),
+               bin((m ^ target) & SUBST).count("1"), _size(builder, q) > 80, q)
         ranked.append((q, why, key))
     ranked.sort(key=lambda t: t[2])
     return ranked

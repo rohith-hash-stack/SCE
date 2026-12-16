@@ -99,8 +99,17 @@ def anchors(b, inst: dict, idents: list[str], root: str) -> list[str]:
     idx = _leaf_index(b)
     counts = Counter(i for i in idents if i in idx and i.lower() not in STOP and i not in BUILTINS and len(i) > 2)
     if inst["track"] == "feature":
-        order = []
+        order, resolved = [], []
         for d in inst["new_definitions"]:
+            head = d["decorator"].lstrip("@").split("(", 1)[0].strip()
+            q = _resolve_head(b, root, d["file"], head)
+            if q is None and head and "." not in head:
+                # a bare decorator name is a module-level function or class, never a method
+                fns = sorted((x for x in idx.get(head, []) if b.symbol_table.get(x).kind != "method"),
+                             key=lambda x: (len(x), x))
+                q = fns[0] if fns else None
+            if q and not b._in_test_file(b.symbol_table.get(q).file) and q not in resolved:
+                resolved.append(q)
             parts = [p for p in re.split(r"[.(@\s]", d["decorator"]) if IDENT.fullmatch(p or "")]
             if parts and parts[-1] in idx and parts[-1] not in order:
                 order.append(parts[-1])
@@ -117,8 +126,38 @@ def anchors(b, inst: dict, idents: list[str], root: str) -> list[str]:
         # the decorator's definition first, then what an agent sees opening the file it adds to: the definition
         # there carrying the same decorator, then the rest
         sib = [q for d in inst["new_definitions"] if (q := _decorated_sibling(b, root, d["file"], d["decorator"]))]
+        out = resolved[:1] + [q for q in out if q not in resolved[:1]]
         out = out[:1] + [q for q in dict.fromkeys(sib) if q not in out[:1]] + out[1:]
     return list(dict.fromkeys(out))[:ANCHORS]
+
+
+def _resolve_head(b, root: str, rel: str, head: str) -> str | None:
+    """A decorator head (`get`, `app.route`) as the file it is written in imports it: the symbol an agent reading
+    that file would open. None when the file is new at the commit or the name does not resolve (the caller then
+    goes by the leaf name)."""
+    from prism.graph.symbol_table import resolve_export
+    st = b.symbol_table
+    imap = b._import_maps.get(os.path.join(root, rel))
+    if imap is None or not head:
+        return None
+    first, _, rest = head.partition(".")
+    bound = imap.aliases.get(first)
+    if not bound:
+        return None
+    c = f"{bound}.{rest}" if rest else bound
+    for v in (c, "src." + c, c[4:] if c.startswith("src.") else None):
+        if v and v in st:
+            return v
+    if "." in c:
+        m, n = c.rsplit(".", 1)
+        for mm in (m, "src." + m):
+            try:
+                r = resolve_export(mm, n, b.export_registry, st)
+            except Exception:  # noqa: BLE001 - an unresolvable re-export chain
+                r = None
+            if r and r in st:
+                return r
+    return None
 
 
 def _decorated_sibling(b, root: str, rel: str, decorator: str) -> str | None:
@@ -224,7 +263,9 @@ def run_instance(job: tuple) -> dict:
                                      if present else None)
         rec["recall@all"] = len(present & set(ranked)) / len(present) if present else None
     except Exception as exc:  # noqa: BLE001 - one instance failing is recorded, the run goes on
-        rec["error"] = f"{type(exc).__name__}: {exc}"[:500]
+        import traceback
+        where = traceback.extract_tb(exc.__traceback__)[-1]
+        rec["error"] = f"{type(exc).__name__}: {exc} at {where.filename}:{where.lineno}"[:500]
     finally:
         for x in (layer, wi):
             try:
@@ -262,6 +303,64 @@ def summarize(rows: list[dict]) -> dict:
     return out
 
 
+def _child(job, path, mem_gb):
+    import resource
+    cap = int(mem_gb * (1 << 30))
+    resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
+    try:
+        row = run_instance(job)
+    except MemoryError:
+        row = {"repo": job[1]["repo"], "commit": job[1]["commit"], "track": job[1]["track"],
+               "error": f"MemoryError (cap {mem_gb} GB)"}
+    with open(path, "w") as f:
+        json.dump(row, f)
+
+
+def _run_checkpointed(jobs, n, ckpt, mem_gb):
+    """One process per instance, rows appended to ``ckpt`` as they finish.
+
+    A pool worker killed by the kernel hangs ``multiprocessing.Pool`` forever,
+    so each instance gets its own process; a dead one yields an error row and a
+    restarted run skips the rows already in ``ckpt``.
+    """
+    import multiprocessing as mp
+    import tempfile
+    import time
+    done = {}
+    if os.path.exists(ckpt):
+        for x in open(ckpt):
+            r = json.loads(x)
+            done[(r["repo"], r["commit"])] = r
+    todo = [j for j in jobs if (j[1]["repo"], j[1]["commit"]) not in done]
+    running = []
+    tmp = tempfile.mkdtemp(prefix="pbrow-")
+    while todo or running:
+        while todo and len(running) < n:
+            j = todo.pop(0)
+            path = os.path.join(tmp, f"{len(done) + len(todo) + len(running)}-{j[1]['commit'][:10]}.json")
+            p = mp.get_context("fork").Process(target=_child, args=(j, path, mem_gb))
+            p.start()
+            running.append((p, j, path))
+        time.sleep(1)
+        for item in list(running):
+            p, j, path = item
+            if p.is_alive():
+                continue
+            p.join()
+            running.remove(item)
+            if p.exitcode == 0 and os.path.exists(path):
+                row = json.load(open(path))
+            else:
+                row = {"repo": j[1]["repo"], "commit": j[1]["commit"], "track": j[1]["track"],
+                       "error": f"instance process exited with code {p.exitcode}"}
+            done[(row["repo"], row["commit"])] = row
+            with open(ckpt, "a") as f:
+                f.write(json.dumps(row) + "\n")
+            print(f"[{len(done)}/{len(jobs)}] {row['repo']} {row['commit'][:10]} "
+                  f"{'ERR ' + row['error'][:80] if row.get('error') else 'ok'}", flush=True)
+    return [done[(j[1]["repo"], j[1]["commit"])] for j in jobs]
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("clones")
@@ -271,10 +370,15 @@ def main(argv=None) -> int:
     ap.add_argument("--tracebacks")
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--only")
+    ap.add_argument("--exclude", help="a repository to leave out (run it separately with fewer jobs)")
+    ap.add_argument("--mem-gb", type=float, default=6.0,
+                    help="address-space cap per instance process; a cap hit becomes an error row")
     a = ap.parse_args(argv)
     insts = [json.loads(x) for x in open(a.instances)]
     if a.only:
         insts = [i for i in insts if i["repo"] == a.only or i["commit"].startswith(a.only)]
+    if a.exclude:
+        insts = [i for i in insts if i["repo"] != a.exclude]
     tbs = {}
     if a.tracebacks and os.path.exists(a.tracebacks):
         for x in open(a.tracebacks):
@@ -282,8 +386,7 @@ def main(argv=None) -> int:
             if r.get("status") == "traceback":
                 tbs[(r["repo"], r["commit"])] = r
     jobs = [(os.path.abspath(a.clones), i, a.arm, tbs.get((i["repo"], i["commit"]))) for i in insts]
-    with Pool(a.jobs, maxtasksperchild=1) as pool:
-        rows = list(pool.imap(run_instance, jobs))
+    rows = _run_checkpointed(jobs, a.jobs, a.out + ".partial.jsonl", a.mem_gb)
     summary = summarize(rows)
     json.dump({"method": f"{a.arm} menu tools, scripted anchors (harness/experiments/task_general/prism_bench.py)",
                "summary": summary, "instances": rows}, open(a.out, "w"), indent=1)

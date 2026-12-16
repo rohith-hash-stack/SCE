@@ -45,6 +45,8 @@ EMIT_VERBS = ("emit", "send", "send_catch_log", "send_catch_log_deferred", "send
 #: source (an instance method of a framework object, `@mcp.tool`, `@app.command`)
 DECORATOR_VERBS = ("tool", "resource", "prompt", "command", "task", "handler", "middleware", "plugin", "listener",
                    "subscriber", "on_event", "exception_handler", "websocket", "event", "hookimpl", "callback")
+# route decorators named by the HTTP method (`@get("/x")`, `@app.post("/x")`): a registration only with a path argument
+HTTP_VERBS = ("get", "post", "put", "patch", "delete", "head", "options", "trace", "api_route")
 LISTEN_VERBS = ("connect", "on", "subscribe", "add_listener", "listen", "receiver", "add_signal_handler")
 FIELD_CALL_LEAVES = ("field", "Field", "ib", "attrib", "Column", "mapped_column", "PrivateAttr", "Attribute",
                      "relationship", "ForeignKey")
@@ -143,6 +145,7 @@ class Wiring:
         self._by_module: dict[str, str] = {}        # module -> file (abs)
         self._bases: dict[str, list[str]] = {}
         self._declarers: dict[str, set[str]] = defaultdict(set)   # field name -> classes
+        self.registry_targets: dict[str, set[str]] = defaultdict(set)   # `reg:` node -> symbols its head resolves to
         self._build()
 
     # ------------------------------------------------------------------ helpers
@@ -158,6 +161,19 @@ class Wiring:
         self.edges.append(w)
         self.out[src].append(w)
         self.inc[dst].append(w)
+
+    def _note_registry(self, node: str, file: str, head: str) -> None:
+        """Record what a `reg:` node's decorator / call head (`get`, `app.register`) resolves to in `file`, so a
+        query about one registry does not also match another registry of the same leaf name."""
+        head = (head or "").lstrip("@").split("(", 1)[0].strip()
+        if not head:
+            return
+        try:
+            q = self._qualify(file, head)
+        except Exception:  # noqa: BLE001 - unresolved: the node keeps leaf matching only
+            q = None
+        if q:
+            self.registry_targets[node].add(q)
 
     def _qualify(self, file: str, dotted: str) -> str | None:
         """A dotted name as written in `file`, resolved to a symbol of the index (or None)."""
@@ -293,6 +309,7 @@ class Wiring:
             line = s.line_range[0]
             self._add(f"reg:{_registry_name(e.decorator)}", q, REGISTERS, s.file, line, "ast", CONF["registration"],
                       e.label())
+            self._note_registry(f"reg:{_registry_name(e.decorator)}", s.file, e.decorator)
             if e.path:
                 self._add(f"key:{e.path}", q, ROUTES, s.file, line, "ast", CONF["registration"], e.label())
 
@@ -412,9 +429,12 @@ class Wiring:
             # reader did not classify it: lexical, the verb only
             head = _dotted(dec.func if isinstance(dec, ast.Call) else dec) or ""
             dl = head.rsplit(".", 1)[-1]
-            if head and (dl in REGISTER_VERBS or dl.startswith("register") or dl in LISTEN_VERBS or dl in DECORATOR_VERBS) \
-                    and not self.wires_in(fq, (REGISTERS,)):
+            path_arg = _str(dec.args[0]) if isinstance(dec, ast.Call) and dec.args else None
+            http_route = dl in HTTP_VERBS and bool(path_arg) and path_arg.startswith("/")
+            if head and (dl in REGISTER_VERBS or dl.startswith("register") or dl in LISTEN_VERBS or dl in DECORATOR_VERBS
+                         or http_route) and not self.wires_in(fq, (REGISTERS,)):
                 self._add(f"reg:{_registry_name(head)}", fq, REGISTERS, path, dec.lineno, "lexical", CONF["string"], head)
+                self._note_registry(f"reg:{_registry_name(head)}", path, head)
                 key = _str(dec.args[0]) if isinstance(dec, ast.Call) and dec.args else None
                 if key:
                     self._add(f"key:{key}", fq, ROUTES, path, dec.lineno, "lexical", CONF["string"], head)
@@ -513,6 +533,7 @@ class Wiring:
             elif handler:
                 self._add(f"reg:{ast.unparse(call.func)}", handler, REGISTERS, path, line, "ast",
                           CONF["registration"], ast.unparse(call.func))
+                self._note_registry(f"reg:{ast.unparse(call.func)}", path, ast.unparse(call.func))
         if leaf in REGISTER_VERBS or leaf.startswith("register"):
             head = ast.unparse(call.func)
             key = next((k for k in (_str(a) for a in call.args) if k), None)
@@ -521,6 +542,7 @@ class Wiring:
                 if h:
                     self._add(f"reg:{_registry_name(head)}", h, REGISTERS, path, line, "ast", CONF["registration"],
                               head)
+                    self._note_registry(f"reg:{_registry_name(head)}", path, head)
                     if key:
                         self._add(f"key:{key}", h, ROUTES, path, line, "ast", CONF["registration"], head)
         # a constructor's keywords write the class's fields
@@ -615,11 +637,28 @@ class Wiring:
         return out
 
     def handlers_of(self, registry_symbol: str) -> list[Wire]:
-        """Handlers registered through `registry_symbol` (a function / method that registers): the `reg:` nodes
-        whose name ends with its leaf."""
+        """Handlers registered through `registry_symbol` (a function / method that registers).
+
+        The `reg:` nodes whose head resolves to it; failing those, the nodes of its leaf name (`reg:get`,
+        `reg:bus.on`) whose head did not resolve, or resolved to a method of that name when it is a method too (an
+        inherited `register_hook`). A module function never matches a method of its name (`get` vs `Store.get`)."""
         leaf = registry_symbol.rsplit(".", 1)[-1]
-        return [w for n, ws in self.out.items() if n.startswith("reg:") and n.rsplit(".", 1)[-1] == leaf
-                for w in ws if w.relation == REGISTERS]
+        regs = [n for n in self.out if n.startswith("reg:")]
+        exact = [n for n in regs if registry_symbol in self.registry_targets.get(n, ())]
+        if not exact:
+            mine = self.b.symbol_table.get(registry_symbol)
+            is_method = mine is not None and mine.kind == "method"
+
+            def loose(n):
+                if n[4:].rsplit(".", 1)[-1] != leaf:
+                    return False
+                targets = self.registry_targets.get(n)
+                if not targets:
+                    return True
+                return is_method and any(t.rsplit(".", 1)[-1] == leaf and (s := self.b.symbol_table.get(t)) is not None
+                                         and s.kind == "method" for t in targets)
+            exact = [n for n in regs if loose(n)]
+        return [w for n in exact for w in self.out[n] if w.relation == REGISTERS]
 
     def reexports_of(self, qname: str) -> list[Wire]:
         return self.wires_in(qname, (REEXPORTS,))

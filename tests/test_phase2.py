@@ -38,6 +38,11 @@ FILES = {
     "app/factory.py": ("from app.registry import route\nfrom pydantic import field_validator\n\n\n"
                        "def make_app():\n    @route('/health')\n    def health():\n        return 'ok'\n    return health\n\n\n"
                        "class Model:\n    x: int\n\n    @field_validator('x')\n    def check_x(cls, v):\n        return v\n"),
+    "app/http.py": "def get(path):\n    def wrap(fn):\n        return fn\n    return wrap\n",
+    "app/api.py": "from app.http import get\n\n\n@get('/items')\ndef items():\n    return []\n",
+    "app/store.py": "class Store:\n    def route(self, key):\n        return key\n",
+    "docs/example_app.py": ("from app.registry import route\n\n\n"
+                            "@route('/docs')\ndef doc_example():\n    return 'doc'\n"),
     "tests/test_views.py": ("from app.views import list_users, get_user, save\nfrom app.models import User\n\n\n"
                             "def test_list_users():\n    assert list_users(User('a', 'a@x')) == 'a'\n\n\n"
                             "def test_get_user():\n    assert get_user(User('a', 'a@x')) == 'a@x'\n"),
@@ -255,3 +260,43 @@ def test_arm_registered_as_a_menu_and_gateway_variant():
     assert "PRISM_GW_S" in runner.HISTORY_ARMS
     src = open(runner.__file__).read()
     assert 'if version == "PRISM_GW_S":' in src and "phase2_gateway(gateway, layer)" in src
+
+
+def test_line_kinds_tolerates_a_line_past_the_end(tmp_path):
+    """A reference whose line is past the end of the file (seen on pendulum in the benchmark) gets the edge's kinds
+    instead of an IndexError."""
+    from types import SimpleNamespace
+    from harness.experiments.r3.tools import ToolLayer
+    (tmp_path / "m.py").write_text("import os\nx = 1\n")
+    layer = object.__new__(ToolLayer)
+    layer.wi = SimpleNamespace(shadow=str(tmp_path))
+    layer._view = None
+    layer._lines = lambda p: open(p).read().splitlines()
+    assert layer._line_kinds(["call"], "m.py", 9) == ["call"]
+    assert layer._line_kinds(["import", "call"], "m.py", 1) == ["import"]
+
+
+def test_single_name_registry_matches_its_handlers_only(built):
+    """`@route` makes a `reg:route` node: a query about the decorator finds its handlers; a method that happens to
+    be called `route` does not."""
+    b, w, root = built
+    handlers = {x.dst for x in w.handlers_of(_q(b, "registry.route"))}
+    assert {_q(b, "list_users"), _q(b, "get_user"), _q(b, "health")} <= handlers
+    assert w.handlers_of(_q(b, "Store.route")) == []
+
+
+def test_exemplar_prefers_product_code_over_docs(built):
+    from prism.impact.exemplar import _outside_product, pick_exemplar
+    b, _w, root = built
+    assert _outside_product(b, root, _q(b, "doc_example")) and not _outside_product(b, root, _q(b, "list_users"))
+    ranked = [q for q, _why, _k in pick_exemplar(b, root, _q(b, "registry.route"))]
+    assert _q(b, "doc_example") in ranked and ranked.index(_q(b, "doc_example")) == len(ranked) - 1
+
+
+def test_http_verb_route_registration(built):
+    from prism.graph.wiring import REGISTERS, ROUTES
+    b, w, _ = built
+    regs = {(x.src, x.relation) for x in w.registrations_of(_q(b, "api.items"))}
+    assert ("key:/items", ROUTES) in regs and ("reg:get", REGISTERS) in regs
+    assert [x.dst for x in w.handlers_of(_q(b, "http.get"))] == [_q(b, "api.items")]
+    assert w.handlers_of(_q(b, "Store.route")) == []

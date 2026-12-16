@@ -351,7 +351,8 @@ class ToolLayer:
         lines = self._src(os.path.join(self.wi.shadow, rel))
         text = lines[line - 1].strip() if 0 < line <= len(lines) else ""
         stmt = text
-        for i in range(line - 1, max(0, line - 40), -1):         # the statement a continuation line belongs to
+        start = line - 1 if 0 < line <= len(lines) else 0         # a line past the end has no statement to look back on
+        for i in range(start, max(0, line - 40), -1):           # the statement a continuation line belongs to
             prev = lines[i - 1].strip()
             if prev.startswith(("from ", "import ", "__all__")):
                 stmt = prev
