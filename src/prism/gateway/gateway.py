@@ -501,6 +501,23 @@ class Gateway:
         self._last_timeout: tuple | None = None
         self._call_starts: set[tuple[str, int]] = set()
         self._packet_trigger: str | None = None                  # "call site" / "deletion": what fired D1
+        # Phase 1 (docs/r4/phase1/PHASE1_VERIFY.md; the PRISM_GW_R arm), each off by default:
+        # - `static_guard`: a callable(path) -> note, run after every applied edit (Proposal 1,
+        #   `prism.gateway.static_guard` through the tool layer's `static_check`), in every task family;
+        # - `delta_status` (Proposal 2): the live worklist in full only when due (first time, new places, every
+        #   `STATUS_FULL_EVERY` turns); otherwise one compact line with the count, what was resolved since the last full
+        #   list and the next place;
+        # - `compact_references` (Proposal 2): a `prism_find_references` answer about the target, once an edit was
+        #   applied after it, is replaced in the prompt by a pointer to the live worklist (`compact_reference_outputs`).
+        self.static_guard = None
+        self.delta_status = False
+        self.compact_references = False
+        self._st_calls = 0
+        self._st_last_full_call = None
+        self._st_last_full_pend: set | None = None
+        self._st_last_extra = None
+        self._applied_turns: list[int] = []
+        self._ref_target_cache: dict[str, str | None] = {}
         self._start(prompt)
         self.start_places = [f"{f}:{ln}" for f, ln in self.pending()] if families else []
 
@@ -998,10 +1015,19 @@ class Gateway:
         """What to add to the answer the agent gets (empty: nothing). Called after every call, blocked ones too."""
         applied = False
         extra: list[str] = []
+        guard_note = ""
+        if self.static_guard is not None and not blocked and tool in EDIT_TOOLS and \
+                output.startswith(("edited", "created")):
+            self._applied_turns.append(turn)
+            gpath = str(args.get("path", "")).replace("\\", "/").removeprefix("./")
+            guard_note = self.static_guard(gpath) or ""
+            if guard_note:
+                self._add(turn, "static_check", guard_note, places=[])
         if self.target is None:
             self._tick(tool, args, False, 0, self._confirmed)
             note = self._timeout_note(turn, tool, output) if self._d3_on() and not blocked else ""
-            return ("\n\n" + note) if note else ""
+            notes = [n for n in (note, guard_note) if n]
+            return ("\n\n" + "\n\n".join(notes)) if notes else ""
         if self.loop_fixes and tool == "edit_file" and not blocked:
             m = _EDITED_AT.match(output)
             if m:
@@ -1121,6 +1147,8 @@ class Gateway:
             note = self._timeout_note(turn, tool, output)  # D3
             if note:
                 extra.append(note)
+        if guard_note:
+            extra.append(guard_note)
         return ("\n\n" + "\n\n".join(extra)) if extra else ""
 
     # ------------------------------------------------------------------ PRISM_GW_M: the live worklist
@@ -1147,7 +1175,90 @@ class Gateway:
                 out.append(x)
         return out
 
+    STATUS_FULL_EVERY = 8
+
     def status(self) -> str:
+        """The live worklist; with `delta_status` (Proposal 2), the full list only when due and a compact line
+        otherwise (`_status_compact`)."""
+        full = self._status_full()
+        if not self.delta_status:
+            return full
+        self._st_calls += 1
+        if not full:
+            self._st_last_full_pend = None
+            return ""
+        pend = self.pending()
+        ids = {self._place_id(f, ln) for f, ln in pend}
+        extra = (len(self.changed()) if self.family != "delete" else 0, len(self.open_text_mentions()),
+                 len(self.open_possible()) if self.uncertainty else 0, bool(self.pre_snapshot_pointer()) if self.loop_fixes else False)
+        due = (self._st_last_full_pend is None or ids - self._st_last_full_pend or extra != self._st_last_extra
+               or self._st_calls - (self._st_last_full_call or 0) >= self.STATUS_FULL_EVERY or not pend)
+        if due:
+            self._st_last_full_call, self._st_last_full_pend, self._st_last_extra = self._st_calls, ids, extra
+            return full
+        return self._status_compact(pend, len(self._st_last_full_pend - ids), self._st_calls - self._st_last_full_call)
+
+    def _place_id(self, f: str, line: int):
+        e = self.lines.get(f, {}).get(line)
+        return (f, e["start"]) if e else (f, line)
+
+    def _status_compact(self, pend, resolved: int, ago: int) -> str:
+        from prism.gateway import snippet as sn
+        f, line = pend[0]
+        nxt = sn.one_line(self._text(f) or "", line) if line else f"  {f}: `{self.move['name']}` is not defined there yet"
+        return (f"PRISM live worklist (compact; full list {ago} turn(s) ago, again every {self.STATUS_FULL_EVERY} "
+                f"turns or when places are added): {self._phrase(len(pend))}"
+                + (f"; {resolved} resolved since that list" if resolved else "") + f". Next: {f}\n{nxt}")
+
+    def compact_reference_outputs(self, history: list[dict]) -> list[dict]:
+        """Proposal 2: `prism_find_references` answers about the target, followed by an applied edit, become a pointer
+        to the live worklist (which holds every place, as it reads now). Other entries are returned as they are."""
+        if not self.compact_references:
+            return history
+        if self.target is None or not self._applied_turns:
+            return self._drop_superseded_notes(history)
+        out = []
+        for m in history:
+            if m.get("tool_output") and m.get("tool") == "prism_find_references" and \
+                    any(t > m.get("turn", 0) for t in self._applied_turns):
+                sym = str((m.get("args") or {}).get("symbol", ""))
+                if sym not in self._ref_target_cache:
+                    try:
+                        self._ref_target_cache[sym] = self.refs(sym)["target"]
+                    except Exception:  # noqa: BLE001
+                        self._ref_target_cache[sym] = None
+                if self._ref_target_cache[sym] == self.target:
+                    m = {**m, "content": f"(PRISM: this list of the places of `{self.target}` is now tracked by the live "
+                                         f"worklist at the end of the prompt, as they read now; "
+                                         f"prism_find_references(\"{self.target}\") lists them all again.)"}
+            out.append(m)
+        return self._drop_superseded_notes(out)
+
+    _CHECK_NOTE = re.compile(r"\n\n(PRISM check(?: after this edit \(not blocking\))?:.*?)(?=\n\nPRISM |\Z)", re.S)
+    _LEFT_NOTE = re.compile(r"\n\nPRISM gateway: \d+ place\(s\) left[^\n]*\(live worklist at the end of the prompt\)\.")
+
+    def _drop_superseded_notes(self, history: list[dict]) -> list[dict]:
+        """Proposal 2: in tool outputs before the newest one that carries the same kind of note, the post-edit check's
+        note and the worklist's "N place(s) left" line are dropped (the newest note and the live worklist hold the
+        current state: open problems, places left)."""
+        last_check = max((i for i, m in enumerate(history) if m.get("tool_output") and "PRISM check" in m["content"]),
+                         default=None)
+        last_left = max((i for i, m in enumerate(history) if m.get("tool_output") and self._LEFT_NOTE.search(m["content"])),
+                        default=None)
+        out = []
+        for i, m in enumerate(history):
+            if m.get("tool_output"):
+                c = m["content"]
+                if last_check is not None and i < last_check and "PRISM check" in c:
+                    c = self._CHECK_NOTE.sub("", c)
+                if last_left is not None and i < last_left:
+                    c = self._LEFT_NOTE.sub("", c)
+                if c != m["content"]:
+                    m = {**m, "content": c}
+            out.append(m)
+        return out
+
+    def _status_full(self) -> str:
         """The live worklist (`live_worklist` only): the places still pending, each as its current statement with a
         unique-target hint (the first `LIVE_FULL`), then one line each (up to `LIVE_LINES`); look-alikes changed;
         open possible references. Shown once the agent has asked for the references or applied an edit. Empty when

@@ -143,9 +143,12 @@ def discover_robot_files(repo_root: str, language_tier: str = LANGUAGE_TIER_PERM
 
 def build_pipeline(
     repo_path: str, language_tier: str = LANGUAGE_TIER_PERMISSIVE, use_cache: bool = True,
-    dependencies: "DependencyIndex | None" = None,
+    dependencies: "DependencyIndex | None" = None, tag: bool = True,
 ) -> tuple[ConcreteGraphBuilder, dict[str, set[str]]]:
     """Run Stages 1-3 (parse, link, tag) end to end for one repository.
+
+    `tag=False` (the PRISM_GW_R arm's working index, `WorkingIndex(lazy_tags=True)`) skips Stage 3 and returns
+    `None` for the tag matrix: the caller tags on first use. The cache is not written then.
 
     Item 12 (second post-implementation audit): when `use_cache` (default
     True), a whole-repository content-hash fingerprint match against
@@ -196,6 +199,8 @@ def build_pipeline(
             cleanup_header_root(header_root)
     if robot_files:
         link_robot_framework(builder, robot_files)
+    if not tag:
+        return builder, None
     tag_matrix = TaggingEngine().tag_graph(builder)
 
     if use_cache:

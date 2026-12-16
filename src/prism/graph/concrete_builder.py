@@ -983,7 +983,12 @@ class ConcreteGraphBuilder:
     # ------------------------------------------------------------------ #
     # Pass 2: Scoped Resolution & Edge Assembly
     # ------------------------------------------------------------------ #
-    def pass2_resolve_calls(self, files: list[str]) -> None:
+    def pass2_resolve_calls(self, files: list[str], resolve_only: set[str] | None = None,
+                            reuse_from: "ConcreteGraphBuilder | None" = None) -> None:
+        """Sub-passes 2a-2d over `files`. The incremental re-index (`prism.graph.incremental`) passes `resolve_only`
+        (the files whose call sites and references are resolved again) and `reuse_from` (the previous index, whose
+        resolved edges are copied for every other file, `copy_resolution` / `copy_references`); without them (the
+        default) every file is resolved, as always."""
         classes_by_file: dict[str, list[str]] = {}
         for symbol in self.symbol_table:
             # Item 17: "interface" joined this collection so
@@ -1052,6 +1057,8 @@ class ConcreteGraphBuilder:
             parsed = self._parsed_files.get(path)
             if parsed is None or path not in import_maps:
                 continue
+            if resolve_only is not None and path not in resolve_only:
+                continue
             # Item 4: same per-file error boundary, one file's crash here
             # (resolving its own calls) skips only that file's call
             # resolution - its Pass 1 definitions and any EXTENDS/EMBEDS/
@@ -1073,8 +1080,13 @@ class ConcreteGraphBuilder:
             except (RecursionError, UnicodeDecodeError) as exc:
                 self._record_index_error(path, exc, stage="pass2b")
 
+        if reuse_from is not None:
+            from prism.graph.incremental import copy_resolution
+            copy_resolution(self, reuse_from, {p for p in import_maps if p not in (resolve_only or set())})
         # Sub-pass 2c: virtual dispatch needs the whole repo's OVERRIDES
         # edges and every call site resolved, so it runs last.
+        # (`all_dispatch_sites` keeps them: an incremental re-index copies the unchanged files' sites.)
+        self.all_dispatch_sites = list(self._dispatch_sites)
         self._expand_virtual_dispatch()
 
         # Sub-pass 2d (Phase 2, Phase B): references beyond calls and inheritance, into `self.reference_graph`, once
@@ -1093,10 +1105,15 @@ class ConcreteGraphBuilder:
             parsed = self._parsed_files.get(path)
             if parsed is None or path not in import_maps or parsed.language_id != LanguageID.PYTHON:
                 continue
+            if resolve_only is not None and path not in resolve_only:
+                continue
             try:
                 link_python_references(self, parsed, self._module_for_file(parsed), import_maps[path])
             except (RecursionError, UnicodeDecodeError) as exc:
                 self._record_index_error(path, exc, stage="pass2d")
+        if reuse_from is not None:
+            from prism.graph.incremental import copy_references
+            copy_references(self, reuse_from, {p for p in import_maps if p not in (resolve_only or set())})
 
     def _expand_virtual_dispatch(self) -> None:
         """Class-hierarchy analysis for dynamically dispatched calls: a
@@ -1140,6 +1157,7 @@ class ConcreteGraphBuilder:
                     # edge widens: the call site's own target stays that one
                     # (see `prism.traversal._data_flow_common._resolve_call_sites`).
                     self.graph.add_edge(caller, override, relation="CALLS", kind="TENTATIVE_CALL", dispatch_of=target)
+                    self.__dict__.setdefault("dispatch_edges", set()).add((caller, override))
         self._dispatch_sites.clear()
 
     def _in_test_file(self, path: str) -> bool:

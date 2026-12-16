@@ -239,9 +239,9 @@ def _restore(work: str, tree: str, files: list[str]) -> None:
 #: fallback to it), on deletion tasks. Every POC 2 arm's end state is measured afterwards by a separate process
 #: (`r4/history_eval.py`), the same way for all three; BASELINE_LSP's run never constructs or holds a snapshot.
 HISTORY_ARMS = ("PRISM_LSP", "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M", "PRISM_GW_N", "PRISM_GW_P",
-                "PRISM_GW_Q")     # Phase 3b's variants are PRISM_GW here
+                "PRISM_GW_Q", "PRISM_GW_R")     # Phase 3b's variants are PRISM_GW here
 HISTORY_MEASURED = ("BASELINE_LSP", "PRISM_LSP", "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M", "PRISM_GW_N",
-                    "PRISM_GW_P", "PRISM_GW_Q")
+                    "PRISM_GW_P", "PRISM_GW_Q", "PRISM_GW_R")
 
 
 def history_record(snapshot) -> dict:
@@ -291,6 +291,19 @@ def timeout_warning_gateway(gateway, layer) -> None:
     gateway.timeout_warning = True
 
 
+def phase1_gateway(gateway, layer) -> None:
+    """The PRISM_GW_R arm (docs/r4/phase1/PHASE1_VERIFY.md): PRISM_GW_Q's gateway with Phase 1 on: W1 (the change
+    context resolves `path:line`), the post-edit static guardrail (Proposal 1) and the compact live worklist /
+    reference pointers (Proposal 2). W2/W3 are the working index's and tool layer's (`run_task`)."""
+    from prism.gateway.static_guard import StaticGuard
+    timeout_warning_gateway(gateway, layer)
+    layer.route_symbols = True
+    layer.guard = StaticGuard(layer.wi.shadow, is_test=gateway.is_test)     # the index's paths
+    gateway.static_guard = layer.static_check
+    gateway.delta_status = True
+    gateway.compact_references = True
+
+
 def run_task(task: dict, version: str, seed: int, clone: str, out: str, cache: str, model, turn_cap: int,
              score_run: bool = True, plan: bool = False, ledger: bool = False, record_full: bool = False,
              hygiene: bool = False, compact: bool = False, feedback: bool = False, guards: bool = False,
@@ -332,7 +345,9 @@ def run_task(task: dict, version: str, seed: int, clone: str, out: str, cache: s
         if hv.timeout_feedback:                           # R4 (version 2, every arm): name and locate a test that hangs
             env.timeout_feedback = True
         stage = "index"
-        wi = WorkingIndex(work, shadow)
+        phase1 = version == "PRISM_GW_R"                  # W2/W3: lazy tags, incremental re-index
+        wi = WorkingIndex(work, shadow, incremental=phase1, lazy_tags=phase1,
+                          verify_parity=phase1 and os.environ.get("PRISM_VERIFY_PARITY") == "1")
         apply_patch(work, task.get("after_index_patch"))
         start_tree = snapshot_tree(work)      # the start state, after setup: what the agent changes is diffed from it
         if start["kind"] == "resume":                     # the loop finished in an earlier attempt (r3/attempts.py)
@@ -343,7 +358,7 @@ def run_task(task: dict, version: str, seed: int, clone: str, out: str, cache: s
                       **(start["record"].get("post_loop") or {}),
                       "resumed": {"from": "final_state record", "kept": os.path.relpath(start["kept"], out)}}
         else:
-            layer = ToolLayer(wi, TOKENIZER)
+            layer = ToolLayer(wi, TOKENIZER, lazy_install=phase1)
             layer.no_git_history = hv.no_git_history          # fairness (version 2): BASELINE_LSP's run_shell
             shared = SharedTools(work, env, task.get("visible_tests", []), TOKENIZER,
                                  explicit=bool(task.get("explicit_tools")),      # R4-SANITY-3
@@ -400,10 +415,12 @@ def run_task(task: dict, version: str, seed: int, clone: str, out: str, cache: s
                     delete_packet_gateway(gateway, layer)
                 if version == "PRISM_GW_Q":                   # PRISM_GW_N with the timeout note only (`timeout_warning_gateway`)
                     timeout_warning_gateway(gateway, layer)
+                if version == "PRISM_GW_R":                   # PRISM_GW_Q with Phase 1 (`phase1_gateway`)
+                    phase1_gateway(gateway, layer)
                 stage = "loop"
             layer.keep_indent = version == "PRISM_GW_E"       # Phase 3b arm E: PRISM's printed lines keep their indentation
             layer.menu = version == "PRISM_GW_M"              # the tool-menu arm: the 3 tools' outputs
-            layer.menu = layer.menu or version in ("PRISM_GW_N", "PRISM_GW_P", "PRISM_GW_Q")   # the same menu, F1-F5 (+ D1-D3 / D3)
+            layer.menu = layer.menu or version in ("PRISM_GW_N", "PRISM_GW_P", "PRISM_GW_Q", "PRISM_GW_R")   # the same menu
             summary = AgentRun(agent_task, version, seed, model, shared, layer, TOKENIZER, turn_cap, plan=plan,
                                gate=gate, ledger=progress, record_full=record_full, hygiene=hygiene,
                                compact=compact, feedback=feedback, guards=guards, gateway=gateway,
@@ -468,7 +485,7 @@ def main(argv=None) -> int:
     p.add_argument("task")
     p.add_argument("version", choices=("PRISM", "BASELINE", "INJECTED", "PRISM_ONLY", "BASELINE_LSP", "PRISM_LSP",
                                        "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M", "PRISM_GW_N",
-                                       "PRISM_GW_P", "PRISM_GW_Q"))
+                                       "PRISM_GW_P", "PRISM_GW_Q", "PRISM_GW_R"))
     p.add_argument("seed", type=int)
     p.add_argument("--clone", required=True)
     p.add_argument("--out", required=True)

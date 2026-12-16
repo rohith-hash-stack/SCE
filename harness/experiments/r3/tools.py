@@ -56,10 +56,19 @@ class ToolError(Exception):
 
 
 class ToolLayer:
-    def __init__(self, wi, tokenizer_path: str | None = None, shared=None):
+    def __init__(self, wi, tokenizer_path: str | None = None, shared=None, lazy_install: bool = False):
         """`shared`: the run's SharedTools, which `prism_read` and `prism_search` read the working files through (the
-        current bytes, the same path rules and caps as `read_file`/`grep`)."""
+        current bytes, the same path rules and caps as `read_file`/`grep`).
+
+        `lazy_install` (W2, the PRISM_GW_R arm): the MCP context's behavioural contracts, hierarchical profile, tag
+        matrix and distance engine are built on first use instead of after every rebuild (no menu tool reads them)."""
         self.wi = wi
+        self.lazy_install = lazy_install
+        # W1 (the PRISM_GW_R arm): `prism_change_context` resolves its argument as the other two menu tools do
+        # (`path:line`, a qualified name, or `module:name`). Off elsewhere: the argument goes to the MCP tool as given.
+        self.route_symbols = False
+        # Proposal 1 (the PRISM_GW_R arm): the post-edit static guardrail (`prism.gateway.static_guard`); None elsewhere.
+        self.guard = None
         self.shared = shared
         # POC 2 amendment 1: PRISM's historical snapshot (`prism.history.HistoricalGraph`), set by the runner for the
         # PRISM arms on deletion tasks only; None everywhere else. `_view` is set only while an answer is computed from
@@ -105,8 +114,19 @@ class ToolLayer:
         from prism.runtime.contract_cache import compute_or_load_contracts
         from prism.slicer.distance import DistanceConfig, DistanceEngine
         from prism.traversal._cache_keys import evict_derived_caches, snapshot_signature
-        b, tags, root = self.wi.builder, self.wi.tag_matrix, self.wi.shadow
+        b, root = self.wi.builder, self.wi.shadow
         evict_derived_caches()
+        if self.lazy_install:
+            ctx = _lazy_repo_context(RepoContext, self.wi, b, root, snapshot_signature(b))
+            self._key = GraphCache.canonical_path(root)
+            server._cache._entries[self._key] = ctx
+            server._nlq_indexes.clear()
+            self._ctx_builder = b
+            self._newfn = None
+            self._digests = None
+            self._nlq = None
+            return
+        b, tags, root = self.wi.builder, self.wi.tag_matrix, self.wi.shadow
         metamodel = SemanticMetamodel()
         contracts = compute_or_load_contracts(b, root)
         ctx = RepoContext(repo_root=root, builder=b, tag_matrix=tags, metamodel=metamodel,
@@ -147,6 +167,29 @@ class ToolLayer:
             self._install()
         return r
 
+    # ------------------------------------------------------------------ Proposal 1: the post-edit static guardrail
+    def static_check(self, path: str) -> str:
+        """After an applied edit of `path` (repo-relative): bring the index up to date (W3's incremental re-index when
+        on) and report what the edit introduced (`prism.gateway.static_guard`). Empty when nothing changed."""
+        if self.guard is None or not path:
+            return ""
+        rel = path.replace("\\", "/").removeprefix("./")
+        shadow_file = os.path.join(self.wi.shadow, rel)
+        try:
+            before = open(shadow_file, encoding="utf8", errors="replace").read() if os.path.isfile(shadow_file) else None
+        except OSError:
+            before = None
+        prev = self.wi.builder
+        self.last_refresh = self._sync()
+        b = self.wi.builder
+        work_file = os.path.join(self.wi.workdir, rel)
+        after = open(work_file, encoding="utf8", errors="replace").read() if os.path.isfile(work_file) else None
+        st = self.wi.files.get(rel)
+        try:
+            return self.guard.check(prev, b, rel, before, after, gated=bool(st is not None and st.gated))
+        except Exception as exc:  # noqa: BLE001 - the guardrail never breaks a turn
+            return f"(PRISM check skipped: {type(exc).__name__})" if os.environ.get("PRISM_GUARD_DEBUG") else ""
+
     # ------------------------------------------------------------------ the tools
     def call(self, tool: str, **args) -> str:
         refresh = self._sync()
@@ -171,8 +214,23 @@ class ToolLayer:
         except (MCPError, McpToolError) as exc:
             raise ToolError(getattr(exc, "message", None) or str(exc)) from exc
 
+    def _route_symbol(self, symbol: str) -> str:
+        """W1: `prism_change_context`'s argument resolved as `prism_find_references` / `prism_read_code` resolve theirs:
+        `path:line` (a definition starting there, else the one thing used on that line) or a qualified name; a
+        `module:name` form (`pkg.mod:func`) is read as `pkg.mod.func`."""
+        s = symbol.strip().strip("`")
+        path, _, tail = s.rpartition(":")
+        if path and not tail.isdigit() and "/" not in path and tail.replace(".", "").replace("_", "a").isalnum():
+            s = f"{path}.{tail}"                       # `module:name`
+        elif path and not tail.isdigit() and "/" in path and path.endswith(".py"):
+            mod = path[:-3].replace("/", ".")          # `pkg/mod.py:name`
+            s = f"{mod}.{tail}"
+        return self._find_target(s)
+
     def _prism_change_context(self, symbol: str) -> str:
         from prism.mcp import server
+        if self.menu and self.route_symbols:
+            symbol = self._route_symbol(symbol)
         if self.menu:
             return self._menu_change_context(symbol)
         out =self._mcp(server.prism_change_context, symbol=symbol, budget_tokens=CAP_TOKENS, include_tests=False)
@@ -1253,3 +1311,41 @@ def discovery_limits(builder, qualified_name: str) -> list[dict]:
                         "text": f"class `{c}` inherits from `{base}`, which PRISM could not resolve; methods inherited "
                                 f"through it, overrides and calls through its subclasses may be missing"})
     return out
+
+
+def _lazy_repo_context(RepoContext, wi, builder, root: str, signature: str):
+    """W2: a `RepoContext` whose tag matrix, metamodel, distance engine, behavioural contracts and hierarchical profile
+    are computed on first read (none of the menu tools reads them; `prism.slice` / `prism.blast_radius` would)."""
+
+    class _LazyRepoContext(RepoContext):
+        _lazy_names = ("tag_matrix", "metamodel", "distance_engine", "contracts", "hierarchy")
+
+        def __getattribute__(self, name):
+            if name in object.__getattribute__(self, "_lazy_names"):
+                store = object.__getattribute__(self, "__dict__")
+                if store.get(name, _UNSET) is _UNSET:
+                    store[name] = object.__getattribute__(self, "_compute")(name)
+                return store[name]
+            return object.__getattribute__(self, name)
+
+        def _compute(self, name):
+            from prism.graph.hierarchy import compute_hierarchical_profile
+            from prism.graph.metamodel import SemanticMetamodel
+            from prism.runtime.contract_cache import compute_or_load_contracts
+            from prism.slicer.distance import DistanceConfig, DistanceEngine
+            if name == "tag_matrix":
+                return wi.tag_matrix
+            if name == "metamodel":
+                return SemanticMetamodel()
+            if name == "distance_engine":
+                return DistanceEngine(self.metamodel, self.tag_matrix, DistanceConfig())
+            if name == "contracts":
+                return compute_or_load_contracts(self.builder, self.repo_root)
+            return compute_hierarchical_profile(self.builder, self.contracts, self.repo_root)
+
+    return _LazyRepoContext(repo_root=root, builder=builder, tag_matrix=_UNSET, metamodel=_UNSET,
+                            distance_engine=_UNSET, runtime_state={}, contracts=_UNSET, hierarchy=_UNSET,
+                            snapshot_signature=signature)
+
+
+_UNSET = object()

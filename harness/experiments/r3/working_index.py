@@ -74,8 +74,17 @@ class Refresh:
 
 
 class WorkingIndex:
-    def __init__(self, workdir: str, shadow: str, language_tier: str | None = None):
+    def __init__(self, workdir: str, shadow: str, language_tier: str | None = None, incremental: bool = False,
+                 lazy_tags: bool = False, verify_parity: bool = False):
+        """`incremental` (W3, the PRISM_GW_R arm): after edits, re-index only the edited files and those depending on
+        them (`prism.graph.incremental`), reusing the previous index for the rest. `lazy_tags` (W2): Stage 3 tagging
+        runs on first use of `tag_matrix`, not on every build (no menu tool reads it). `verify_parity` (offline checks
+        only): after each incremental build, a full build too, compared (`last_parity`). All off by default: every
+        other arm builds as before."""
         from prism.cli import LANGUAGE_TIER_PERMISSIVE
+        self.incremental, self.lazy_tags, self.verify_parity = incremental, lazy_tags, verify_parity
+        self.last_parity = None
+        self.last_incremental = None
         self.workdir, self.shadow = os.path.abspath(workdir), os.path.abspath(shadow)
         self.tier = language_tier or LANGUAGE_TIER_PERMISSIVE
         head = subprocess.run(["git", "-C", self.workdir, "rev-parse", "HEAD"], check=True, capture_output=True,
@@ -86,7 +95,7 @@ class WorkingIndex:
                        capture_output=True)
         self.files: dict[str, FileState] = {}
         self.builder = None
-        self.tag_matrix = None
+        self._tag_matrix = None
         # The start state: copy the workdir's visible bytes into the shadow (uncommitted start changes included), and
         # drop files the workdir does not show. Nothing is gated at the start: the start state is what it is.
         visible = self._visible()
@@ -124,11 +133,44 @@ class WorkingIndex:
         with open(path, "wb") as fh:
             fh.write(data)
 
-    def _build(self) -> float:
+    @property
+    def tag_matrix(self):
+        """Stage 3's tag matrix; with `lazy_tags`, computed on first use for the current index."""
+        if self._tag_matrix is None and self.lazy_tags and self.builder is not None:
+            from prism.tagger.engine import TaggingEngine
+            self._tag_matrix = TaggingEngine().tag_graph(self.builder)
+        return self._tag_matrix
+
+    @tag_matrix.setter
+    def tag_matrix(self, value):
+        self._tag_matrix = value
+
+    def _build(self, changed: list[str] | None = None) -> float:
         import time
         from prism.cli import build_pipeline
         t = time.perf_counter()
-        self.builder, self.tag_matrix = build_pipeline(self.shadow, self.tier, use_cache=False)
+        if self.incremental and self.builder is not None and changed:
+            from prism.cli import discover_files, discover_robot_files
+            from prism.graph.incremental import build_incremental
+            prev = self.builder
+            files = discover_files(self.shadow, self.tier)
+            self.builder = build_incremental(prev, self.shadow, files,
+                                             {os.path.join(self.shadow, r) for r in changed},
+                                             robot_files=discover_robot_files(self.shadow, self.tier))
+            self._tag_matrix = None
+            self.last_incremental = dict(self.builder.incremental_info, seconds=round(time.perf_counter() - t, 3))
+            if not self.lazy_tags:
+                from prism.tagger.engine import TaggingEngine
+                self._tag_matrix = TaggingEngine().tag_graph(self.builder)
+            elapsed = time.perf_counter() - t
+            if self.verify_parity:
+                from prism.graph.incremental import diff_indexes
+                t2 = time.perf_counter()
+                full, _ = build_pipeline(self.shadow, self.tier, use_cache=False, tag=False)
+                self.last_parity = dict(diff_indexes(full, self.builder), full_seconds=round(time.perf_counter() - t2, 3),
+                                        incremental_seconds=round(elapsed, 3))
+            return elapsed
+        self.builder, self._tag_matrix = build_pipeline(self.shadow, self.tier, use_cache=False, tag=not self.lazy_tags)
         return time.perf_counter() - t
 
     @staticmethod
@@ -181,7 +223,7 @@ class WorkingIndex:
         out.gated = sorted(r for r, s in self.files.items() if s.gated)
         out.probe_seconds = time.perf_counter() - t0
         if dirty:
-            out.build_seconds = self._build()
+            out.build_seconds = self._build(changed=out.changed)
             out.rebuilt = True
         return out
 
