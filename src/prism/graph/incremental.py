@@ -18,6 +18,8 @@ reference edges), in the tests and over the replayed R4 trajectories (`docs/r4/p
 """
 from __future__ import annotations
 
+import re
+
 import os
 
 #: relations sub-pass 2b creates (2a-bis creates EXTENDS/IMPLEMENTS/EMBEDS; Pass 1 ENCLOSES; 2a-ter OVERRIDES)
@@ -69,6 +71,59 @@ def _close_shared(dirty: set[str], pairs) -> set[str]:
                 dirty |= {a, b}
                 grew = True
     return dirty
+
+
+_TOKEN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_TOKENS_CACHE: dict[tuple[str, int], frozenset[str]] = {}
+
+
+def _norm(name: str) -> str:
+    return name.replace("_", "").lower()
+
+
+def _file_tokens(builder, path: str) -> frozenset[str]:
+    """The identifiers a file mentions, normalised (`_norm`), cached by content."""
+    parsed = builder.parsed_file(path)
+    src = getattr(parsed, "source", None) if parsed is not None else None
+    if src is None:
+        return frozenset()
+    if isinstance(src, (bytes, bytearray)):
+        src = src.decode("utf8", "replace")
+    key = (path, hash(src))
+    out = _TOKENS_CACHE.get(key)
+    if out is None:
+        out = frozenset(_norm(t) for t in _TOKEN.findall(src))
+        if len(_TOKENS_CACHE) > 20000:
+            _TOKENS_CACHE.clear()
+        _TOKENS_CACHE[key] = out
+    return out
+
+
+def changed_names(prev, builder, changed: set[str]) -> set[str]:
+    """The simple names (normalised) of the definitions the edit added, removed or altered in `changed` (positions
+    ignored). Sub-pass 2b also resolves calls by name across the repository (bare-name, unique-name, polysemy and
+    class-name fallbacks, `<ambiguous:...>` candidate lists): a file mentioning such a name may resolve differently."""
+    def records(st):
+        out = {}
+        for q in st.all_qualified_names():
+            s = st.get(q)
+            if s is not None and s.file in changed:
+                out[q] = (s.kind, s.file, s.enclosing_class, str(s.role), s.nested_in_function, tuple(s.aliases))
+        return out
+    a, b = records(prev.symbol_table), records(builder.symbol_table)
+    names = set()
+    for q in a.keys() | b.keys():
+        if a.get(q) != b.get(q):
+            names.add(q.rsplit(".", 1)[-1].split("#", 1)[0])
+            names.update((a.get(q) or b.get(q))[5])
+    return {_norm(n) for n in names if n}
+
+
+def name_dependents(builder, files, names: set[str]) -> set[str]:
+    """The files that mention one of `names` (normalised identifiers; `app_config` meets `AppConfig`)."""
+    if not names:
+        return set()
+    return {p for p in files if not names.isdisjoint(_file_tokens(builder, p))}
 
 
 def dirty_files(prev, changed: set[str], hops: int = 1) -> set[str]:
@@ -151,6 +206,7 @@ def build_incremental(prev, repo_root: str, files: list[str], changed: set[str],
     b.pass1_collect_definitions(files)
     present = set(files)
     dirty = (dirty_files(prev, {c for c in changed}, hops) | {c for c in changed if c in present}) & present
+    dirty |= name_dependents(b, [p for p in files if p not in dirty], changed_names(prev, b, set(changed)))
     pairs = _shared_owners(prev, [p for p in files if prev.parsed_file(p) is not None]) + _shared_owners(b, files)
     dirty = _close_shared(dirty, pairs) & present
     b.pass2_resolve_calls(files, resolve_only=dirty, reuse_from=prev)

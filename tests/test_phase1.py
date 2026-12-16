@@ -84,6 +84,27 @@ def test_w3_module_name_shared_with_a_symbol(tmp_path):
         prev = inc
 
 
+def test_w3_name_resolved_calls_follow_a_renamed_definition(tmp_path):
+    """A call on a receiver of unknown type is resolved by its name across the repository (an `<ambiguous:...>`
+    node listing every `get`): renaming a class that defines `get` changes that list in a file the edit never
+    touched and that imports nothing from it."""
+    root = tmp_path / "repo"
+    for rel, text in {"pkg/__init__.py": "",
+                      "pkg/a.py": "class Table:\n    def get(self, k):\n        return k\n",
+                      "pkg/b.py": "class Store:\n    def get(self, k):\n        return k\n",
+                      "pkg/c.py": "def fetch(thing, k):\n    return thing.get(k)\n"}.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    prev, _ = build_pipeline(str(root), None, use_cache=False, tag=False)
+    for rel, old, new in [("pkg/a.py", "class Table:", "class TableImpl:"),
+                          ("pkg/b.py", "class Store:\n    def get(self, k):\n        return k\n", "class Store:\n    pass\n")]:
+        _edit(root, rel, old, new)
+        inc = build_incremental(prev, str(root), discover_files(str(root), "permissive"), {str(root / rel)})
+        d = diff_indexes(build_pipeline(str(root), None, use_cache=False, tag=False)[0], inc)
+        assert d["identical"], (rel, d)
+        prev = inc
+
+
 def test_w3_unrelated_edit_resolves_only_the_edited_file(tmp_path):
     root = _repo(tmp_path)
     prev, _ = build_pipeline(str(root), None, use_cache=False, tag=False)
