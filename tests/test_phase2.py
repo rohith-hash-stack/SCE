@@ -40,6 +40,12 @@ FILES = {
                        "class Model:\n    x: int\n\n    @field_validator('x')\n    def check_x(cls, v):\n        return v\n"),
     "app/http.py": "def get(path):\n    def wrap(fn):\n        return fn\n    return wrap\n",
     "app/api.py": "from app.http import get\n\n\n@get('/items')\ndef items():\n    return []\n",
+    "app/wrappers.py": "def audited(fn):\n    return fn\n",
+    "app/ops.py": ("from app.wrappers import audited\n\n\n@audited\ndef op_one():\n    return 1\n\n\n"
+                   "@audited\ndef op_two():\n    return 2\n\n\n@property\ndef plain():\n    return 3\n\n\n"
+                   "@audited\nclass OpThree:\n    pass\n"),
+    "tests/test_ops.py": "from app.ops import op_one\n\n\ndef test_op_one():\n    assert op_one() == 1\n",
+    "tests/test_api.py": "def test_items(client):\n    assert client.get('/items').json() == []\n",
     "app/store.py": "class Store:\n    def route(self, key):\n        return key\n",
     "docs/example_app.py": ("from app.registry import route\n\n\n"
                             "@route('/docs')\ndef doc_example():\n    return 'doc'\n"),
@@ -300,3 +306,24 @@ def test_http_verb_route_registration(built):
     assert ("key:/items", ROUTES) in regs and ("reg:get", REGISTERS) in regs
     assert [x.dst for x in w.handlers_of(_q(b, "http.get"))] == [_q(b, "api.items")]
     assert w.handlers_of(_q(b, "Store.route")) == []
+
+
+def test_wrapper_decorator_family_and_its_exemplar(built):
+    """A decorator that wraps rather than registers groups the definitions it decorates; builtins (`property`) do
+    not; the exemplar for it shows the decorator line as such, never as a registration."""
+    from prism.impact.exemplar import exemplar_for
+    b, w, root = built
+    fam = [q for q, _f, _ln in w.decorated_with(_q(b, "audited"))]
+    assert fam == [_q(b, "op_one"), _q(b, "op_two"), _q(b, "OpThree")]   # functions and classes alike
+    assert not w.decorator_families(_q(b, "plain"))
+    ex = exemplar_for(b, root, _q(b, "audited"))
+    assert ex.sibling == _q(b, "op_one")                               # the one a test reaches
+    assert ex.covers() == {"definition", "decorator", "test"} and "registration" not in ex.covers()
+
+
+def test_route_handler_test_found_by_its_path(built):
+    from prism.impact.exemplar import exemplar_for, tests_by_route
+    b, _w, root = built
+    assert tests_by_route(b, root, _q(b, "api.items")) == [_q(b, "test_items")]
+    ex = exemplar_for(b, root, _q(b, "http.get"))
+    assert ex.sibling == _q(b, "api.items") and {"definition", "registration", "test"} <= ex.covers()

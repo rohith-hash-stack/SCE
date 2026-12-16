@@ -45,6 +45,12 @@ EMIT_VERBS = ("emit", "send", "send_catch_log", "send_catch_log_deferred", "send
 #: source (an instance method of a framework object, `@mcp.tool`, `@app.command`)
 DECORATOR_VERBS = ("tool", "resource", "prompt", "command", "task", "handler", "middleware", "plugin", "listener",
                    "subscriber", "on_event", "exception_handler", "websocket", "event", "hookimpl", "callback")
+# decorators that say how a definition behaves, not how it is hooked in: never a sibling family
+DECORATOR_NOISE = {"property", "setter", "getter", "deleter", "staticmethod", "classmethod", "cached_property",
+                   "abstractmethod", "overload", "override", "final", "wraps", "contextmanager", "asynccontextmanager",
+                   "lru_cache", "cache", "dataclass", "total_ordering", "singledispatch", "singledispatchmethod",
+                   "deprecated", "no_type_check", "runtime_checkable", "abstractproperty", "fixture", "mark",
+                   "parametrize", "skip", "skipif", "xfail", "usefixtures"}
 # route decorators named by the HTTP method (`@get("/x")`, `@app.post("/x")`): a registration only with a path argument
 HTTP_VERBS = ("get", "post", "put", "patch", "delete", "head", "options", "trace", "api_route")
 LISTEN_VERBS = ("connect", "on", "subscribe", "add_listener", "listen", "receiver", "add_signal_handler")
@@ -146,6 +152,9 @@ class Wiring:
         self._bases: dict[str, list[str]] = {}
         self._declarers: dict[str, set[str]] = defaultdict(set)   # field name -> classes
         self.registry_targets: dict[str, set[str]] = defaultdict(set)   # `reg:` node -> symbols its head resolves to
+        # decorator families: decorator (its symbol, or `head:<leaf>` when unresolved) -> [(definition, file, line)]
+        self.decorated: dict[str, list[tuple[str, str, int]]] = defaultdict(list)
+        self.decorations: dict[str, list[tuple[str, int]]] = defaultdict(list)   # definition -> [(decorator, line)]
         self._build()
 
     # ------------------------------------------------------------------ helpers
@@ -174,6 +183,19 @@ class Wiring:
             q = None
         if q:
             self.registry_targets[node].add(q)
+
+    def _note_decoration(self, path: str, fq: str, dec: ast.AST) -> None:
+        head = _dotted(dec.func if isinstance(dec, ast.Call) else dec) or ""
+        leaf = head.rsplit(".", 1)[-1]
+        if not head or leaf in DECORATOR_NOISE:
+            return
+        try:
+            key = self._qualify(path, head) or f"head:{leaf}"
+        except Exception:  # noqa: BLE001 - unresolved: grouped by its leaf name
+            key = f"head:{leaf}"
+        if (fq, self.rel(path), dec.lineno) not in self.decorated[key]:
+            self.decorated[key].append((fq, self.rel(path), dec.lineno))
+            self.decorations[fq].append((key, dec.lineno))
 
     def _qualify(self, file: str, dotted: str) -> str | None:
         """A dotted name as written in `file`, resolved to a symbol of the index (or None)."""
@@ -354,6 +376,9 @@ class Wiring:
             for node in body:
                 if isinstance(node, ast.ClassDef):
                     c = self._class_qname(path, chain + [node.name])
+                    if c:
+                        for dec in node.decorator_list:   # class decorators form families too (`@implementer(I)`)
+                            self._note_decoration(path, c, dec)
                     visit(node.body, chain + [node.name], c or cls)
                 elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     fq = self._def_at(path, node) or self._function_qname(path, chain + [node.name])
@@ -425,6 +450,7 @@ class Wiring:
     def _function(self, path: str, fn: ast.AST, fq: str, cls: str | None, imports_text: set[str]) -> None:
         types = self._types(path, fn, cls)
         for dec in fn.decorator_list:
+            self._note_decoration(path, fq, dec)
             # a decorator whose verb registers (`@bus.subscribe("x")`, `@converter.register_hook`), when the entry-point
             # reader did not classify it: lexical, the verb only
             head = _dotted(dec.func if isinstance(dec, ast.Call) else dec) or ""
@@ -659,6 +685,20 @@ class Wiring:
                                          and s.kind == "method" for t in targets)
             exact = [n for n in regs if loose(n)]
         return [w for n in exact for w in self.out[n] if w.relation == REGISTERS]
+
+    def decorated_with(self, decorator: str) -> list[tuple[str, str, int]]:
+        """Definitions carrying `decorator` (a function or class used as a decorator, registering or not):
+        `[(definition, file, line)]`. By the decorator's own symbol; failing that, by its leaf name among the uses
+        whose head did not resolve (never for a method: `Store.get` is not `@get`)."""
+        hits = list(self.decorated.get(decorator, ()))
+        s = self.b.symbol_table.get(decorator)
+        if not hits and (s is None or s.kind != "method"):
+            hits = list(self.decorated.get(f"head:{decorator.rsplit('.', 1)[-1]}", ()))
+        return hits
+
+    def decorator_families(self, definition: str) -> list[tuple[str, int]]:
+        """The decorators on `definition` that group it with others: `[(decorator key, line)]`."""
+        return [(k, ln) for k, ln in self.decorations.get(definition, ()) if len(self.decorated.get(k, ())) > 1]
 
     def reexports_of(self, qname: str) -> list[Wire]:
         return self.wires_in(qname, (REEXPORTS,))

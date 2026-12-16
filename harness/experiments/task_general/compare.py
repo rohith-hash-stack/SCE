@@ -68,10 +68,14 @@ def main(argv=None) -> int:
             ex = [(x, rows[x]["S"].get("exemplar")) for x in ks]
             shown = [(x, e) for x, e in ex if e]
             full = [(x, e) for x, e in shown if {"definition", "registration", "test"} <= set(e["parts"])]
+            hooked = [(x, e) for x, e in shown if {"definition", "test"} <= set(e["parts"])
+                      and ({"registration", "decorator"} & set(e["parts"]))]
             test_hit = [x for x, e in shown if set(e["parts"].get("test", [])) & set(rows[x]["BM25"]["gold"])]
             out["feature_exemplar"] = {
                 "instances": len(ks), "exemplar_shown": len(shown),
                 "definition_registration_and_test": len(full),
+                "definition_registration_or_decorator_and_test": len(hooked),
+                "with_definition_and_test": sum(1 for _x, e in shown if {"definition", "test"} <= set(e["parts"])),
                 "its_test_file_is_a_gold_test_file": len(test_hit),
                 "median_tokens": sorted(e["tokens"] or 0 for _x, e in shown)[len(shown) // 2] if shown else None,
                 "per_instance": [{"repo": x[0], "commit": x[1][:10], "sibling": e["sibling"], "parts": e["parts"],

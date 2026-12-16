@@ -48,7 +48,7 @@ SUBST = _mask(SUBSTANCE_BITS)
 
 @dataclass
 class Part:
-    kind: str           # "definition" | "registration" | "test" | "reexport"
+    kind: str           # "definition" | "registration" | "decorator" | "test" | "reexport"
     where: str          # file:line(-line)
     text: str
     tokens: int
@@ -114,6 +114,13 @@ def candidates(builder, root: str, anchor: str) -> list[tuple[str, str]]:
     for q in w.peers(anchor):
         reg = next((x for x in w.registrations_of(q) if x.relation in (REGISTERS, LISTENS)), None)
         add(q, "registered the same way" + (f" ({reg.src.split(':', 1)[-1]})" if reg else ""))
+    # a decorator that wraps rather than registers (`@unsupported_args(...)`, `@implements_iterator`): the
+    # definitions it decorates are the family; likewise the families the anchor itself is decorated into
+    for q, f, ln in w.decorated_with(anchor):
+        add(q, f"decorated with `@{anchor.rsplit('.', 1)[-1]}` ({f}:{ln})")
+    for key, _ln in w.decorator_families(anchor):
+        for q, f, ln in w.decorated.get(key, ()):
+            add(q, f"decorated like it, with `@{key.split(':', 1)[-1].rsplit('.', 1)[-1]}` ({f}:{ln})")
     if not out:
         from prism.impact.style import siblings
         s = builder.symbol_table.get(anchor)
@@ -176,7 +183,7 @@ def pick_exemplar(builder, root: str, anchor: str) -> list[tuple[str, str, tuple
     for q, why in cands:
         m = masks.get(q, 0)
         registered = bool(w.registrations_of(q))
-        has_test = bool(tests_of(builder, root, q, limit=1))
+        has_test = bool(tests_of(builder, root, q, limit=1)) or bool(tests_by_route(builder, root, q, limit=1))
         key = (_outside_product(builder, root, q), not registered, not has_test, bin((m ^ target) & SHAPE).count("1"),
                bin((m ^ target) & SUBST).count("1"), _size(builder, q) > 80, q)
         ranked.append((q, why, key))
@@ -215,6 +222,13 @@ def _parts_registration(builder, root, q) -> list[Part]:
             out.append(Part("registration", f"{wire.file}:{a}-{z}", text, count_tokens(text)))
         if len(out) >= 2:
             break
+    if not out:
+        # not registered: the decorator lines that group it with its family (how it is hooked in, not a registry)
+        for key, ln in w.decorator_families(q)[:2]:
+            lines = _lines_of_file(builder, root, f)
+            text = lines[ln - 1].strip() if 0 < ln <= len(lines) else "@" + key.split(":", 1)[-1]
+            out.append(Part("decorator", f"{f}:{ln}", f"{text}    # the decorator its family shares",
+                            count_tokens(text) + 8))
     return out
 
 
@@ -230,9 +244,49 @@ def _lines_of_file(builder, root, rel) -> list[str]:
         return []
 
 
+def tests_by_route(builder, root: str, q: str, limit: int = 2) -> list[str]:
+    """Test functions that request one of `q`'s routes (its `key:` path's static prefix, quoted, in their body):
+    a route handler is reached through the HTTP client, not called."""
+    w = wiring_of(builder, root)
+    prefixes = []
+    for wire in w.registrations_of(q):
+        if wire.relation == ROUTES:
+            path = wire.src.split(":", 1)[1]
+            static = path.split("{", 1)[0].split("<", 1)[0]
+            if static.startswith("/") and len(static) > 2 and static not in prefixes:
+                prefixes.append(static)
+    if not prefixes:
+        return []
+    out = [(size, t) for t, size, text in _test_bodies(builder)
+           if any(f'"{p}' in text or f"'{p}" in text for p in prefixes)]
+    return [t for _n, t in sorted(out)[:limit]]
+
+
+def _test_bodies(builder) -> list[tuple[str, int, str]]:
+    """Every test function's `(qname, lines, source)`, read once per index."""
+    cached = getattr(builder, "_prism_test_bodies", None)
+    if cached is not None:
+        return cached
+    by_file: dict[str, list] = {}
+    for s in builder.symbol_table:
+        if s.kind in ("function", "method") and builder._in_test_file(s.file):
+            by_file.setdefault(s.file, []).append(s)
+    out = []
+    for f, syms in by_file.items():
+        parsed = builder.parsed_file(f)
+        if parsed is None:
+            continue
+        lines = parsed.source.decode("utf8", "replace").splitlines()
+        for s in syms:
+            lo, hi = s.line_range
+            out.append((s.qualified_name, hi - lo, "\n".join(lines[lo - 1:hi])))
+    builder._prism_test_bodies = out
+    return out
+
+
 def _parts_test(builder, root, q) -> list[tuple[Part, Part]]:
     out = []
-    for t in tests_of(builder, root, q):
+    for t in tests_of(builder, root, q) or tests_by_route(builder, root, q):
         f, (lo, hi) = _rel(builder, root, t)
         body = _lines(builder, t)[lo - 1:hi]
         full = Part("test", f"{f}:{lo}-{hi}", "\n".join(body), count_tokens("\n".join(body)))
@@ -283,14 +337,14 @@ def pack_exemplar(builder, root: str, sibling: str, reason: str = "", budget: in
                                             covered)
             rest.append((-(value / max(p.tokens, 1)), rank, p))
     for _density, _rank, p in sorted(rest, key=lambda t: (t[1], t[0])):
-        if p.kind in kinds and p.kind != "registration":
+        if p.kind in kinds and p.kind not in ("registration", "decorator"):
             continue                                   # one test, one re-export: the best that fits
         if spent + p.tokens > budget:
             continue
         ex.parts.append(p)
         spent += p.tokens
         kinds.add(p.kind)
-    ex.parts.sort(key=lambda p: ("definition", "registration", "test", "reexport").index(p.kind))
+    ex.parts.sort(key=lambda p: ("definition", "registration", "decorator", "test", "reexport").index(p.kind))
     ex.tokens = spent
     return ex
 
@@ -306,7 +360,8 @@ def exemplar_for(builder, root: str, anchor: str, budget: int = DEFAULT_BUDGET) 
 
 
 def render(ex: Exemplar) -> list[str]:
-    head = {"definition": "Definition", "registration": "Registered", "test": "Its test", "reexport": "Re-exported"}
+    head = {"definition": "Definition", "registration": "Registered", "decorator": "Decorated",
+            "test": "Its test", "reexport": "Re-exported"}
     out = [f"Example to follow: `{ex.sibling}` ({ex.reason}; best of {ex.considered} by registration, four-axis shape "
            f"and tests; {ex.tokens} tokens):"]
     for p in ex.parts:

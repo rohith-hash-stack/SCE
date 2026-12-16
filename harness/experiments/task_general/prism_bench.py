@@ -284,7 +284,8 @@ def _exemplar_summary(out: str) -> dict:
     head = text.splitlines()[0]
     m = re.match(r"Example to follow: `([^`]+)`.*?; (\d+) tokens\):", head)
     parts: dict[str, list[str]] = {}
-    for kind, label in (("definition", "Definition"), ("registration", "Registered"), ("test", "Its test"),
+    for kind, label in (("definition", "Definition"), ("registration", "Registered"), ("decorator", "Decorated"),
+                        ("test", "Its test"),
                         ("reexport", "Re-exported")):
         for f in re.findall(rf"^  {label}(?: \(shortened\))? \(([^:)]+)", text, re.M):
             parts.setdefault(kind, []).append(f)

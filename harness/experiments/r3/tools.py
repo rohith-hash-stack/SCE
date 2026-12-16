@@ -1052,8 +1052,8 @@ class ToolLayer:
     def _exemplar_lines(self, q: str) -> list[str]:
         from prism.impact.exemplar import exemplar_for, render
         w = self._wiring()
-        if not (w.handlers_of(q) or w.registrations_of(q)):
-            return []
+        if not (w.handlers_of(q) or w.registrations_of(q) or w.decorated_with(q)):
+            return []                                 # a registry, a registered handler or a decorator family only
         ex = exemplar_for(self.wi.builder, self.wi.shadow, q, budget=P2_EXEMPLAR_BUDGET)
         return render(ex) if ex is not None else []
 
