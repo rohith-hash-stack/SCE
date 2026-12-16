@@ -331,7 +331,8 @@ def _run_checkpointed(jobs, n, ckpt, mem_gb):
     if os.path.exists(ckpt):
         for x in open(ckpt):
             r = json.loads(x)
-            done[(r["repo"], r["commit"])] = r
+            if not r.get("error"):                     # a failed instance is tried again
+                done[(r["repo"], r["commit"])] = r
     todo = [j for j in jobs if (j[1]["repo"], j[1]["commit"]) not in done]
     running = []
     tmp = tempfile.mkdtemp(prefix="pbrow-")

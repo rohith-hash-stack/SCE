@@ -73,6 +73,8 @@ same denominator, side by side with this baseline:
 - the contract/field slice for `field`;
 - the registration-site finder for `feature`.
 
+**Results:** `docs/r4/phase2/PHASE2_VERIFY.md` (PRISM_GW_R before Phase 2, PRISM_GW_S after, against this baseline).
+
 **No model is needed.** The benchmark measures whether the right files reach the prompt, which is the precondition the audit found missing, not end-to-end resolution.
 
 ## Limits
