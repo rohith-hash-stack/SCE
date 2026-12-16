@@ -53,6 +53,8 @@ STRING_KEY_CALLS = ("getattr", "setattr", "hasattr", "delattr")
 STRING_KEY_KWARGS = ("data_key", "attribute", "load_from", "dump_to", "alias", "validation_alias",
                      "serialization_alias", "field_name")
 FIELD_DECORATORS = ("validates", "validator", "field_validator", "field_serializer", "root_validator")
+MODEL_DECORATORS = ("model_validator", "model_serializer", "validates_schema", "pre_load", "post_load", "pre_dump",
+                    "post_dump", "computed_field")
 MAX_DECLARERS = 3
 CONF = {"ast": 0.9, "registration": 0.85, "instance": 0.8, "constructor": 0.8, "string": 0.5, "name": 0.35}
 
@@ -294,6 +296,21 @@ class Wiring:
             if e.path:
                 self._add(f"key:{e.path}", q, ROUTES, s.file, line, "ast", CONF["registration"], e.label())
 
+    def _def_at(self, path: str, node: ast.AST) -> str | None:
+        """The index's definition starting at `node` (its first decorator or its `def` line): how a nested function,
+        which the index names after its enclosing scope's parent, is found."""
+        if not hasattr(self, "_by_line"):
+            self._by_line = {}
+            for s in self.b.symbol_table:
+                if s.kind in ("function", "method", "class"):
+                    self._by_line.setdefault((s.file, s.line_range[0]), s.qualified_name)
+        lines = [d.lineno for d in getattr(node, "decorator_list", [])] + [node.lineno]
+        for ln in lines:
+            q = self._by_line.get((path, ln))
+            if q:
+                return q
+        return None
+
     def _function_qname(self, path: str, chain: list[str]) -> str | None:
         st = self.b.symbol_table
         q = ".".join([self._modules.get(path, "")] + chain)
@@ -322,10 +339,13 @@ class Wiring:
                     c = self._class_qname(path, chain + [node.name])
                     visit(node.body, chain + [node.name], c or cls)
                 elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                    fq = self._function_qname(path, chain + [node.name])
+                    fq = self._def_at(path, node) or self._function_qname(path, chain + [node.name])
                     if fq:
                         self._function(path, node, fq, cls, imports_text)
-                    visit([n for n in node.body if isinstance(n, (ast.ClassDef,))], chain + [node.name], cls)
+                    # nested definitions too (a handler registered inside a factory or an app builder); they keep
+                    # the enclosing class, if any
+                    visit([n for n in node.body if isinstance(n, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))],
+                          chain + [node.name], cls)
         visit(tree.body, [], None)
         # module-level registrations and emissions (`app.add_url_rule(...)`, `signals.connect(...)` at import time)
         mod = self._modules.get(path)
@@ -398,6 +418,11 @@ class Wiring:
                 key = _str(dec.args[0]) if isinstance(dec, ast.Call) and dec.args else None
                 if key:
                     self._add(f"key:{key}", fq, ROUTES, path, dec.lineno, "lexical", CONF["string"], head)
+            # a validator / serializer the model class collects (`@field_validator("x")`, `@model_validator`): the
+            # class registers it
+            if cls and dl in FIELD_DECORATORS + MODEL_DECORATORS and not self.wires_in(fq, (REGISTERS,)):
+                self._add(f"reg:{cls.rsplit('.', 1)[-1]}.{dl}", fq, REGISTERS, path, dec.lineno, "lexical",
+                          CONF["string"], head)
             # decorators that name a field by string: `@validates("email")`
             if isinstance(dec, ast.Call) and _leaf(dec.func) in FIELD_DECORATORS:
                 for a in dec.args:

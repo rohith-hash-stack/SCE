@@ -9,11 +9,11 @@ barrel line that re-exports it.
 2. handlers registered the same way as the anchor, when the anchor is itself registered (`Wiring.peers`);
 3. `prism.impact.style.siblings` (same class, file or directory), when neither applies.
 
-**Ranking** (`pick_exemplar`): candidates that are registered come before ones that are not (a wrong exemplar
-teaches the wrong wiring: the audit's mitigation), then the four-axis distance to the anchor (or, for a registry
-anchor, to the candidates' most common shape): the Hamming distance of the Form, Output and Role bits of
-`prism.semantics.extractor.compute_feature_masks`, Substance bits as the tie-break; then whether a test reaches it;
-then the name.
+**Ranking** (`pick_exemplar`): the slice has to be complete to be worth copying, so candidates that are registered
+come first (a wrong exemplar teaches the wrong wiring: the audit's mitigation), then those a test reaches; within
+those, the four-axis distance to the anchor (or, for a registry anchor, to the candidates' most common shape): the
+Hamming distance of the Form, Output and Role bits of `prism.semantics.extractor.compute_feature_masks`, Substance
+bits as the tie-break; then size (at most 80 lines first) and the name.
 
 **Packing** (`pack_exemplar`): the parts in precedence order (definition, registration, test, re-export), each priced
 in tokens and valued with the knapsack's own `compute_candidate_value` (a part's precedence rank is its distance and
@@ -164,8 +164,8 @@ def pick_exemplar(builder, root: str, anchor: str) -> list[tuple[str, str, tuple
         m = masks.get(q, 0)
         registered = bool(w.registrations_of(q))
         has_test = bool(tests_of(builder, root, q, limit=1))
-        key = (not registered, bin((m ^ target) & SHAPE).count("1"), bin((m ^ target) & SUBST).count("1"),
-               not has_test, _size(builder, q) > 80, q)
+        key = (not registered, not has_test, bin((m ^ target) & SHAPE).count("1"), bin((m ^ target) & SUBST).count("1"),
+               _size(builder, q) > 80, q)
         ranked.append((q, why, key))
     ranked.sort(key=lambda t: t[2])
     return ranked

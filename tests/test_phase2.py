@@ -35,6 +35,9 @@ FILES = {
                            "def load_user(data):\n    return User(name=data['name'], email=data['email'])\n\n\n"
                            "def other(thing):\n    return thing.total\n"),
     "app/__init__.py": "from app.models import User, Order\n\n__all__ = ['User', 'Order']\n",
+    "app/factory.py": ("from app.registry import route\nfrom pydantic import field_validator\n\n\n"
+                       "def make_app():\n    @route('/health')\n    def health():\n        return 'ok'\n    return health\n\n\n"
+                       "class Model:\n    x: int\n\n    @field_validator('x')\n    def check_x(cls, v):\n        return v\n"),
     "tests/test_views.py": ("from app.views import list_users, get_user, save\nfrom app.models import User\n\n\n"
                             "def test_list_users():\n    assert list_users(User('a', 'a@x')) == 'a'\n\n\n"
                             "def test_get_user():\n    assert get_user(User('a', 'a@x')) == 'a@x'\n"),
@@ -78,6 +81,18 @@ def test_registrations_from_decorators_and_calls(built):
     assert gu in w.peers(lu)                                             # registered the same way
     hooks = [x for x in w.registrations_of(on) if x.relation == REGISTERS]
     assert any(x.file == "app/views.py" and x.line == 35 for x in hooks)  # register_hook('audit', on_saved)
+
+
+def test_nested_handlers_and_model_validators_are_registered(built):
+    from prism.graph.wiring import READS_FIELD, REGISTERS, field_node
+    b, w, _ = built
+    health = _q(b, "health")
+    assert [(x.src, x.file) for x in w.registrations_of(health) if x.relation == REGISTERS] == [
+        ("reg:route", "app/factory.py")]                                  # defined inside make_app
+    assert not [x for x in w.registrations_of(_q(b, "make_app")) if x.relation == REGISTERS]
+    chk = _q(b, "check_x")
+    assert [x.src for x in w.registrations_of(chk)] == ["reg:Model.field_validator"]
+    assert any(x.dst == field_node(_q(b, "Model"), "x") and x.relation == READS_FIELD for x in w.wires_out(chk))
 
 
 def test_signals_resolve_constants_not_strings(built):
