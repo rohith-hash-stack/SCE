@@ -76,6 +76,7 @@ def _undefined(text: str) -> dict[str, int] | None:
 class StaticGuard:
     def __init__(self, root: str, is_test=None):
         self.root = os.path.abspath(root)
+        self._mods_cache = (None, {})
         self.is_test = is_test or (lambda f: "test" in f.rsplit("/", 1)[-1] or f.startswith(("tests/", "test/")))
         self.open: dict[tuple, Problem] = {}
         self.checks = 0
@@ -121,7 +122,24 @@ class StaticGuard:
             b._repo_modules_cache = mods
         return name in mods
 
-    def _resolves(self, b, target: str) -> bool | None:
+    def _module_paths(self, b) -> dict[str, str]:
+        """Module name (a package as `pkg` and `pkg.__init__`) to file, for `b`."""
+        if self._mods_cache[0] is not b:
+            out = {}
+            for path in b._import_maps:
+                parsed = b.parsed_file(path)
+                try:
+                    m = b._module_for_file(parsed) if parsed is not None else None
+                except Exception:  # noqa: BLE001
+                    m = None
+                if m:
+                    out[m] = path
+                    if m.endswith(".__init__"):
+                        out[m[:-9]] = path
+            self._mods_cache = (b, out)
+        return self._mods_cache[1]
+
+    def _resolves(self, b, target: str, depth: int = 0) -> bool | None:
         """True / False for a target inside the repository; None for one outside it (not checked)."""
         from prism.graph.symbol_table import resolve_export
         if target in b.symbol_table or self._repo_module(b, target):
@@ -136,6 +154,12 @@ class StaticGuard:
                 return True
         except Exception:  # noqa: BLE001 - an unresolvable chain: not resolved
             pass
+        # a name the module binds by its own import (`from pkg import expressions as exp` in `pkg/__init__.py`)
+        path = self._module_paths(b).get(module)
+        imap = b._import_maps.get(path) if path else None
+        bound = imap.aliases.get(name) if imap is not None else None
+        if bound and bound != target and depth < 4:
+            return self._resolves(b, bound, depth + 1) is not False
         return False
 
     # ------------------------------------------------------------------ the checks
@@ -237,13 +261,23 @@ class StaticGuard:
                         if sev == FAILS:
                             text = " ".join(_text(call, src).split())[:80]
                             found.add((self._rel(cs.file), call.start_point[0] + 1, callee.rsplit(".", 1)[-1], text,
-                                       problem))
+                                       problem, caller, callee))
             return found
 
-        before = {(f, c, t, pr) for f, _l, c, t, pr in problems(prev)}
+        def sig_of(builder, q):
+            c = code(builder, q) if q in builder._def_nodes else None
+            s = builder.symbol_table.get(q)
+            return repr(signature(c, _lang(s.language_id))) if c is not None and s is not None else None
+
+        before = {(f, c, t, pr) for f, _l, c, t, pr, _u, _v in problems(prev)}
         out = []
-        for f, line, callee, text, problem in sorted(problems(b)):
+        for f, line, callee, text, problem, u, v in sorted(problems(b)):
             if (f, callee, text, problem) in before:
+                continue
+            # Introduced by this edit only if the call was (re)written here, or the callee's signature changed under
+            # a call already resolved to it; a call that merely resolves elsewhere now (a name-based fallback moving
+            # after an unrelated change) is not something the edit broke.
+            if u not in changed and not (v in changed and prev.graph.has_edge(u, v) and sig_of(prev, v) != sig_of(b, v)):
                 continue
             out.append(Problem(f, line, "arity", f"arity:{callee}:{text}:{problem}",
                                f"{f}:{line}: `{text}` {problem}"))

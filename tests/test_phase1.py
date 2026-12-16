@@ -201,6 +201,21 @@ def test_guard_broken_import_after_a_deletion_and_no_false_alarm_through_a_reexp
         wi.close()
 
 
+def test_guard_no_false_alarm_for_a_module_the_package_binds(tmp_path):
+    """`from pkg import impl as tools` in `pkg/__init__.py`: a new file's `from pkg import tools` resolves."""
+    root = _repo(tmp_path)
+    _edit(root, "pkg/__init__.py", "from pkg.impl import helper, Base\n", "from pkg.impl import helper, Base\nfrom pkg import impl as tools\n")
+    wi, layer = _guarded(tmp_path, root)
+    try:
+        (root / "pkg/extra.py").write_text("from pkg import tools\nfrom pkg import nothing_here\n\n\ndef f():\n    return tools, nothing_here\n")
+        note = layer.static_check("pkg/extra.py")
+        assert "`tools`" not in note, note
+        assert "imports `nothing_here` from `pkg`" in note, note
+    finally:
+        layer.close()
+        wi.close()
+
+
 def test_guard_arity_after_a_signature_change(tmp_path):
     root = _repo(tmp_path)
     wi, layer = _guarded(tmp_path, root)
