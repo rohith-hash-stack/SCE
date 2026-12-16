@@ -230,6 +230,30 @@ def test_guard_arity_after_a_signature_change(tmp_path):
         wi.close()
 
 
+def test_guard_arity_ignores_a_call_that_only_resolves_elsewhere_in_an_edited_function(tmp_path):
+    """A call left as it was inside an edited function, now resolved to another callee (name-based resolution moving),
+    is not reported; the same call rewritten by the edit is."""
+    root = _repo(tmp_path)
+    (root / "pkg" / "alt.py").write_text("class Alt:\n    def run(self, a, b):\n        return a\n")
+    wi, layer = _guarded(tmp_path, root)
+    orig = layer.guard.check
+
+    def drifted(prev, b, *a, **k):        # the moved resolution: `obj.run(...)` now points at Alt.run(a, b)
+        if "pkg.alt.Alt.run" in b.graph:
+            b.graph.add_edge("pkg.user.use", "pkg.alt.Alt.run", relation="CALLS")
+        return orig(prev, b, *a, **k)
+
+    layer.guard.check = drifted
+    try:
+        _edit(root, "pkg/user.py", "    obj = make()\n", "    obj = make()\n    obj.tag = 1\n")
+        assert "`obj.run(" not in layer.static_check("pkg/user.py")
+        _edit(root, "pkg/user.py", "obj.run(helper(1, 2))", "obj.run(helper(1))")
+        assert "`obj.run(helper(1))`" in layer.static_check("pkg/user.py")
+    finally:
+        layer.close()
+        wi.close()
+
+
 def test_guard_syntax_error(tmp_path):
     root = _repo(tmp_path)
     wi, layer = _guarded(tmp_path, root)

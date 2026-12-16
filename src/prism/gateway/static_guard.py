@@ -277,7 +277,10 @@ class StaticGuard:
             # Introduced by this edit only if the call was (re)written here, or the callee's signature changed under
             # a call already resolved to it; a call that merely resolves elsewhere now (a name-based fallback moving
             # after an unrelated change) is not something the edit broke.
-            if u not in changed and not (v in changed and prev.graph.has_edge(u, v) and sig_of(prev, v) != sig_of(b, v)):
+            # Within an edited caller, a call whose text was already there is drift too, not a rewrite.
+            old = code(prev, u) if u in prev._def_nodes else None
+            written = u in changed and (old is None or text not in " ".join(old.split()))
+            if not written and not (v in changed and prev.graph.has_edge(u, v) and sig_of(prev, v) != sig_of(b, v)):
                 continue
             out.append(Problem(f, line, "arity", f"arity:{callee}:{text}:{problem}",
                                f"{f}:{line}: `{text}` {problem}"))
