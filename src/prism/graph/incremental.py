@@ -45,6 +45,32 @@ def _modules_of(builder, path: str) -> set[str]:
     return {m}
 
 
+def _shared_owners(builder, files) -> list[tuple[str, str]]:
+    """Pairs of files whose names meet in one graph node: a module (`pkg/datetime.py`, node `pkg.datetime`) and a
+    symbol of that name defined in another file (`def datetime` in `pkg/__init__.py`). Sub-pass 2d merges both
+    files' references into that node's edges, so neither file's edges can be reused while the other is re-resolved."""
+    out = []
+    for p in files:
+        for m in _modules_of(builder, p):
+            m = m[:-9] if m.endswith(".__init__") else m
+            s = builder.symbol_table.get(m)
+            if s is not None and s.file and s.file != p:
+                out.append((p, s.file))
+    return out
+
+
+def _close_shared(dirty: set[str], pairs) -> set[str]:
+    dirty = set(dirty)
+    grew = True
+    while grew:
+        grew = False
+        for a, b in pairs:
+            if (a in dirty) != (b in dirty):
+                dirty |= {a, b}
+                grew = True
+    return dirty
+
+
 def dirty_files(prev, changed: set[str], hops: int = 1) -> set[str]:
     """The files whose 2b/2d resolution is run again (absolute paths, as the builder keeps them)."""
     dirty = set(changed)
@@ -125,6 +151,8 @@ def build_incremental(prev, repo_root: str, files: list[str], changed: set[str],
     b.pass1_collect_definitions(files)
     present = set(files)
     dirty = (dirty_files(prev, {c for c in changed}, hops) | {c for c in changed if c in present}) & present
+    pairs = _shared_owners(prev, [p for p in files if prev.parsed_file(p) is not None]) + _shared_owners(b, files)
+    dirty = _close_shared(dirty, pairs) & present
     b.pass2_resolve_calls(files, resolve_only=dirty, reuse_from=prev)
     if robot_files:
         from prism.graph.robot_framework import link_robot_framework

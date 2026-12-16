@@ -65,6 +65,25 @@ def test_w3_incremental_index_matches_a_full_build_after_each_edit(tmp_path):
         prev = inc
 
 
+def test_w3_module_name_shared_with_a_symbol(tmp_path):
+    """`def when()` in `pkg/__init__.py` and module `pkg/when.py` share the graph node `pkg.when`: an edit of either
+    file re-resolves both (both files' references meet in that node's edges)."""
+    root = tmp_path / "repo"
+    for rel, text in {"pkg/__init__.py": "from pkg.impl import helper\n\n\ndef when(x):\n    return helper(x)\n",
+                      "pkg/impl.py": "class Thing:\n    pass\n\n\ndef helper(a):\n    return a\n",
+                      "pkg/when.py": "from pkg.impl import Thing, helper\n\nDEFAULT = Thing()\nVALUE = helper(1)\n"}.items():
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text(text)
+    prev, _ = build_pipeline(str(root), None, use_cache=False, tag=False)
+    for rel, old, new in [("pkg/__init__.py", "return helper(x)", "return helper(x) + 1"),
+                          ("pkg/when.py", "DEFAULT = Thing()\n", "")]:
+        _edit(root, rel, old, new)
+        inc = build_incremental(prev, str(root), discover_files(str(root), "permissive"), {str(root / rel)})
+        d = diff_indexes(build_pipeline(str(root), None, use_cache=False, tag=False)[0], inc)
+        assert d["identical"], (rel, d)
+        prev = inc
+
+
 def test_w3_unrelated_edit_resolves_only_the_edited_file(tmp_path):
     root = _repo(tmp_path)
     prev, _ = build_pipeline(str(root), None, use_cache=False, tag=False)
