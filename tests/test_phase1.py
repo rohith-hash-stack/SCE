@@ -126,7 +126,8 @@ def test_w2_lazy_tags_and_lazy_mcp_context(tmp_path, monkeypatch):
         monkeypatch.setattr(cc, "compute_or_load_contracts", lambda *a, **k: calls.append(1) or real(*a, **k))
         layer = ToolLayer(wi, lazy_install=True)
         from prism.mcp import server
-        ctx = server._cache._entries[layer._key]
+        ctx = layer.session.context()                                  # the layer's own session, not the server's cache
+        assert layer._sid and server.GraphCache.canonical_path(wi.shadow) not in server._cache._entries
         assert calls == [] and wi._tag_matrix is None                  # nothing computed by the install
         assert isinstance(ctx.contracts, dict) and calls == [1]        # computed on first read, once
         assert ctx.contracts is ctx.contracts and calls == [1]

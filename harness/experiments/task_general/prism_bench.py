@@ -219,7 +219,7 @@ def run_instance(job: tuple) -> dict:
         wi = WorkingIndex(work, shadow, incremental=True, lazy_tags=True)
         rec["index_seconds"] = round(time.time() - t0, 1)
         layer = ToolLayer(wi, TOKENIZER if os.path.exists(TOKENIZER) else None, lazy_install=True)
-        layer.menu, layer.route_symbols = True, True
+        layer.menu, layer.route_symbols, layer.honest_impact = True, True, True
         if arm == "PRISM_GW_S":
             from harness.experiments.r3.runner import phase2_tools
             phase2_tools(layer)

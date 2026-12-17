@@ -31,3 +31,12 @@
     - the `pyproject.toml` entry point resolves ("1 registered entry points");
     - `prism_ask`'s ranks shift with the new edges.
 
+
+**Intended wording changes:**
+- **Option A** (`docs/architecture/OPTION_A_VERIFY.md`): `prism_change_context` §8 says what its caller walk covered.
+  18 `prism_change_context` files changed, only in §8; no other tool's output changed.
+  - "N transitive callers" becomes "N static transitive callers within 6 hops".
+  - A definition with no static caller gets "0 static callers", then one of three notes:
+    - the cues that it runs anyway, such as `registry.register` being used as a decorator;
+    - "likely unused" with its caveat (4 `py_repo` cases; for `manager_proxied_get` that caveat is K3);
+    - for `ts_repo`, "PRISM cannot tell", since uses other than calls are not indexed there (K8).

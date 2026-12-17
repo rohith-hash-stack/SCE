@@ -57,7 +57,8 @@ from prism.mcp.cache import GraphCache, RepoNotFoundError
 from prism.mcp.security import SecurityError, validate_symbol_name, validate_tag, validate_token_budget
 from prism.engine import PrismEngine
 from prism.graph.symbol_table import SymbolRole
-from prism.packer.candidate_index import upstream_callers_by_hop
+from prism.impact.reachability import indirect_cues
+from prism.packer.candidate_index import UPSTREAM_WALK_MAX_HOPS, walk_callers
 from prism.packer.submodular_knapsack import DEFAULT_MAX_HOPS
 from prism.query.errors import QueryValidationError
 from prism.query.locate import qualified_name_matches
@@ -96,7 +97,10 @@ server = MCPServer(
         "guard / external call in the repository. get_graph_status reports index size and how "
         "much of the graph runtime tracing has actually confirmed. Every tool indexes lazily and "
         "caches per repository - call reindex_repo after the source or a new `prism trace` run "
-        "changes underfoot."
+        "changes underfoot. While you edit a repository, open a session instead "
+        "(prism.session_open) and pass its session_id to prism.change_context, prism.blast_radius, "
+        "prism.slice, prism.explain and prism.ask: its index follows your edits incrementally, and "
+        "prism.session_refresh reports what an edit broke (syntax, undefined names, imports, calls)."
     ),
 )
 
@@ -374,12 +378,37 @@ def _validate_repo_path_for_surface(repo_path: str) -> None:
         raise MCPError(code=-32001, message=str(exc)) from exc
 
 
-def _repo_context_for_surface(repo_path: str):
+def _repo_context_for_surface(repo_path: str, session_id: str | None = None):
+    """The context a surface tool answers from: the session's (`prism.session`; refreshed first when the session
+    follows its workspace on its own) when `session_id` is given, else the snapshot `GraphCache` holds."""
+    if session_id:
+        return _session_context(session_id, repo_path)
     _validate_repo_path_for_surface(repo_path)
     try:
         return _cache.get_or_index(repo_path)
     except (RepoNotFoundError, SecurityError) as exc:
         raise MCPError(code=-32001, message=str(exc)) from exc
+
+
+def _session(session_id: str):
+    from prism.session import SESSIONS, SessionClosedError, UnknownSessionError
+    try:
+        return SESSIONS.get(session_id)
+    except (UnknownSessionError, SessionClosedError) as exc:
+        raise MCPError(code=-32004, message=f"unknown or closed PRISM session {session_id!r}: open one with "
+                                            f"prism.session_open") from exc
+
+
+def _session_context(session_id: str, repo_path: str | None = None):
+    s = _session(session_id)
+    if repo_path:
+        canon = os.path.abspath(repo_path)
+        if canon not in (os.path.abspath(s.root), os.path.abspath(s.workspace)):
+            raise MCPError(code=-32602, message=f"repo_path {repo_path!r} is not session {session_id!r}'s workspace "
+                                                f"({s.workspace})")
+    if getattr(s, "auto_refresh", False):
+        s.refresh()
+    return s.context()
 
 
 #: Most candidates listed in an ambiguous-name error (`data.match_count`
@@ -489,6 +518,7 @@ def _build_envelope_response(
     api_key: str | None,
     ctx: Context | None,
     detail_level: str = "full",
+    session_id: str | None = None,
 ) -> dict[str, Any]:
     if not (500 <= budget_tokens <= 128_000):
         raise MCPError(code=-32602, message=f"budget_tokens must be between 500 and 128000, got {budget_tokens}")
@@ -529,7 +559,7 @@ def _build_envelope_response(
 
     enforce_auth(_authorization_header(ctx), api_key)
 
-    repo_ctx = _repo_context_for_surface(repo_path)
+    repo_ctx = _repo_context_for_surface(repo_path, session_id)
     resolved_seed = _resolve_seed_or_raise(repo_ctx, resolved_seed)
 
     seed_cost = count_tokens(_node_body(repo_ctx.builder, resolved_seed))
@@ -566,6 +596,7 @@ def prism_slice(
     include_warnings: bool = True,
     api_key: str | None = None,
     ctx: Context | None = None,
+    session_id: str | None = None,
 ) -> dict[str, Any]:
     """Return a `<prism_context>` envelope (v1.1+ Agent Surface, `prism.
     surface`) packing a seed's causally-coupled context - both
@@ -615,6 +646,7 @@ def prism_slice(
     """
     return _build_envelope_response(
         repo_path, seed_symbol, seeds, budget_tokens, language_tier, format, task_type, d_max, include_warnings, api_key, ctx,
+        session_id=session_id,
     )
 
 
@@ -632,6 +664,7 @@ def prism_explain(
     detail_level: str = "full",
     api_key: str | None = None,
     ctx: Context | None = None,
+    session_id: str | None = None,
 ) -> dict[str, Any]:
     """Same envelope as `prism.slice`, at a reduced level of detail:
 
@@ -644,7 +677,7 @@ def prism_explain(
     """
     return _build_envelope_response(
         repo_path, seed_symbol, seeds, budget_tokens, language_tier, format, task_type, d_max, include_warnings, api_key, ctx,
-        detail_level=detail_level,
+        detail_level=detail_level, session_id=session_id,
     )
 
 
@@ -675,6 +708,7 @@ def prism_blast_radius(
     format: str = "xml",
     api_key: str | None = None,
     ctx: Context | None = None,
+    session_id: str | None = None,
 ) -> dict[str, Any]:
     """What may break if `seed_symbol` changes: every transitive caller
     (tests included by default), plus a token-budgeted context envelope
@@ -702,9 +736,13 @@ def prism_blast_radius(
             `False` gives production callers only, as the benchmark did.
         format: "xml" (the `<prism_context>` envelope) or "json".
 
-    Returns `{seed, callers, callers_total, callers_truncated,
+    Returns `{seed, callers, callers_total, callers_truncated, callers_max_hops,
+    callers_cut_at_cap, callers_beyond_cap, callers_beyond_cap_tests,
     callers_in_context, references, references_total, envelope, token_count,
-    truncated}`. `references` are the seed's uses other than calls (imports,
+    truncated}` (plus `reachability` when there is no static caller: the cues
+    that it runs indirectly, `prism.impact.reachability`). `callers_total`
+    counts the callers within `callers_max_hops`; when `callers_cut_at_cap`,
+    `callers_beyond_cap` more lie past it. `references` are the seed's uses other than calls (imports,
     `__all__`, type annotations, isinstance/except, values, decorators,
     attribute reads; `prism.graph.references.references_to`): each with its
     `source` (a definition, or a module for module-level code), `kinds`,
@@ -723,7 +761,7 @@ def prism_blast_radius(
         raise MCPError(code=-32602, message=str(exc)) from exc
     enforce_auth(_authorization_header(ctx), api_key)
 
-    repo_ctx = _repo_context_for_surface(repo_path)
+    repo_ctx = _repo_context_for_surface(repo_path, session_id)
     seed_symbol = _resolve_seed_or_raise(repo_ctx, seed_symbol)
     builder = repo_ctx.builder
 
@@ -733,7 +771,9 @@ def prism_blast_radius(
     )
     requested = [q for q, role in _manifest_roles(manifest) if role == "caller" and q != seed_symbol]
     pkg, _skipped = engine.retrieve_requested(seed_symbol, budget_tokens, requested, universe, task_type="blast")
-    walked = upstream_callers_by_hop(builder, seed_symbol, include_tests=include_tests)
+    walk = walk_callers(builder, seed_symbol, max_hops=UPSTREAM_WALK_MAX_HOPS, include_tests=include_tests,
+                        count_beyond=True)
+    walked = walk.hops
     # The packer labels only direct callers `caller`; a caller two or more
     # hops up comes back as `transitive` with no distance. Label it by hop.
     pkg = pkg.model_copy(update={"nodes": [
@@ -768,6 +808,14 @@ def prism_blast_radius(
         "callers": callers,
         "callers_total": len(walked),
         "callers_truncated": len(walked) > BLAST_RADIUS_MAX_LISTED_CALLERS,
+        # the walk's own cap (distinct from the listing cut above): `callers_total` counts callers within
+        # `callers_max_hops` only; past it, `callers_beyond_cap` more (`callers_beyond_cap_tests` of them tests)
+        "callers_max_hops": walk.max_hops,
+        "callers_cut_at_cap": walk.truncated,
+        "callers_beyond_cap": walk.beyond,
+        "callers_beyond_cap_tests": walk.beyond_tests,
+        **({"reachability": [c.to_dict() for c in indirect_cues(builder, repo_ctx.repo_root, seed_symbol)]}
+           if not walked else {}),
         "callers_in_context": in_context,
         "references": references,
         "references_total": len(refs),
@@ -780,10 +828,21 @@ def prism_blast_radius(
 #: Bounds on `prism.ask` arguments.
 ASK_MAX_QUESTION_CHARS = 2000
 ASK_MAX_TOP_K = 50
-#: One `NLQIndex` per indexed repository, keyed by the cached builder (a
-#: `reindex_repo` - a new builder - gets a fresh one) and the summary
-#: index's mtime (a new `prism summarize` run does too).
+#: Kept for callers that clear it: `prism.ask`'s question index now lives on
+#: its `RepoContext` (`services["nlq"]`, keyed by the builder and the summary
+#: index's mtime), so a session's and the snapshot's never evict each other.
 _nlq_indexes: dict[tuple, Any] = {}
+
+
+def _change_context_builder(repo_ctx):
+    """One `ChangeContextBuilder` per context, reused across calls (its entry points, digests and groups are a
+    function of the builder, which a context never changes)."""
+    from prism.impact.context import ChangeContextBuilder
+    ccb = repo_ctx.services.get("change_context")
+    if ccb is None or ccb.b is not repo_ctx.builder:
+        ccb = ChangeContextBuilder(repo_ctx.builder, repo_ctx.repo_root)
+        repo_ctx.services["change_context"] = ccb
+    return ccb
 
 
 @server.tool(name="prism.change_context")
@@ -795,8 +854,10 @@ def prism_change_context(
     format: str = "markdown",
     visible: list[str] | None = None,
     new_code: str | None = None,
+    sections: list[str] | None = None,
     api_key: str | None = None,
     ctx: Context | None = None,
+    session_id: str | None = None,
 ) -> dict[str, Any]:
     """Everything to read before changing `symbol`, in one package (`prism.impact.context`):
 
@@ -821,11 +882,18 @@ def prism_change_context(
         new_code: The symbol's proposed new code. Adds, first, the calls it breaks (a removed or renamed
             keyword, a new required parameter, arguments that now land in another parameter, a new
             uncaught exception, a new empty return the call uses), each with its file and line.
+        sections: Only these sections, computed and returned (the rest left empty): any of "codebase",
+            "group", "anchor", "callers", "references", "callees", "conventions", "siblings",
+            "caller_code", "impact" ("anchor" is always included). Default: all of them.
+        session_id: Answer from a PRISM session (`prism.session_open`) instead of the repository's
+            snapshot: the index follows the session's workspace edits.
 
     Returns `{symbol, context, token_count, callers, transitive_callers, references, references_total, breaks}`
     (`breaks` with new_code); `references` are the sources of its uses other than calls, listed in section 4.
     """
-    from prism.impact.context import ChangeContextBuilder, parse_visible, render as render_change_context
+    from prism.impact.context import SECTIONS, parse_visible, render as render_change_context
+    if sections is not None and (not isinstance(sections, list) or set(sections) - set(SECTIONS)):
+        raise MCPError(code=-32602, message=f"sections must be a list drawn from {list(SECTIONS)} - got {sections!r}")
     if not (1000 <= budget_tokens <= 128_000):
         raise MCPError(code=-32602, message=f"budget_tokens must be between 1000 and 128000, got {budget_tokens}")
     if format not in ("markdown", "json"):
@@ -835,11 +903,11 @@ def prism_change_context(
     except SecurityError as exc:
         raise MCPError(code=-32602, message=str(exc)) from exc
     enforce_auth(_authorization_header(ctx), api_key)
-    repo_ctx = _repo_context_for_surface(repo_path)
+    repo_ctx = _repo_context_for_surface(repo_path, session_id)
     symbol = _resolve_seed_or_raise(repo_ctx, symbol)
-    change = ChangeContextBuilder(repo_ctx.builder, repo_ctx.repo_root).build(
+    change = _change_context_builder(repo_ctx).build(
         symbol, budget_tokens=budget_tokens, include_tests=include_tests, visible=parse_visible(visible),
-        new_code=new_code)
+        new_code=new_code, sections=sections)
     body = json.dumps(change.to_dict(), default=str) if format == "json" else render_change_context(change)
     return {
         "symbol": symbol,
@@ -863,6 +931,7 @@ def prism_ask(
     capability: str | None = None,
     api_key: str | None = None,
     ctx: Context | None = None,
+    session_id: str | None = None,
 ) -> dict[str, Any]:
     """Answer a natural-language question about the code with ranked
     symbols (`prism.query.nlq`): BM25 over each function/method/class,
@@ -914,17 +983,98 @@ def prism_ask(
     ):
         raise MCPError(code=-32602, message=f"capability must be DATABASE_IO or a PRIM_* primitive - got {capability!r}")
     enforce_auth(_authorization_header(ctx), api_key)
-    repo_ctx = _repo_context_for_surface(repo_path)
+    repo_ctx = _repo_context_for_surface(repo_path, session_id)
     summaries = index_path(repo_ctx.repo_root)
     # a new `prism summarize` run (a changed summaries.json) rebuilds the index
     key = (id(repo_ctx.builder), summaries.stat().st_mtime_ns if summaries.exists() else None)
-    if key not in _nlq_indexes:
-        _nlq_indexes.clear()  # one live index: the builder it was made for may be gone
-        _nlq_indexes[key] = NLQIndex(repo_ctx.builder, repo_ctx.repo_root, summaries="auto")
+    held = repo_ctx.services.get("nlq")          # one per context: a new index (reindex, refresh) is a new context
+    if held is None or held[0] != key:
+        held = (key, NLQIndex(repo_ctx.builder, repo_ctx.repo_root, summaries="auto"))
+        repo_ctx.services["nlq"] = held
     intent: Any = "rule"
     if action is not None or capability is not None:
         intent = {k: v for k, v in (("action", action), ("capability", capability)) if v is not None}
-    return _nlq_indexes[key].search(question, top_k=top_k, intent=intent)
+    return held[1].search(question, top_k=top_k, intent=intent)
+
+
+# --------------------------------------------------------------------- #
+# Sessions (`prism.session`): an edit-aware index per workspace, by handle.
+# --------------------------------------------------------------------- #
+@server.tool(name="prism.session_open")
+def prism_session_open(
+    repo_path: str,
+    auto_refresh: bool = True,
+    incremental: bool = True,
+    api_key: str | None = None,
+    ctx: Context | None = None,
+) -> dict[str, Any]:
+    """Open a PRISM session on a workspace you are editing, and return its `session_id`.
+
+    A session owns its own index of the workspace, which follows your edits: after an edit only
+    the edited files and those depending on them are re-indexed, and a file you left unparsable
+    keeps its last parsable version (the answers say so). Pass `session_id` to `prism.change_context`,
+    `prism.blast_radius`, `prism.slice`, `prism.explain` or `prism.ask` to answer from it.
+
+    Args:
+        repo_path: The workspace (absolute path; same sandbox rules as `prism.slice`).
+        auto_refresh: Re-check the workspace for edits before every answer (default). With False,
+            the index moves only on `prism.session_refresh`.
+        incremental: Re-index only what an edit touched (default); False rebuilds fully.
+
+    Returns `{session_id, workspace, files, gated, index_seconds}`. The handle is all the server
+    keeps for you: it works over any transport, stateless HTTP included. Close it with
+    `prism.session_close`.
+    """
+    import time as _time
+    from prism.session import SESSIONS, Session
+    enforce_auth(_authorization_header(ctx), api_key)
+    _validate_repo_path_for_surface(repo_path)
+    root = GraphCache.canonical_path(repo_path)
+    if not os.path.isdir(root):
+        raise MCPError(code=-32001, message=f"repository path does not exist or is not a directory: {root}")
+    t = _time.perf_counter()
+    session = Session.open(root, incremental=incremental)
+    session.auto_refresh = auto_refresh
+    sid = SESSIONS.attach(session)
+    return {"session_id": sid, "workspace": session.workspace, "files": len(session.index.files),
+            "gated": session.index.gated_files(), "index_seconds": round(_time.perf_counter() - t, 3)}
+
+
+@server.tool(name="prism.session_refresh")
+def prism_session_refresh(
+    session_id: str,
+    paths: list[str] | None = None,
+    api_key: str | None = None,
+    ctx: Context | None = None,
+) -> dict[str, Any]:
+    """Tell PRISM you edited the session's workspace: re-index what changed and check the edits.
+
+    Args:
+        session_id: From `prism.session_open`.
+        paths: The workspace-relative files you edited (default: every file whose bytes changed).
+
+    Returns `{changed, gated, rebuilt, seconds, notes}`: the files whose bytes changed, those left
+    unparsable (the index keeps their last parsable version), whether the index was rebuilt, and
+    per edited file what the edit introduced - a syntax error, a name now undefined, an import that
+    no longer resolves, a call that no longer binds to the parameters of the function it calls
+    (`prism.gateway.static_guard`). Nothing is blocked; an empty `notes` means nothing was found.
+    """
+    enforce_auth(_authorization_header(ctx), api_key)
+    if paths is not None and (not isinstance(paths, list) or any(".." in str(p).replace("\\", "/").split("/")
+                                                                  for p in paths)):
+        raise MCPError(code=-32602, message="paths must be a list of workspace-relative paths without '..'")
+    try:
+        return _session(session_id).notify_edit(paths).to_dict()
+    except ValueError as exc:
+        raise MCPError(code=-32602, message=str(exc)) from exc
+
+
+@server.tool(name="prism.session_close")
+def prism_session_close(session_id: str, api_key: str | None = None, ctx: Context | None = None) -> dict[str, Any]:
+    """Close a PRISM session: its index and scratch copy are removed. Returns `{closed}`."""
+    from prism.session import SESSIONS
+    enforce_auth(_authorization_header(ctx), api_key)
+    return {"closed": SESSIONS.close(session_id)}
 
 
 def run_server(transport: str = "stdio", repo_path: str | None = None) -> None:

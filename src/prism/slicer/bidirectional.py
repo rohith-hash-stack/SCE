@@ -63,6 +63,11 @@ class Slice:
     seeds: list[str]
     items: list[SliceItem] = field(default_factory=list)
     frames: list[Frame] = field(default_factory=list)
+    #: `forward_slice`: how many definitions lie within `d_max` (`items` holds the nearest `limit` of them), and how
+    #: many more are reachable past `d_max` - so a caller can say "N of M" and "cut at distance d_max".
+    total: int = 0
+    d_max: float | None = None
+    beyond: int = 0
 
     def files(self) -> list[str]:
         out = []
@@ -320,8 +325,13 @@ def forward_slice(builder, root: str, anchor: str, limit: int = 40, d_max: float
     dist = _dijkstra_path_lengths(g, seeds, d_max)
     for s in seeds:
         dist.pop(s, None)
-    sl = Slice(seeds)
-    sl.items = _items(builder, root, dist, g, set(seeds), limit)
+    sl = Slice(seeds, d_max=d_max)
+    within = _items(builder, root, dist, g, set(seeds), len(dist) + 1)
+    sl.total = len(within)
+    sl.items = within[:limit]
+    reach = _dijkstra_path_lengths(g, seeds, None)          # everything reachable: what the radius leaves out
+    sl.beyond = sum(1 for q in reach if q not in dist and q not in seeds and q in builder.symbol_table
+                    and not q.startswith(("field:", "key:", "reg:", "module:")))
     for it in sl.items:
         it.role = role_of(builder, root, it.qname)
     return sl

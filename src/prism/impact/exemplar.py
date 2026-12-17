@@ -63,6 +63,9 @@ class Exemplar:
     budget: int = DEFAULT_BUDGET
     tokens: int = 0
     considered: int = 0
+    #: the test search behind the test part (`test_search`): tests found, and whether its caller walk was cut
+    tests_found: int = 0
+    tests_cut: bool = False
 
     def covers(self) -> set[str]:
         return {p.kind for p in self.parts}
@@ -131,12 +134,33 @@ def candidates(builder, root: str, anchor: str) -> list[tuple[str, str]]:
     return out[:MAX_CANDIDATES]
 
 
+#: The test search's caller-walk cap (`test_search`): an example needs one test near the code, not all of them.
+TEST_SEARCH_MAX_HOPS = 3
+
+
+@dataclass
+class TestSearch:
+    tests: list[str]
+    found: int               # test functions found (before `limit`)
+    max_hops: int
+    cut: bool                # the caller walk stopped at `max_hops` with callers beyond it
+
+    __test__ = False         # not a pytest class
+
+
 def tests_of(builder, root: str, q: str, limit: int = 3) -> list[str]:
     """Test functions that exercise `q`: transitive callers in test files (nearest first), then test functions whose
-    code uses it (imports aside)."""
-    from prism.packer.candidate_index import upstream_callers_by_hop
+    code uses it (imports aside). `test_search` says how many were found and whether the search was cut."""
+    return test_search(builder, root, q, limit).tests
+
+
+def test_search(builder, root: str, q: str, limit: int = 3, max_hops: int = TEST_SEARCH_MAX_HOPS) -> TestSearch:
+    """`tests_of` with its totals: the tests found within `max_hops` callers (and by direct use), and whether callers
+    exist past the cap, where more tests may be."""
+    from prism.packer.candidate_index import walk_callers
     st = builder.symbol_table
-    walked = upstream_callers_by_hop(builder, q, max_hops=3, include_tests=True)
+    walk = walk_callers(builder, q, max_hops=max_hops, include_tests=True)
+    walked = walk.hops
     out = [t for t, _h in sorted(walked.items(), key=lambda kv: (kv[1], kv[0]))
            if (s := st.get(t)) is not None and builder._in_test_file(s.file) and s.kind in ("function", "method")]
     if len(out) < limit and q in builder.reference_graph:
@@ -144,7 +168,8 @@ def tests_of(builder, root: str, q: str, limit: int = 3) -> list[str]:
             s = st.get(src)
             if s is not None and builder._in_test_file(s.file) and s.kind in ("function", "method") and src not in out:
                 out.append(src)
-    return sorted(out[:12], key=lambda t: (walked.get(t, 9), _size(builder, t), t))[:limit]
+    return TestSearch(sorted(out[:12], key=lambda t: (walked.get(t, 9), _size(builder, t), t))[:limit], len(out),
+                      max_hops, walk.truncated)
 
 
 def _size(builder, q) -> int:
@@ -284,9 +309,10 @@ def _test_bodies(builder) -> list[tuple[str, int, str]]:
     return out
 
 
-def _parts_test(builder, root, q) -> list[tuple[Part, Part]]:
+def _parts_test(builder, root, q, search: TestSearch | None = None) -> list[tuple[Part, Part]]:
     out = []
-    for t in tests_of(builder, root, q) or tests_by_route(builder, root, q):
+    search = search or test_search(builder, root, q)
+    for t in search.tests or tests_by_route(builder, root, q):
         f, (lo, hi) = _rel(builder, root, t)
         body = _lines(builder, t)[lo - 1:hi]
         full = Part("test", f"{f}:{lo}-{hi}", "\n".join(body), count_tokens("\n".join(body)))
@@ -316,7 +342,9 @@ def pack_exemplar(builder, root: str, sibling: str, reason: str = "", budget: in
     options: list[tuple[int, list[Part]]] = [(0, [full_def, short_def])]
     for p in _parts_registration(builder, root, sibling):
         options.append((1, [p]))
-    for full, short in _parts_test(builder, root, sibling):
+    search = test_search(builder, root, sibling)
+    ex.tests_found, ex.tests_cut = search.found, search.cut
+    for full, short in _parts_test(builder, root, sibling, search):
         options.append((2, [full, short]))
     for p in _parts_reexport(builder, root, sibling):
         options.append((3, [p]))
@@ -366,8 +394,14 @@ def render(ex: Exemplar) -> list[str]:
            f"and tests; {ex.tokens} tokens):"]
     for p in ex.parts:
         tag = " (shortened)" if p.compressed else ""
+        note = []
+        if p.kind == "test" and ex.tests_found > 1:
+            note.append(f"1 of {ex.tests_found} found within {TEST_SEARCH_MAX_HOPS} hops")
+        if p.kind == "test" and ex.tests_cut:
+            note.append(f"search cut at hop {TEST_SEARCH_MAX_HOPS}: more tests may reach it")
+        note_text = f" [{'; '.join(note)}]" if note else ""
         if "\n" in p.text or p.kind in ("definition", "test"):
-            out.append(f"  {head[p.kind]}{tag} ({p.where}):")
+            out.append(f"  {head[p.kind]}{tag} ({p.where}){note_text}:")
             out += [f"    {ln}" for ln in p.text.splitlines()]
         else:
             out.append(f"  {head[p.kind]} ({p.where}): {p.text}")

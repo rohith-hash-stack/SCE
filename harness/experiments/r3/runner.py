@@ -298,6 +298,7 @@ def phase1_gateway(gateway, layer) -> None:
     from prism.gateway.static_guard import StaticGuard
     timeout_warning_gateway(gateway, layer)
     layer.route_symbols = True
+    layer.honest_impact = True                 # Option A: the impact line says what its walk covered
     layer.guard = StaticGuard(layer.wi.shadow, is_test=gateway.is_test)     # the index's paths
     gateway.static_guard = layer.static_check
     gateway.delta_status = True

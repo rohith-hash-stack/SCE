@@ -26,7 +26,7 @@ from prism.graph.entry_points import find_entry_points
 from prism.impact.dependencies import CallerReport, Dependency, DependencyAnalyzer
 from prism.impact.groups import GroupIndex, GroupSummary
 from prism.impact.style import Convention, Sibling, siblings, source_of
-from prism.packer.candidate_index import upstream_callers_by_hop
+from prism.packer.candidate_index import UPSTREAM_WALK_MAX_HOPS, walk_callers
 from prism.slicer.tokenizer import count_tokens
 from prism.summaries.digest import CERTAIN, DigestBuilder
 
@@ -40,6 +40,16 @@ MAX_REFERENCES = 40
 #: code and digest, then 2,200 of dependents, in a 4,000-token answer).
 DEPENDENTS_SHARE = 0.40
 ANCHOR_SHARE = 0.30
+#: The package's sections (`ChangeContextBuilder.build(sections=...)`): a caller that reads only some of them gets
+#: only those computed. `anchor` (the code, its digest and its enclosing block) is always computed.
+SECTIONS = ("codebase", "group", "anchor", "callers", "references", "callees", "conventions", "siblings",
+            "caller_code", "impact")
+#: Callers reached only through value uses (`walk_callers(indirect=True)`) listed by name in the impact section.
+INDIRECT_EXAMPLES = 3
+
+
+#: The group of a package built without sections 2, 6 (`sections=`): empty, and not rendered.
+_EMPTY_GROUP = GroupSummary(name="", files=0, functions=0, classes=0)
 
 
 @dataclass
@@ -98,8 +108,15 @@ class ChangeContextBuilder:
         self.b, self.root = builder, os.path.abspath(repo_root)
         self.entries = entries if entries is not None else find_entry_points(builder)
         self.digests = DigestBuilder(builder, self.entries)
-        self.groups = GroupIndex(builder, self.root, self.entries)
+        self._groups = None
         self.deps = DependencyAnalyzer(builder, self.digests, self.root)
+
+    @property
+    def groups(self) -> GroupIndex:
+        """The directory groups, built on first use (only sections 1, 2 and 6 read them)."""
+        if self._groups is None:
+            self._groups = GroupIndex(self.b, self.root, self.entries)
+        return self._groups
 
     def _neighbours(self, anchor: str) -> set[str]:
         graph = self.b.graph
@@ -175,59 +192,37 @@ class ChangeContextBuilder:
         lines, was_grouped = listing(rows, ctx.file, share, count_tokens, GROUPED_INTRO)
         ctx.dependents_grouped = lines if was_grouped else None
 
-    def build(self, anchor: str, budget_tokens: int = DEFAULT_BUDGET, include_tests: bool = True,
-              visible=None, new_code: str | None = None) -> ChangeContext:
-        """The change context for `anchor`. `visible` (`{file: [(first, last line), ...]}`, None for a whole
-        file) names code the reader already has open - an editor's file, a prompt's excerpt: code entirely
-        inside it is not sent again (a pointer to its lines is), and the freed budget goes to other code.
-        `new_code` (the anchor's proposed new code) adds the calls it breaks, checked call site by call site,
-        at the top; it is outside the budget (it never displaces callers' code).
-        Without `visible` and `new_code` the package is unchanged (version 1)."""
+    def impact(self, anchor: str, include_tests: bool = True, max_hops: int = UPSTREAM_WALK_MAX_HOPS) -> dict:
+        """Section 8: the transitive callers within `max_hops` (by hop), whether the walk was cut there and how many
+        callers and tests lie past the cut, the callers reached only through value uses (`partial(...)`, a
+        registration call, a dispatch table), and - for a definition with no static caller - the cues that it runs
+        anyway (`prism.impact.reachability`) or that none was found."""
         b = self.b
-        sym = b.symbol_table.get(anchor)
-        if sym is None or b.def_node(anchor) is None:
-            raise KeyError(anchor)
-        view = self._visible(visible)
-
-        def seen(qname: str) -> bool:
-            s = b.symbol_table.get(qname)
-            if s is None:
-                return False
-            lo, hi = s.line_range
-            return any(a <= lo and hi <= z for a, z in view.get(_rel(s.file, self.root), ()))
-        group = self.groups.summary(self.groups.of(anchor), self.digests)
-        callers = [r for r in self.deps.callers(anchor) if include_tests or not r.is_test]
-        ctx = ChangeContext(
-            anchor=anchor, file=_rel(sym.file, self.root), lines=tuple(sym.line_range), language=str(sym.language_id),
-            codebase=self.groups.codebase(), group=group,
-            anchor_code=source_of(b, anchor), anchor_digest=self.digests.digest(anchor).render(header=False),
-            callers=callers, callees=self.deps.callees(anchor), conventions=group.conventions,
-            siblings=[Sibling(s.qname, _rel(s.file, self.root), s.lines, s.reason, s.code)
-                      for s in siblings(b, anchor, self.groups.of, exclude=self._neighbours(anchor),
-                                        k=2 if not view else 12) if not seen(s.qname)][:2])
-        self._enclosing(ctx, anchor)
-        if view:
-            ctx.anchor_in_view = seen(anchor)
-            if ctx.anchor_in_view:
-                ctx.anchor_code = ""
-                ctx.in_view.append((anchor, ctx.file, ctx.lines))
-        walked = upstream_callers_by_hop(b, anchor, include_tests=include_tests)
+        walk = walk_callers(b, anchor, max_hops=max_hops, include_tests=include_tests, count_beyond=True,
+                            indirect=True)
+        walked = walk.hops
         by_hop: dict[int, int] = {}
         for _q, hop in walked.items():
             by_hop[hop] = by_hop.get(hop, 0) + 1
         tests = sorted((q for q in walked if (s := b.symbol_table.get(q)) is not None and b._in_test_file(s.file)),
                        key=lambda q: (walked[q], q))  # the most direct tests first
-        ctx.impact = {"transitive_callers": len(walked), "by_hop": dict(sorted(by_hop.items())),
-                      "tests": tests[:20], "tests_total": len(tests),
-                      "entry_points_reached": sorted(q for q in walked if q in self.entries)[:10]}
-        from prism.graph.references import references_to
-        refs = references_to(b, anchor, include_tests=include_tests, skip={r.caller for r in callers})
-        ctx.references_total = len(refs)
-        all_refs = [{**r, "file": _rel(r["file"], self.root) if r["file"] else None} for r in refs]
-        ctx.references = all_refs[:MAX_REFERENCES]
-        self._fit_anchor(ctx, anchor, budget_tokens)
-        self._fit_dependents(ctx, all_refs, budget_tokens)
-        # callers' code under the budget: certain callers first, nearest code first
+        indirect = sorted(walk.indirect, key=lambda q: (walk.indirect[q], q))
+        out = {"transitive_callers": len(walked), "by_hop": dict(sorted(by_hop.items())),
+               "tests": tests[:20], "tests_total": len(tests),
+               "entry_points_reached": sorted(q for q in walked if q in self.entries)[:10],
+               "max_hops": max_hops, "truncated": walk.truncated, "beyond": walk.beyond,
+               "beyond_tests": walk.beyond_tests,
+               "indirect_callers": len(indirect), "indirect_examples": indirect[:INDIRECT_EXAMPLES],
+               "indirect_tests": sum(1 for q in indirect if (s := b.symbol_table.get(q)) is not None
+                                     and b._in_test_file(s.file))}
+        if not walked:
+            from prism.impact.reachability import indirect_cues
+            out["reachability"] = [c.to_dict() for c in indirect_cues(b, self.root, anchor)]
+        return out
+
+    def _caller_code(self, ctx, callers, view, seen, budget_tokens: int) -> None:
+        """Section 7: callers' code under the budget, certain callers first, nearest code first."""
+        b = self.b
         spent = count_tokens(render(ctx))
         omitted = 0
         for report in callers:
@@ -250,6 +245,71 @@ class ChangeContextBuilder:
                 omitted += 1
         if omitted:
             ctx.omitted["callers without code or digest (over budget)"] = omitted
+
+    def build(self, anchor: str, budget_tokens: int = DEFAULT_BUDGET, include_tests: bool = True,
+              visible=None, new_code: str | None = None, sections=None,
+              max_hops: int = UPSTREAM_WALK_MAX_HOPS) -> ChangeContext:
+        """The change context for `anchor`. `visible` (`{file: [(first, last line), ...]}`, None for a whole
+        file) names code the reader already has open - an editor's file, a prompt's excerpt: code entirely
+        inside it is not sent again (a pointer to its lines is), and the freed budget goes to other code.
+        `new_code` (the anchor's proposed new code) adds the calls it breaks, checked call site by call site,
+        at the top; it is outside the budget (it never displaces callers' code).
+        Without `visible` and `new_code` the package is unchanged (version 1).
+
+        `sections` (a subset of `SECTIONS`; None: all) names the sections the caller reads; the others are left
+        empty and not computed. `max_hops` caps the impact section's caller walk, which reports what lies past the
+        cap (`impact["truncated"]`, `impact["beyond"]`) instead of presenting the capped count as the total."""
+        b = self.b
+        sym = b.symbol_table.get(anchor)
+        if sym is None or b.def_node(anchor) is None:
+            raise KeyError(anchor)
+        view = self._visible(visible)
+        want = set(SECTIONS) if sections is None else (set(sections) | {"anchor"})
+        unknown = want - set(SECTIONS)
+        if unknown:
+            raise ValueError(f"unknown change-context sections: {sorted(unknown)}")
+
+        def seen(qname: str) -> bool:
+            s = b.symbol_table.get(qname)
+            if s is None:
+                return False
+            lo, hi = s.line_range
+            return any(a <= lo and hi <= z for a, z in view.get(_rel(s.file, self.root), ()))
+        need_group = bool(want & {"group", "conventions"})
+        group = self.groups.summary(self.groups.of(anchor), self.digests) if need_group else _EMPTY_GROUP
+        need_callers = bool(want & {"callers", "references", "caller_code"})
+        callers = [r for r in self.deps.callers(anchor) if include_tests or not r.is_test] if need_callers else []
+        ctx = ChangeContext(
+            anchor=anchor, file=_rel(sym.file, self.root), lines=tuple(sym.line_range), language=str(sym.language_id),
+            codebase=self.groups.codebase() if "codebase" in want else {}, group=group,
+            anchor_code=source_of(b, anchor), anchor_digest=self.digests.digest(anchor).render(header=False),
+            callers=callers if "callers" in want else [],
+            callees=self.deps.callees(anchor) if "callees" in want else [],
+            conventions=group.conventions if "conventions" in want else [],
+            siblings=[Sibling(s.qname, _rel(s.file, self.root), s.lines, s.reason, s.code)
+                      for s in siblings(b, anchor, self.groups.of, exclude=self._neighbours(anchor),
+                                        k=2 if not view else 12) if not seen(s.qname)][:2]
+            if "siblings" in want else [])
+        self._enclosing(ctx, anchor)
+        if view:
+            ctx.anchor_in_view = seen(anchor)
+            if ctx.anchor_in_view:
+                ctx.anchor_code = ""
+                ctx.in_view.append((anchor, ctx.file, ctx.lines))
+        if "impact" in want:
+            ctx.impact = self.impact(anchor, include_tests=include_tests, max_hops=max_hops)
+        all_refs = []
+        if "references" in want:
+            from prism.graph.references import references_to
+            refs = references_to(b, anchor, include_tests=include_tests, skip={r.caller for r in callers})
+            ctx.references_total = len(refs)
+            all_refs = [{**r, "file": _rel(r["file"], self.root) if r["file"] else None} for r in refs]
+            ctx.references = all_refs[:MAX_REFERENCES]
+        self._fit_anchor(ctx, anchor, budget_tokens)
+        if want & {"callers", "references"}:
+            self._fit_dependents(ctx, all_refs, budget_tokens)
+        if "caller_code" in want:
+            self._caller_code(ctx, callers, view, seen, budget_tokens)
         if new_code is not None:
             from prism.impact.breaks import BreakChecker
             ctx.breaks = BreakChecker(self.deps).check(anchor, new_code, include_tests=include_tests)
@@ -347,7 +407,17 @@ def render(ctx: ChangeContext) -> str:
         out += render_breaks(ctx.breaks).rstrip("\n").split("\n") + [""]
 
     cb = ctx.codebase
-    out += ["## 1. Codebase", f"{cb['functions']} functions in {cb['groups']} directories; "
+    if cb:
+        out += _render_codebase(cb)
+    g = ctx.group
+    if g is not _EMPTY_GROUP:
+        out += _render_group(g)
+    out += _render_rest(ctx, fence, g)
+    return "\n".join(out) + "\n"
+
+
+def _render_codebase(cb: dict) -> list[str]:
+    out = ["## 1. Codebase", f"{cb['functions']} functions in {cb['groups']} directories; "
             f"{cb['entry_points']} registered entry points; languages: "
             + ", ".join(f"{k} {v}" for k, v in cb["languages"].items()), "",
             "Largest directories (functions, entry points):"]
@@ -355,9 +425,11 @@ def render(ctx: ChangeContext) -> str:
     if cb["flows"]:
         out += ["", "Strongest calls between directories:"]
         out += [f"- `{u}` -> `{v}`: {n} calls" for u, v, n in cb["flows"]]
+    return out + [""]
 
-    g = ctx.group
-    out += ["", f"## 2. Group `{g.name}`", f"{g.functions} functions, {g.classes} classes in {g.files} files."]
+
+def _render_group(g) -> list[str]:
+    out = [f"## 2. Group `{g.name}`", f"{g.functions} functions, {g.classes} classes in {g.files} files."]
     if g.entry_points:
         out.append("Entry points: " + ", ".join(f"`{q}`" for q in g.entry_points))
     if g.api:
@@ -366,8 +438,11 @@ def render(ctx: ChangeContext) -> str:
         out.append("Depends on: " + ", ".join(f"`{q}` ({n} calls)" for q, n in g.depends_on))
     if g.used_by:
         out.append("Used by: " + ", ".join(f"`{q}` ({n} calls)" for q, n in g.used_by))
+    return out + [""]
 
-    out += ["", "## 3. Anchor"]
+
+def _render_rest(ctx: ChangeContext, fence: str, g) -> list[str]:
+    out = ["## 3. Anchor"]
     if ctx.anchor_in_view:
         out.append(f"Code: already in view ({ctx.file}, lines {ctx.lines[0]}-{ctx.lines[1]}).")
     elif ctx.anchor_outlined_lines:
@@ -406,7 +481,7 @@ def render(ctx: ChangeContext) -> str:
 
     out += ["", "## 6. Style to follow"]
     if ctx.conventions:
-        out.append(f"Conventions in `{g.name}`:")
+        out.append(f"Conventions in `{g.name}`:" if g is not _EMPTY_GROUP else "Conventions of its directory:")
         out += [f"- {c.text}" for c in ctx.conventions]
     for s in ctx.siblings:
         out += ["", f"Sibling `{s.qname}` ({s.file}:{s.lines[0]}; {s.reason}):", f"```{fence}", s.code, "```"]
@@ -423,14 +498,44 @@ def render(ctx: ChangeContext) -> str:
 
     imp = ctx.impact
     if imp:
-        out += ["", "## 8. Wider impact",
-                f"{imp['transitive_callers']} transitive callers; by distance: "
-                + ", ".join(f"{h} hop{'s' if h != 1 else ''}: {n}" for h, n in imp["by_hop"].items())]
-        if imp["entry_points_reached"]:
-            out.append("Entry points reached: " + ", ".join(f"`{q}`" for q in imp["entry_points_reached"]))
-        if imp["tests_total"]:
-            out.append(f"Tests that reach it ({imp['tests_total']}): " + ", ".join(f"`{q}`" for q in imp["tests"])
-                       + (" ..." if imp["tests_total"] > len(imp["tests"]) else ""))
+        out += ["", "## 8. Wider impact"] + impact_lines(imp)
     if ctx.omitted:
         out += ["", "Omitted: " + ", ".join(f"{n} {k}" for k, n in ctx.omitted.items())]
-    return "\n".join(out) + "\n"
+    return out
+
+
+def _hops(by_hop: dict) -> str:
+    return ", ".join(f"{h} hop{'s' if str(h) != '1' else ''}: {n}" for h, n in
+                     sorted(by_hop.items(), key=lambda kv: int(kv[0])))
+
+
+def impact_lines(imp: dict) -> list[str]:
+    """Section 8 in words that say what the walk covered: the callers within its cap, the cut and what lies past it,
+    the callers reached only through value uses, and - with no static caller - why it may still run."""
+    from prism.impact.reachability import Cue, no_static_path_lines
+    n, cap = imp["transitive_callers"], imp.get("max_hops")
+    within = f" within {cap} hops" if cap is not None else ""
+    if n:
+        out = [f"{n} static transitive caller{'s' if n != 1 else ''}{within}; by distance: {_hops(imp['by_hop'])}"]
+    else:
+        out = ["0 static callers (no call to it, direct or transitive, in the index)."]
+    if imp.get("truncated"):
+        beyond, bt = imp.get("beyond", 0), imp.get("beyond_tests")
+        out.append(f"Cut at hop {cap}: {beyond} more caller{'s' if beyond != 1 else ''} beyond it"
+                   + (f" ({bt} of them tests)" if bt else "") + ", not listed - the counts here are not the total.")
+    if imp.get("indirect_callers"):
+        k, kt = imp["indirect_callers"], imp.get("indirect_tests", 0)
+        out.append(f"+{k} more reached through value uses (`partial(...)`, a registration call, a dispatch table)"
+                   + (f", {kt} of them tests" if kt else "") + ", e.g. "
+                   + ", ".join(f"`{q}`" for q in imp.get("indirect_examples", [])) + ".")
+    if not n:
+        cues = [Cue(**c) for c in imp.get("reachability") or []]
+        if "reachability" in imp:
+            out += no_static_path_lines(cues, indent="")
+    if imp.get("entry_points_reached"):
+        out.append("Entry points reached: " + ", ".join(f"`{q}`" for q in imp["entry_points_reached"]))
+    if imp.get("tests_total"):
+        cut = f" within {cap} hops" if imp.get("truncated") else ""
+        out.append(f"Tests that reach it{cut} ({imp['tests_total']}): " + ", ".join(f"`{q}`" for q in imp["tests"])
+                   + (" ..." if imp["tests_total"] > len(imp["tests"]) else ""))
+    return out

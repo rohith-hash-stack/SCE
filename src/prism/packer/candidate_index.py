@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import re
 from collections import deque
+from dataclasses import dataclass, field
 
 from prism.graph.concrete_builder import ConcreteGraphBuilder
 from prism.packer.blast_radius import compute_upstream_callers
@@ -229,7 +230,8 @@ def _combined_hop_scope_filtered(
 
 
 def _upstream_walk(
-    builder: ConcreteGraphBuilder, seed_id: str, max_hops: int = UPSTREAM_WALK_MAX_HOPS, include_tests: bool = False
+    builder: ConcreteGraphBuilder, seed_id: str, max_hops: int = UPSTREAM_WALK_MAX_HOPS, include_tests: bool = False,
+    _beyond: set | None = None,
 ) -> dict[str, int]:
     """`{caller: hop}` for every transitive caller of `seed_id` within
     `max_hops`, breadth-first over `CALLS`/`INSTANTIATES` in-edges of the
@@ -257,7 +259,14 @@ def _upstream_walk(
             if relation not in _UPSTREAM_RELATIONS:
                 continue
             step = 0 if relation == "ENCLOSES" else 1
-            if depth + step > max_hops or hops.get(pred, max_hops + 1) <= depth + step:
+            if depth + step > max_hops:
+                if _beyond is not None and pred not in hops:
+                    info = builder.symbol_table.get(pred)
+                    if info is not None and info.kind in ("function", "method") and (
+                            allow_tests or not _is_test_code(builder, info)):
+                        _beyond.add(pred)          # a caller one step past the cap: the walk was cut
+                continue
+            if hops.get(pred, max_hops + 1) <= depth + step:
                 continue
             info = builder.symbol_table.get(pred)
             if info is None or info.kind not in ("function", "method"):
@@ -296,8 +305,112 @@ def upstream_callers_by_hop(
     """Every transitive caller of `seed_id` within `max_hops` with its hop
     count - the walk blast-radius mode builds its caller rows from, with no
     token budget applied. Test code is included by default here: for "which
-    tests does this change affect?" the tests are the answer."""
+    tests does this change affect?" the tests are the answer.
+
+    The result alone cannot say whether callers exist past `max_hops`; a
+    caller that reports a count uses `walk_callers`, which does."""
     return _upstream_walk(builder, seed_id, max_hops=max_hops, include_tests=include_tests)
+
+
+#: `walk_callers(count_beyond=True)`: how far the uncapped count goes. A
+#: ceiling on depth only (the walk is breadth-first over a finite graph).
+CALLER_COUNT_CEILING_HOPS = 64
+#: Reference kinds through which a function can be run without a call to it
+#: in the graph: passed, stored or returned as a value (`partial(f, ...)`,
+#: `converter.register_hook(T, f)`, a `{"key": f}` dispatch table).
+VALUE_REFERENCE_KINDS = ("value",)
+
+
+@dataclass
+class CallerWalk:
+    """The transitive callers of a symbol, and whether that list is all of them.
+
+    - `hops`: `{caller: hop}` for every caller within `max_hops` (what
+      `upstream_callers_by_hop` returns).
+    - `truncated`: a caller exists past `max_hops` - the count is a floor.
+    - `beyond` / `beyond_tests`: how many callers (tests) lie past the cap,
+      when counted (`count_beyond=True`); else `beyond` is the number seen
+      one hop past it (a lower bound) and `beyond_tests` is None.
+    - `indirect`: callers reached only through a value use of the symbol or of
+      one of its callers (`partial(f)`, a registration call, a dispatch table),
+      `{caller: hop}`, within `max_hops`; empty unless `indirect=True`.
+    """
+    hops: dict[str, int]
+    max_hops: int
+    truncated: bool = False
+    beyond: int = 0
+    beyond_tests: int | None = None
+    counted: bool = False
+    indirect: dict[str, int] = field(default_factory=dict)
+
+    def __len__(self) -> int:
+        return len(self.hops)
+
+
+def _value_users(builder: ConcreteGraphBuilder, node: str) -> list[str]:
+    """Definitions (functions, methods) that use `node` as a value: the reference graph's `value` edges."""
+    g = getattr(builder, "reference_graph", None)
+    if g is None or node not in g:
+        return []
+    out = []
+    for src, _dst, e in g.in_edges(node, data=True):
+        if not set(e.get("ref_kinds") or ()) & set(VALUE_REFERENCE_KINDS):
+            continue
+        info = builder.symbol_table.get(src)
+        if info is not None and info.kind in ("function", "method"):
+            out.append(src)
+    return sorted(out)
+
+
+def walk_callers(
+    builder: ConcreteGraphBuilder, seed_id: str, max_hops: int = UPSTREAM_WALK_MAX_HOPS, include_tests: bool = True,
+    count_beyond: bool = False, indirect: bool = False,
+) -> CallerWalk:
+    """`upstream_callers_by_hop` with an explicit cap and what lies past it (`CallerWalk`).
+
+    `count_beyond` walks on past the cap (up to `CALLER_COUNT_CEILING_HOPS`) to count, without listing, the callers
+    and tests the capped list leaves out. `indirect` adds the callers reached through value uses: from the seed and
+    each caller, the functions that pass, store or return it (`_value_users`), and their callers in turn, each one
+    hop further. Those are kept apart (`indirect`), never mixed into `hops`."""
+    frontier: set[str] = set()
+    hops = _upstream_walk(builder, seed_id, max_hops=max_hops, include_tests=include_tests, _beyond=frontier)
+    beyond = {p for p in frontier if p not in hops and p != seed_id}
+    walk = CallerWalk(hops=hops, max_hops=max_hops, truncated=bool(beyond), beyond=len(beyond))
+    if count_beyond and walk.truncated:
+        allh = _upstream_walk(builder, seed_id, max_hops=max(max_hops, CALLER_COUNT_CEILING_HOPS),
+                              include_tests=include_tests)
+        rest = [q for q in allh if q not in hops]
+        walk.beyond = len(rest)
+        walk.beyond_tests = sum(1 for q in rest if (s := builder.symbol_table.get(q)) is not None
+                                and _is_test_code(builder, s))
+        walk.counted = True
+    elif count_beyond:
+        walk.beyond, walk.beyond_tests, walk.counted = 0, 0, True
+    if indirect:
+        reached = dict(hops)
+        reached[seed_id] = 0
+        queue = deque(sorted([seed_id, *hops], key=lambda q: (reached[q], q)))
+        while queue:
+            node = queue.popleft()
+            depth = reached[node]
+            if depth >= max_hops:
+                continue
+            for user in _value_users(builder, node):
+                if user in reached or user == seed_id:
+                    continue
+                info = builder.symbol_table.get(user)
+                if info is None or (not include_tests and _is_test_code(builder, info)):
+                    continue
+                reached[user] = depth + 1
+                walk.indirect[user] = depth + 1
+                queue.append(user)
+                for caller, h in _upstream_walk(builder, user, max_hops=max_hops - depth - 1,
+                                                include_tests=include_tests).items():
+                    if caller not in reached:
+                        reached[caller] = depth + 1 + h
+                        walk.indirect[caller] = depth + 1 + h
+                        queue.append(caller)
+    return walk
 
 
 def _interleave_within_budget(

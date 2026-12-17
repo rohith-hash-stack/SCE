@@ -56,6 +56,9 @@ class RepoContext:
     #: parsed sources plus merged runtime state every derived cache is keyed
     #: on (`prism.traversal._cache_keys`). The disk may move on; this does not.
     snapshot_signature: str = ""
+    #: Per-index services the tools build once and reuse across calls for this builder (the change-context builder,
+    #: the question index). A new index (a reindex, a session refresh) is a new context, so they never go stale.
+    services: dict = field(default_factory=dict, repr=False, compare=False)
 
     @property
     def symbol_table(self):
