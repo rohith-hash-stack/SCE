@@ -1,0 +1,37 @@
+diff --git a/src/werkzeug/wsgi.py b/src/werkzeug/wsgi.py
+index 900d80e4cb7124fdfbb2ed237c55f6251225a1ee..1c74d76c28bb4ff5186528aaf6b69981402ed4bf 100644
+--- a/src/werkzeug/wsgi.py
++++ b/src/werkzeug/wsgi.py
+@@ -206,18 +206,6 @@ def _get_input_stream(
+     return stream
+ 
+ 
+-def get_path_info(environ: WSGIEnvironment) -> str:
+-    """Return ``PATH_INFO`` from  the WSGI environment.
+-
+-    :param environ: WSGI environment to get the path from.
+-
+-    .. versionchanged:: 3.0
+-        The ``charset`` and ``errors`` parameters were removed.
+-
+-    .. versionadded:: 0.9
+-    """
+-    path: bytes = environ.get("PATH_INFO", "").encode("latin1")
+-    return path.decode(errors="replace")
+ 
+ 
+ class ClosingIterator:
+diff --git a/tests/test_wsgi.py b/tests/test_wsgi.py
+index 28f2aa4dc20c7f23a33c0a24056e285df8bd32d2..7e2ab69fa00f115c9a600a3536713abcb61315e4 100644
+--- a/tests/test_wsgi.py
++++ b/tests/test_wsgi.py
+@@ -74,7 +74,8 @@ def test_get_host_validate_trusted_hosts():
+ 
+ def test_path_info_and_script_name_fetching():
+     env = create_environ("/\N{SNOWMAN}", "http://example.com/\N{COMET}/")
+-    assert wsgi.get_path_info(env) == "/\N{SNOWMAN}"
++    # get_path_info was removed; test the underlying behavior directly
++    assert env["PATH_INFO"].encode().decode("utf-8") == "/\N{SNOWMAN}"
+ 
+ 
+ def test_limited_stream():

@@ -1,0 +1,162 @@
+diff --git a/src/fastmcp/server/providers/base.py b/src/fastmcp/server/providers/base.py
+index 03c00a8a25b48482c4c9fd59374f8304fdf16fd8..8dbc288771b76bd84a7862c969189220fca5b54f 100644
+--- a/src/fastmcp/server/providers/base.py
++++ b/src/fastmcp/server/providers/base.py
+@@ -45,7 +45,7 @@ from fastmcp.utilities.components import FastMCPComponent
+ from fastmcp.utilities.versions import VersionSpec, version_sort_key
+ 
+ if TYPE_CHECKING:
+-    from fastmcp.server.transforms import Transform
++    from fastmcp.server.transforms import TransformImpl
+ 
+ 
+ class Provider:
+diff --git a/src/fastmcp/server/providers/wrapped_provider.py b/src/fastmcp/server/providers/wrapped_provider.py
+index 4f5c0df92b851a8ce1595d1a561cb6bdd41cf08e..2ef2a4ebb3ab24e9d82196ce2301f156810ef57c 100644
+--- a/src/fastmcp/server/providers/wrapped_provider.py
++++ b/src/fastmcp/server/providers/wrapped_provider.py
+@@ -17,7 +17,7 @@ if TYPE_CHECKING:
+     from fastmcp.prompts.prompt import Prompt
+     from fastmcp.resources.resource import Resource
+     from fastmcp.resources.template import ResourceTemplate
+-    from fastmcp.server.transforms import Transform
++    from fastmcp.server.transforms import TransformImpl
+     from fastmcp.tools.tool import Tool
+     from fastmcp.utilities.components import FastMCPComponent
+ 
+diff --git a/src/fastmcp/server/transforms/__init__.py b/src/fastmcp/server/transforms/__init__.py
+index 63225854aed24e7d342bd3738d2c2ae50e2e8ab2..c8da217e0de39789d9958f9aa96c9bf8e124afd0 100644
+--- a/src/fastmcp/server/transforms/__init__.py
++++ b/src/fastmcp/server/transforms/__init__.py
+@@ -65,7 +65,7 @@ class GetPromptNext(Protocol):
+     ) -> Awaitable[Prompt | None]: ...
+ 
+ 
+-class Transform:
++class TransformImpl:
+     """Base class for component transformations.
+ 
+     List operations use a pure function pattern: transforms receive sequences
+@@ -74,7 +74,7 @@ class Transform:
+ 
+     Example:
+         ```python
+-        class MyTransform(Transform):
++        class MyTransform(TransformImpl):
+             async def list_tools(self, tools):
+                 return [transform(t) for t in tools]  # Transform sequence
+ 
+diff --git a/src/fastmcp/server/transforms/enabled.py b/src/fastmcp/server/transforms/enabled.py
+index faf9aeaaad74a18bf986d0f230e1293d3f08f294..f70c97f981368b02691fdf00ba2da4c73f9e05b5 100644
+--- a/src/fastmcp/server/transforms/enabled.py
++++ b/src/fastmcp/server/transforms/enabled.py
+@@ -19,7 +19,7 @@ from fastmcp.server.transforms import (
+     GetResourceNext,
+     GetResourceTemplateNext,
+     GetToolNext,
+-    Transform,
++    TransformImpl,
+ )
+ from fastmcp.utilities.versions import VersionSpec
+ 
+@@ -36,7 +36,7 @@ _FASTMCP_KEY = "fastmcp"
+ _INTERNAL_KEY = "_internal"
+ 
+ 
+-class Enabled(Transform):
++class Enabled(TransformImpl):
+     """Sets enabled state on matching components.
+ 
+     Does NOT filter inline - just marks components with enabled state.
+diff --git a/src/fastmcp/server/transforms/namespace.py b/src/fastmcp/server/transforms/namespace.py
+index 152d493e5888e07d8d19b417dd9aadd6cef9a7e8..a3592b31f359ea96efa7e3a422c4ca6b9d8afc73 100644
+--- a/src/fastmcp/server/transforms/namespace.py
++++ b/src/fastmcp/server/transforms/namespace.py
+@@ -25,7 +25,7 @@ if TYPE_CHECKING:
+ _URI_PATTERN = re.compile(r"^([^:]+://)(.*?)$")
+ 
+ 
+-class Namespace(Transform):
++class Namespace(TransformImpl):
+     """Prefixes component names with a namespace.
+ 
+     - Tools: name → namespace_name
+diff --git a/src/fastmcp/server/transforms/prompts_as_tools.py b/src/fastmcp/server/transforms/prompts_as_tools.py
+index 83ef30815dfc6c56db43a06adc89e8aa01098953..48bf307e8e7dbd54152f385c7ea4d3ad60ff3b54 100644
+--- a/src/fastmcp/server/transforms/prompts_as_tools.py
++++ b/src/fastmcp/server/transforms/prompts_as_tools.py
+@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Annotated, Any
+ 
+ from mcp.types import TextContent
+ 
+-from fastmcp.server.transforms import GetToolNext, Transform
++from fastmcp.server.transforms import GetToolNext, TransformImpl
+ from fastmcp.tools.tool import Tool
+ from fastmcp.utilities.versions import VersionSpec
+ 
+@@ -32,7 +32,7 @@ if TYPE_CHECKING:
+ # Note: FastMCP imported inside tools to avoid circular import
+ 
+ 
+-class PromptsAsTools(Transform):
++class PromptsAsTools(TransformImpl):
+     """Transform that adds tools for listing and getting prompts.
+ 
+     Generates two tools:
+diff --git a/src/fastmcp/server/transforms/resources_as_tools.py b/src/fastmcp/server/transforms/resources_as_tools.py
+index 00fc43822bb913a24b52cf9aee971ffc7a5a7102..e8d6beffe31209e6f195ee6c277e4e7fac9bfa21 100644
+--- a/src/fastmcp/server/transforms/resources_as_tools.py
++++ b/src/fastmcp/server/transforms/resources_as_tools.py
+@@ -21,7 +21,7 @@ import json
+ from collections.abc import Sequence
+ from typing import TYPE_CHECKING, Annotated, Any
+ 
+-from fastmcp.server.transforms import GetToolNext, Transform
++from fastmcp.server.transforms import GetToolNext, TransformImpl
+ from fastmcp.tools.tool import Tool
+ from fastmcp.utilities.versions import VersionSpec
+ 
+@@ -29,7 +29,7 @@ if TYPE_CHECKING:
+     from fastmcp.server.providers.base import Provider
+ 
+ 
+-class ResourcesAsTools(Transform):
++class ResourcesAsTools(TransformImpl):
+     """Transform that adds tools for listing and reading resources.
+ 
+     Generates two tools:
+diff --git a/src/fastmcp/server/transforms/tool_transform.py b/src/fastmcp/server/transforms/tool_transform.py
+index ed58788daa15162a3e405baf4aab28ab97b5a29c..9d71e3a6ea6cc2cd74d8cf6182760f2846f9a71e 100644
+--- a/src/fastmcp/server/transforms/tool_transform.py
++++ b/src/fastmcp/server/transforms/tool_transform.py
+@@ -5,7 +5,7 @@ from __future__ import annotations
+ from collections.abc import Sequence
+ from typing import TYPE_CHECKING
+ 
+-from fastmcp.server.transforms import GetToolNext, Transform
++from fastmcp.server.transforms import GetToolNext, TransformImpl
+ from fastmcp.tools.tool_transform import ToolTransformConfig
+ from fastmcp.utilities.versions import VersionSpec
+ 
+@@ -13,7 +13,7 @@ if TYPE_CHECKING:
+     from fastmcp.tools.tool import Tool
+ 
+ 
+-class ToolTransform(Transform):
++class ToolTransform(TransformImpl):
+     """Applies tool transformations to modify tool schemas.
+ 
+     Wraps ToolTransformConfig to apply argument renames, schema changes,
+diff --git a/src/fastmcp/server/transforms/version_filter.py b/src/fastmcp/server/transforms/version_filter.py
+index d49928cd04ef5380d0fd48f853c9ead959f7c4f8..ef4545adc40d822aa2d3eac7c5f7ad791d2166c4 100644
+--- a/src/fastmcp/server/transforms/version_filter.py
++++ b/src/fastmcp/server/transforms/version_filter.py
+@@ -21,7 +21,7 @@ if TYPE_CHECKING:
+     from fastmcp.tools.tool import Tool
+ 
+ 
+-class VersionFilter(Transform):
++class VersionFilter(TransformImpl):
+     """Filters components by version range.
+ 
+     When applied to a provider or server, only components within the version

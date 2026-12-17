@@ -1,0 +1,176 @@
+diff --git a/src/cattrs/_compat.py b/src/cattrs/_compat.py
+index 45ed2e526cc8fddb844542e9e695055e2f908631..56cb30be7b374034420eac6ef23ab73d32d8133a 100644
+--- a/src/cattrs/_compat.py
++++ b/src/cattrs/_compat.py
+@@ -122,7 +122,7 @@ def has_with_generic(cls):
+     return has(cls) or has(get_origin(cls))
+ 
+ 
+-def fields(type):
++def fields(*, type):
+     try:
+         return type.__attrs_attrs__
+     except AttributeError:
+diff --git a/src/cattrs/converters.py b/src/cattrs/converters.py
+index 70c19b449fe1b2e3c0f0b43f3b73c21fbbe31e48..c75b267d210810d5eddf4fc0b72632f75025a924 100644
+--- a/src/cattrs/converters.py
++++ b/src/cattrs/converters.py
+@@ -665,7 +665,7 @@ class BaseConverter:
+     # Classes to Python primitives.
+     def unstructure_attrs_asdict(self, obj: Any) -> dict[str, Any]:
+         """Our version of `attrs.asdict`, so we can call back to us."""
+-        attrs = fields(obj.__class__)
++        attrs = fields(type=obj.__class__)
+         dispatch = self._unstructure_func.dispatch
+         rv = self._dict_factory()
+         for a in attrs:
+@@ -676,7 +676,7 @@ class BaseConverter:
+ 
+     def unstructure_attrs_astuple(self, obj: Any) -> tuple[Any, ...]:
+         """Our version of `attrs.astuple`, so we can call back to us."""
+-        attrs = fields(obj.__class__)
++        attrs = fields(type=obj.__class__)
+         dispatch = self._unstructure_func.dispatch
+         res = []
+         for a in attrs:
+@@ -786,7 +786,7 @@ class BaseConverter:
+     def structure_attrs_fromtuple(self, obj: tuple[Any, ...], cl: type[T]) -> T:
+         """Load an attrs class from a sequence (tuple)."""
+         conv_obj = []  # A list of converter parameters.
+-        for a, value in zip(fields(cl), obj):
++        for a, value in zip(fields(type=cl), obj):
+             # We detect the type by the metadata.
+             converted = self._structure_attribute(a, value)
+             conv_obj.append(converted)
+@@ -820,7 +820,7 @@ class BaseConverter:
+         # For public use.
+ 
+         conv_obj = {}  # Start with a fresh dict, to ignore extra keys.
+-        for a in fields(cl):
++        for a in fields(type=cl):
+             try:
+                 val = obj[a.name]
+             except KeyError:
+@@ -1342,7 +1342,7 @@ class Converter(BaseConverter):
+         self, cl: type[T]
+     ) -> Callable[[T], dict[str, Any]]:
+         origin = get_origin(cl)
+-        attribs = fields(origin or cl)
++        attribs = fields(type=origin or cl)
+         if attrs_has(cl) and any(isinstance(a.type, str) for a in attribs):
+             # PEP 563 annotations - need to be resolved.
+             resolve_types(origin or cl)
+@@ -1388,7 +1388,7 @@ class Converter(BaseConverter):
+         self, cl: type[T]
+     ) -> Callable[[Mapping[str, Any], Any], T]:
+         origin = get_origin(cl)
+-        attribs = fields(origin or cl if is_generic(cl) else cl)
++        attribs = fields(type=origin or cl if is_generic(cl) else cl)
+         if attrs_has(cl) and any(isinstance(a.type, str) for a in attribs):
+             # PEP 563 annotations - need to be resolved.
+             resolve_types(origin or cl)
+diff --git a/src/cattrs/disambiguators.py b/src/cattrs/disambiguators.py
+index 451d5768d9cc3d41b639fcb1b0bee8e1b2e8898f..ae695cb45b43662ed1756ff988807e158d4e0e01 100644
+--- a/src/cattrs/disambiguators.py
++++ b/src/cattrs/disambiguators.py
+@@ -74,7 +74,7 @@ def create_default_dis_func(
+         cls_candidates = [
+             {
+                 _overriden_name(at, override.get(at.name)): at
+-                for at in adapted_fields(get_origin(cl) or cl)
++                for at in adapted_fields(cl=get_origin(cl) or cl)
+                 if is_literal(at.type)
+             }
+             for cl, override in zip(classes, overrides)
+@@ -212,7 +212,7 @@ def _usable_attribute_names(
+     res = set()
+     mapping = {}
+ 
+-    for at in adapted_fields(get_origin(cl) or cl):
++    for at in adapted_fields(cl=get_origin(cl) or cl):
+         res.add(n := _overriden_name(at, overrides.get(at.name)))
+         mapping[n] = at.name
+ 
+diff --git a/src/cattrs/gen/__init__.py b/src/cattrs/gen/__init__.py
+index 79d318e189700cac19fc22b004eb88fb06b8838b..e34b43e0abefd9e054a48eaf398915e8e94a1146 100644
+--- a/src/cattrs/gen/__init__.py
++++ b/src/cattrs/gen/__init__.py
+@@ -290,7 +290,7 @@ def make_dict_unstructure_fn(
+         unstructuring.
+     """
+     origin = get_origin(cl)
+-    attrs = adapted_fields(origin or cl)  # type: ignore
++    attrs = adapted_fields(cl=origin or cl)  # type: ignore
+ 
+     mapping = {}
+     if _cattrs_use_alias == "from_converter":
+@@ -819,7 +819,7 @@ def make_dict_structure_fn(
+             mapping = generate_mapping(base, mapping)
+             break
+ 
+-    attrs = adapted_fields(cl)
++    attrs = adapted_fields(cl=cl)
+ 
+     # We keep track of what we're generating to help with recursive
+     # class graphs.
+diff --git a/src/cattrs/gen/typeddicts.py b/src/cattrs/gen/typeddicts.py
+index b12a6d9764de557a0fcaf8f130cfd37ccb276154..87b81ceef0e71c59c30efc647fdaada8ffe38390 100644
+--- a/src/cattrs/gen/typeddicts.py
++++ b/src/cattrs/gen/typeddicts.py
+@@ -60,7 +60,7 @@ def make_dict_unstructure_fn(
+         _linecache_, for easier debugging and better stack traces.
+     """
+     origin = get_origin(cl)
+-    attrs = _adapted_fields(origin or cl)  # type: ignore
++    attrs = _adapted_fields(cl=origin or cl)  # type: ignore
+     req_keys = _required_keys(origin or cl)
+ 
+     mapping = {}
+@@ -302,7 +302,7 @@ def make_dict_structure_fn(
+     lines = []
+     post_lines = []
+ 
+-    attrs = _adapted_fields(cl)
++    attrs = _adapted_fields(cl=cl)
+     req_keys = _required_keys(cl)
+ 
+     allowed_fields = set()
+diff --git a/src/cattrs/preconf/msgspec.py b/src/cattrs/preconf/msgspec.py
+index 0623fda619746a7da46affe9f9410d492e5939a7..977a60aa6fa2ac5952c6981629c1e11db60f6faa 100644
+--- a/src/cattrs/preconf/msgspec.py
++++ b/src/cattrs/preconf/msgspec.py
+@@ -195,10 +195,10 @@ def msgspec_attrs_unstructure_factory(
+     """
+     origin = get_origin(type)
+     base = origin or type
+-    attribs = fields(base)
++    attribs = fields(type=base)
+     if attrs_has(type) and any(isinstance(a.type, str) for a in attribs):
+         resolve_types(type)
+-        attribs = fields(base)
++        attribs = fields(type=base)
+ 
+     if msgspec_skips_private and any(attr.name.startswith("_") for attr in attribs):
+         # Private attributes we have to do ourselves.
+diff --git a/tests/test_factory_hooks.py b/tests/test_factory_hooks.py
+index ed95f3193e5f907f92752204a952744cb8e6170d..2903343bdfabb62c6bf739d25407a0fe8f0ba059 100644
+--- a/tests/test_factory_hooks.py
++++ b/tests/test_factory_hooks.py
+@@ -27,7 +27,7 @@ def test_snake_to_camel(converter_cls):
+         return make_dict_unstructure_fn(
+             type,
+             converter,
+-            **{a.name: override(rename=to_camel_case(a.name)) for a in fields(type)},
++            **{a.name: override(rename=to_camel_case(a.name)) for a in fields(type=type)},
+         )
+ 
+     converter.register_unstructure_hook_factory(has, unstructure_adapt_to_camel_case)
+@@ -45,7 +45,7 @@ def test_snake_to_camel(converter_cls):
+ 
+     def structure_adapt_to_camel_case(type):
+         overrides = {
+-            a.name: override(rename=to_camel_case(a.name)) for a in fields(type)
++            a.name: override(rename=to_camel_case(a.name)) for a in fields(type=type)
+         }
+         return make_dict_structure_fn(type, converter, **overrides)
+ 

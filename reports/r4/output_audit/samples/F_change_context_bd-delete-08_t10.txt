@@ -1,0 +1,275 @@
+# run bd-delete-08__PRISM_GW_C__801, turn 10, prism_change_context {"symbol": "werkzeug._reloader._get_args_for_reloading"}, 3026 tokens, sha ee5acf8316286e3be1f45baaea4448054bbdf7c489290c4aac44d4b834fd7941 (matches the Kaggle log)
+# Change context: `src.werkzeug._reloader._get_args_for_reloading`
+src/werkzeug/_reloader.py, lines 169-225
+
+## 1. Codebase
+1360 functions in 19 directories; 18 registered entry points; languages: python 1338, javascript 22
+
+Largest directories (functions, entry points):
+- `src/werkzeug/datastructures`: 373 functions
+- `src/werkzeug`: 335 functions
+- `src/werkzeug/routing`: 93 functions
+- `src/werkzeug/sansio`: 86 functions
+- `src/werkzeug/debug`: 83 functions
+- `src/werkzeug/wrappers`: 65 functions
+- `src/werkzeug/middleware`: 50 functions
+- `examples`: 45 functions
+- `examples/cupoftee`: 39 functions
+- `examples/simplewiki`: 38 functions
+- `examples/couchy`: 28 functions, 4 entry points
+- `examples/plnt`: 27 functions, 2 entry points
+
+Strongest calls between directories:
+- `src/werkzeug/sansio` -> `src/werkzeug/datastructures`: 53 calls
+- `src/werkzeug` -> `src/werkzeug/datastructures`: 41 calls
+- `src/werkzeug/sansio` -> `src/werkzeug`: 41 calls
+- `src/werkzeug/datastructures` -> `src/werkzeug`: 29 calls
+- `src/werkzeug/wrappers` -> `src/werkzeug`: 27 calls
+- `src/werkzeug` -> `src/werkzeug/sansio`: 18 calls
+- `src/werkzeug/middleware` -> `src/werkzeug`: 14 calls
+- `src/werkzeug/wrappers` -> `src/werkzeug/datastructures`: 12 calls
+- `src/werkzeug/debug` -> `src/werkzeug`: 11 calls
+- `examples` -> `src/werkzeug`: 10 calls
+- `src/werkzeug` -> `src/werkzeug/wrappers`: 9 calls
+- `src/werkzeug/routing` -> `src/werkzeug`: 9 calls
+
+## 2. Group `src/werkzeug`
+335 functions, 76 classes in 14 files.
+Called from other directories (its API): `src.werkzeug.utils.redirect` (11), `src.werkzeug.serving.run_simple` (8), `src.werkzeug.http.dump_header` (4), `src.werkzeug.http.http_date` (4), `src.werkzeug.http.parse_accept_header` (4), `src.werkzeug.http.parse_date` (4), `src.werkzeug.http.parse_etags` (4), `src.werkzeug.http.parse_options_header` (4)
+Depends on: `src/werkzeug/datastructures` (41 calls), `src/werkzeug/sansio` (18 calls), `src/werkzeug/wrappers` (9 calls), `src/werkzeug/debug` (6 calls), `src/werkzeug/middleware` (2 calls), `src/werkzeug/routing` (1 calls)
+Used by: `src/werkzeug/sansio` (41 calls), `src/werkzeug/datastructures` (29 calls), `src/werkzeug/wrappers` (27 calls), `src/werkzeug/middleware` (14 calls), `src/werkzeug/debug` (11 calls), `examples` (10 calls)
+
+## 3. Anchor
+```python
+def _get_args_for_reloading() -> list[str]:
+    """Determine how the script was executed, and return the args needed
+    to execute it again in a new process.
+    """
+    if sys.version_info >= (3, 10):
+        # sys.orig_argv, added in Python 3.10, contains the exact args used to invoke
+        # Python. Still replace argv[0] with sys.executable for accuracy.
+        return [sys.executable, *sys.orig_argv[1:]]
+
+    rv = [sys.executable]
+    py_script = sys.argv[0]
+    args = sys.argv[1:]
+    # Need to look at main module to determine how it was executed.
+    __main__ = sys.modules["__main__"]
+
+    # The value of __package__ indicates how Python was called. It may
+    # not exist if a setuptools script is installed as an egg. It may be
+    # set incorrectly for entry points created with pip on Windows.
+    if getattr(__main__, "__package__", None) is None or (
+        os.name == "nt"
+        and __main__.__package__ == ""
+        and not os.path.exists(py_script)
+        and os.path.exists(f"{py_script}.exe")
+    ):
+        # Executed a file, like "python app.py".
+        py_script = os.path.abspath(py_script)
+
+        if os.name == "nt":
+            # Windows entry points have ".exe" extension and should be
+            # called directly.
+            if not os.path.exists(py_script) and os.path.exists(f"{py_script}.exe"):
+                py_script += ".exe"
+
+            if (
+                os.path.splitext(sys.executable)[1] == ".exe"
+                and os.path.splitext(py_script)[1] == ".exe"
+            ):
+                rv.pop(0)
+
+        rv.append(py_script)
+    else:
+        # Executed a module, like "python -m werkzeug.serving".
+        if os.path.isfile(py_script):
+            # Rewritten by Python from "-m script" to "/path/to/script.py".
+            py_module = t.cast(str, __main__.__package__)
+            name = os.path.splitext(os.path.basename(py_script))[0]
+
+            if name != "__main__":
+                py_module += f".{name}"
+        else:
+            # Incorrectly rewritten by pydevd debugger from "-m script" to "script".
+            py_module = py_script
+
+        rv.extend(("-m", py_module.lstrip(".")))
+
+    rv.extend(args)
+    return rv
+```
+
+Digest (what its code does, line by line):
+```
+L169 parameters () -> list[str]
+when sys.version_info >= (3, 10):
+  L176 return [sys.executable, *sys.orig_argv[1:]]
+L178 rv = [sys.executable]
+L179 py_script = sys.argv[0]
+L180 args = sys.argv[1:]
+L182 __main__ = sys.modules["__main__"]
+L187 dynamic: looks up attribute '__package__' of __main__ by name -> unknown | code: if getattr(__main__, "__package__", None) is None or (
+when getattr(__main__, "__package__", None) is None or ( os.name == "nt" and __main_…:
+  L194 py_script = os.path.abspath(py_script)
+  when os.name == "nt":
+    when not os.path.exists(py_script) and os.path.exists(f"{py_script}.exe"):
+      L200 py_script += ".exe"
+    when os.path.splitext(sys.executable)[1] == ".exe" and os.path.splitext(py_script)[1…:
+      L206 call rv.pop(0) -> ?
+  L208 call rv.append(py_script) -> ?
+when not (getattr(__main__, "__package__", None) is None or ( os.name == "nt" and __main_…):
+  when os.path.isfile(py_script):
+    L213 py_module = t.cast(str, __main__.__package__)
+    L214 name = os.path.splitext(os.path.basename(py_script))[0]
+    when name != "__main__":
+      L217 py_module += f".{name}"
+  when not (os.path.isfile(py_script)):
+    L220 py_module = py_script
+  L222 call rv.extend(("-m", py_module.lstrip("."))) -> ?
+L224 call rv.extend(args) -> ?
+L225 return rv
+```
+
+## 4. Who depends on it
+- `src.werkzeug._reloader.ReloaderLoop.restart_with_reloader` (src/werkzeug/_reloader.py)
+  - L272 result: stores the result in `args`, then passes it to `subprocess.call()`
+
+## 5. What it depends on
+No resolved callee raises, returns nothing or changes state.
+
+## 6. Style to follow
+Conventions in `src/werkzeug`:
+- errors are raised as `ValueError` (14 of 54 raises here)
+- function names are snake_case (269 of 269 multi-word names)
+
+Sibling `src.werkzeug._reloader._find_stat_paths` (src/werkzeug/_reloader.py:68; same file):
+```python
+def _find_stat_paths(
+    extra_files: set[str], exclude_patterns: set[str]
+) -> t.Iterable[str]:
+    """Find paths for the stat reloader to watch. Returns imported
+    module files, Python files under non-system paths. Extra files and
+    Python files under extra directories can also be scanned.
+
+    System paths have to be excluded for efficiency. Non-system paths,
+    such as a project root or ``sys.path.insert``, should be the paths
+    of interest to the user anyway.
+    """
+    paths = set()
+
+    for path in chain(list(sys.path), extra_files):
+        path = os.path.abspath(path)
+
+        if os.path.isfile(path):
+            # zip file on sys.path, or extra file
+            paths.add(path)
+            continue
+
+        parent_has_py = {os.path.dirname(path): True}
+
+        for root, dirs, files in os.walk(path):
+            if (
+                root.startswith(_stat_ignore_scan)
+                or os.path.basename(root) in _ignore_common_dirs
+            ):
+                dirs.clear()
+                continue
+
+            has_py = False
+
+            for name in files:
+                if name.endswith((".py", ".pyc")):
+                    has_py = True
+                    paths.add(os.path.join(root, name))
+
+            # Optimization: stop scanning a directory if neither it nor
+            # its parent contained Python files.
+            if not (has_py or parent_has_py[os.path.dirname(root)]):
+                dirs.clear()
+                continue
+
+            parent_has_py[root] = has_py
+
+    paths.update(_iter_module_paths())
+    _remove_by_pattern(paths, exclude_patterns)
+    return paths
+```
+
+Sibling `src.werkzeug._reloader.WatchdogReloaderLoop.__init__` (src/werkzeug/_reloader.py:314; same file):
+```python
+    def __init__(self, *args: t.Any, **kwargs: t.Any) -> None:
+        from watchdog.events import EVENT_TYPE_CLOSED
+        from watchdog.events import EVENT_TYPE_CREATED
+        from watchdog.events import EVENT_TYPE_DELETED
+        from watchdog.events import EVENT_TYPE_MODIFIED
+        from watchdog.events import EVENT_TYPE_MOVED
+        from watchdog.events import FileSystemEvent
+        from watchdog.events import PatternMatchingEventHandler
+        from watchdog.observers import Observer
+
+        super().__init__(*args, **kwargs)
+        trigger_reload = self.trigger_reload
+
+        class EventHandler(PatternMatchingEventHandler):
+            def dispatch(self, event: FileSystemEvent) -> None:
+                if event.event_type not in {
+                    EVENT_TYPE_CLOSED,
+                    EVENT_TYPE_CREATED,
+                    EVENT_TYPE_DELETED,
+                    EVENT_TYPE_MODIFIED,
+                    EVENT_TYPE_MOVED,
+                }:
+                    # skip events that don't involve changes to the file
+                    return
+
+                super().dispatch(event)
+
+            def on_any_event(self, event: FileSystemEvent) -> None:
+                trigger_reload(event.src_path)
+
+        reloader_name = Observer.__name__.lower()  # type: ignore[attr-defined]
+
+        if reloader_name.endswith("observer"):
+            reloader_name = reloader_name[:-8]
+
+        self.name = f"watchdog ({reloader_name})"
+        self.observer = Observer()
+        extra_patterns = (p for p in self.extra_files if not os.path.isdir(p))
+        self.event_handler = EventHandler(
+            patterns=["*.py", "*.pyc", "*.zip", *extra_patterns],
+            ignore_patterns=[
+                *[f"*/{d}/*" for d in _ignore_common_dirs],
+                *self.exclude_patterns,
+            ],
+        )
+        self.should_reload = threading.Event()
+```
+
+## 7. Callers' code
+`src.werkzeug._reloader.ReloaderLoop.restart_with_reloader` (src/werkzeug/_reloader.py):
+```python
+    def restart_with_reloader(self) -> int:
+        """Spawn a new Python interpreter with the same arguments as the
+        current one, but running the reloader thread.
+        """
+        while True:
+            _log("info", f" * Restarting with {self.name}")
+            args = _get_args_for_reloading()
+            new_environ = os.environ.copy()
+            new_environ["WERKZEUG_RUN_MAIN"] = "true"
+            exit_code = subprocess.call(args, env=new_environ, close_fds=False)
+
+            if exit_code != 3:
+                return exit_code
+```
+
+## 8. Wider impact
+11 transitive callers; by distance: 1 hop: 1, 2 hops: 1, 3 hops: 1, 4 hops: 8
+
+
+PRISM gateway: no change has been made for 10 call(s); 4 of 4 resolved place(s) still use `_get_args_for_reloading` for `src.werkzeug._reloader._get_args_for_reloading`, which is removed. Next:
+  src/werkzeug/_reloader.py:169: def _get_args_for_reloading() -> list[str]:
+  src/werkzeug/_reloader.py:272: args = _get_args_for_reloading()
+  tests/test_serving.py:24: from werkzeug._reloader import _get_args_for_reloading
+  tests/test_serving.py:196: rv = _get_args_for_reloading()

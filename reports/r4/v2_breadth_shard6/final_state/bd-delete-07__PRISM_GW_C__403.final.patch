@@ -1,0 +1,45 @@
+diff --git a/sqlglot/dialects/doris.py b/sqlglot/dialects/doris.py
+index 00636c1cd310cb5ad3b2c5edf3f9236b5fdc58ad..d958c41e332977495db066dfc1941a572a55cbd5 100644
+--- a/sqlglot/dialects/doris.py
++++ b/sqlglot/dialects/doris.py
+@@ -121,7 +121,7 @@ class Doris(MySQL):
+             self._match_text_seq("VALUES")
+ 
+             if self._match_text_seq("LESS", "THAN"):
+-                values = self._parse_partition_bound_values()
++                values = self._parse_wrapped_csv(self._parse_expression)
+                 part_range = self.expression(exp.PartitionRange, this=name, expressions=values)
+                 return self.expression(exp.Partition, expressions=[part_range])
+ 
+diff --git a/sqlglot/dialects/mysql.py b/sqlglot/dialects/mysql.py
+index 8d4054a14aef9d54b7826a0e7e139601fc1dc4c8..7034560e9e7bf163fca25ee3eb62e4f1b7f75998 100644
+--- a/sqlglot/dialects/mysql.py
++++ b/sqlglot/dialects/mysql.py
+@@ -759,13 +759,6 @@ class MySQL(Dialect):
+             self._match_text_seq("PARTITION")
+             name = self._parse_id_var()
+             self._match_text_seq("VALUES", "LESS", "THAN")
+-            values = self._parse_partition_bound_values()
+-
+-            part_range = self.expression(exp.PartitionRange, this=name, expressions=values)
+-            return self.expression(exp.Partition, expressions=[part_range])
+-
+-        def _parse_partition_bound_values(self) -> t.List[exp.Expression]:
+-            """Parse (<values>) and normalize MAXVALUE to exp.var('MAXVALUE')."""
+             values = self._parse_wrapped_csv(self._parse_expression)
+ 
+             if (
+@@ -773,9 +766,11 @@ class MySQL(Dialect):
+                 and isinstance(values[0], exp.Column)
+                 and values[0].name.upper() == "MAXVALUE"
+             ):
+-                return [exp.var("MAXVALUE")]
++                values = [exp.var("MAXVALUE")]
++
++            part_range = self.expression(exp.PartitionRange, this=name, expressions=values)
++            return self.expression(exp.Partition, expressions=[part_range])
+ 
+-            return values
+ 
+         def _parse_partition_list_value(self) -> exp.Partition:
+             """Parse PARTITION <name> VALUES IN (<values>)"""

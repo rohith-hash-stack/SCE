@@ -1,0 +1,56 @@
+diff --git a/src/packaging/specifiers.py b/src/packaging/specifiers.py
+index 3387c9e07628f73c35d35132bf2dd2214a03755e..96b740c2cdd28ab1aa7f7419d0f5c0e159b16847 100644
+--- a/src/packaging/specifiers.py
++++ b/src/packaging/specifiers.py
+@@ -76,13 +76,7 @@ UnparsedVersion = Union[Version, str]
+ UnparsedVersionVar = TypeVar("UnparsedVersionVar", bound=UnparsedVersion)
+ 
+ 
+-def _coerce_version(version: UnparsedVersion) -> Version | None:
+-    if not isinstance(version, Version):
+-        try:
+-            version = Version(version)
+-        except InvalidVersion:
+-            return None
+-    return version
++
+ 
+ 
+ # Operators whose result is just a direct Version comparison, given a parsed
+@@ -394,7 +388,7 @@ class Specifier(BaseSpecifier):
+         if self._spec_version is not None and self._spec_version[0] == version:
+             return self._spec_version[1]
+ 
+-        version_specifier = _coerce_version(version)
++        version_specifier = Version(version)
+         if version_specifier is None:
+             return None
+ 
+@@ -649,8 +643,9 @@ class Specifier(BaseSpecifier):
+         if self._spec[0] == "===":
+             return bool(list(self.filter([item], prereleases=prereleases)))
+ 
+-        parsed = _coerce_version(item)
+-        if parsed is None:
++        try:
++            parsed = Version(item)
++        except InvalidVersion:
+             # Standard operators never match an unparsable input.
+             return False
+ 
+@@ -763,8 +758,13 @@ def _apply_prereleases_filter(
+     return (
+         item
+         for item in matches
+-        if (parsed := _coerce_version(item if key is None else key(item))) is None
+-        or not parsed.is_prerelease
++        if not (lambda item: (
++            try:
++                parsed = Version(item if key is None else key(item))
++            except InvalidVersion:
++                parsed = None
++            parsed is None or parsed.is_prerelease
++        ))(item)
+     )
+ 
+ 

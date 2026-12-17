@@ -1,0 +1,353 @@
+diff --git a/pydantic_ai_slim/pydantic_ai/_a2a.py b/pydantic_ai_slim/pydantic_ai/_a2a.py
+index b6c19718053ec3639f5bdb9c336ad91905cc01e5..570ae6360b35239491a35d65512f4287b1e5be4c 100644
+--- a/pydantic_ai_slim/pydantic_ai/_a2a.py
++++ b/pydantic_ai_slim/pydantic_ai/_a2a.py
+@@ -27,7 +27,7 @@ from pydantic_ai.messages import (
+     VideoUrl,
+ )
+ 
+-from .agent import AbstractAgent, AgentDepsT, OutputDataT
++from .agent import AbstractAgentImpl, AgentDepsT, OutputDataT
+ 
+ # AgentWorker output type needs to be invariant for use in both parameter and return positions
+ WorkerOutputT = TypeVar('WorkerOutputT')
+@@ -60,7 +60,7 @@ except ImportError as _import_error:
+ 
+ @asynccontextmanager
+ async def worker_lifespan(
+-    app: FastA2A, worker: Worker, agent: AbstractAgent[AgentDepsT, OutputDataT]
++    app: FastA2A, worker: Worker, agent: AbstractAgentImpl[AgentDepsT, OutputDataT]
+ ) -> AsyncIterator[None]:
+     """Custom lifespan that runs the worker during application startup.
+ 
+@@ -72,7 +72,7 @@ async def worker_lifespan(
+ 
+ 
+ def agent_to_a2a(
+-    agent: AbstractAgent[AgentDepsT, OutputDataT],
++    agent: AbstractAgentImpl[AgentDepsT, OutputDataT],
+     *,
+     storage: Storage | None = None,
+     broker: Broker | None = None,
+@@ -118,7 +118,7 @@ def agent_to_a2a(
+ class AgentWorker(Worker[list[ModelMessage]], Generic[WorkerOutputT, AgentDepsT]):
+     """A worker that uses an agent to execute tasks."""
+ 
+-    agent: AbstractAgent[AgentDepsT, WorkerOutputT]
++    agent: AbstractAgentImpl[AgentDepsT, WorkerOutputT]
+ 
+     async def run_task(self, params: TaskSendParams) -> None:
+         task = await self.storage.load_task(params['id'])
+diff --git a/pydantic_ai_slim/pydantic_ai/_cli.py b/pydantic_ai_slim/pydantic_ai/_cli.py
+index d8c4cd587aeae48ce62cfbaae41ed3bf6a056c01..506850d6e6b353f820e895dc7abb100245b69f51 100644
+--- a/pydantic_ai_slim/pydantic_ai/_cli.py
++++ b/pydantic_ai_slim/pydantic_ai/_cli.py
+@@ -16,7 +16,7 @@ from typing_inspection.introspection import get_literal_values
+ 
+ from . import __version__
+ from ._run_context import AgentDepsT
+-from .agent import AbstractAgent, Agent
++from .agent import AbstractAgentImpl, Agent
+ from .exceptions import UserError
+ from .messages import ModelMessage, TextPart
+ from .models import KnownModelName, infer_model
+@@ -222,7 +222,7 @@ Special prompts:
+ 
+ async def run_chat(
+     stream: bool,
+-    agent: AbstractAgent[AgentDepsT, OutputDataT],
++    agent: AbstractAgentImpl[AgentDepsT, OutputDataT],
+     console: Console,
+     code_theme: str,
+     prog_name: str,
+@@ -266,7 +266,7 @@ async def run_chat(
+ 
+ 
+ async def ask_agent(
+-    agent: AbstractAgent[AgentDepsT, OutputDataT],
++    agent: AbstractAgentImpl[AgentDepsT, OutputDataT],
+     prompt: str,
+     stream: bool,
+     console: Console,
+diff --git a/pydantic_ai_slim/pydantic_ai/ag_ui.py b/pydantic_ai_slim/pydantic_ai/ag_ui.py
+index b768029418bff0d17b1255e1684fcb62b24b9b18..b439eadf6d750fbd3d3b82ad5076df1b2671b7ee 100644
+--- a/pydantic_ai_slim/pydantic_ai/ag_ui.py
++++ b/pydantic_ai_slim/pydantic_ai/ag_ui.py
+@@ -24,7 +24,7 @@ from typing import (
+ from pydantic import BaseModel, ValidationError
+ 
+ from ._agent_graph import CallToolsNode, ModelRequestNode
+-from .agent import AbstractAgent, AgentRun
++from .agent import AbstractAgentImpl, AgentRun
+ from .exceptions import UserError
+ from .messages import (
+     FunctionToolResultEvent,
+@@ -121,7 +121,7 @@ class AGUIApp(Generic[AgentDepsT, OutputDataT], Starlette):
+ 
+     def __init__(
+         self,
+-        agent: AbstractAgent[AgentDepsT, OutputDataT],
++        agent: AbstractAgentImpl[AgentDepsT, OutputDataT],
+         *,
+         # Agent.iter parameters.
+         output_type: OutputSpec[Any] | None = None,
+@@ -210,7 +210,7 @@ class AGUIApp(Generic[AgentDepsT, OutputDataT], Starlette):
+ 
+ 
+ async def handle_ag_ui_request(
+-    agent: AbstractAgent[AgentDepsT, Any],
++    agent: AbstractAgentImpl[AgentDepsT, Any],
+     request: Request,
+     *,
+     output_type: OutputSpec[Any] | None = None,
+@@ -270,7 +270,7 @@ async def handle_ag_ui_request(
+ 
+ 
+ async def run_ag_ui(
+-    agent: AbstractAgent[AgentDepsT, Any],
++    agent: AbstractAgentImpl[AgentDepsT, Any],
+     run_input: RunAgentInput,
+     accept: str = SSE_CONTENT_TYPE,
+     *,
+diff --git a/pydantic_ai_slim/pydantic_ai/agent/__init__.py b/pydantic_ai_slim/pydantic_ai/agent/__init__.py
+index 2650ac155b91b813448a122b6bab0f0aa725d8c0..aebe9eca9d1b6beaf442a1788db3ac7ddd04ab42 100644
+--- a/pydantic_ai_slim/pydantic_ai/agent/__init__.py
++++ b/pydantic_ai_slim/pydantic_ai/agent/__init__.py
+@@ -69,7 +69,7 @@ from ..toolsets._dynamic import (
+ from ..toolsets.combined import CombinedToolset
+ from ..toolsets.function import FunctionToolset
+ from ..toolsets.prepared import PreparedToolset
+-from .abstract import AbstractAgent, EventStreamHandler, RunOutputDataT
++from .abstract import AbstractAgentImpl, EventStreamHandler, RunOutputDataT
+ from .wrapper import WrapperAgent
+ 
+ if TYPE_CHECKING:
+@@ -86,7 +86,7 @@ __all__ = (
+     'UserPromptNode',
+     'InstrumentationSettings',
+     'WrapperAgent',
+-    'AbstractAgent',
++    'AbstractAgentImpl',
+     'EventStreamHandler',
+ )
+ 
+@@ -97,7 +97,7 @@ NoneType = type(None)
+ 
+ 
+ @dataclasses.dataclass(init=False)
+-class Agent(AbstractAgent[AgentDepsT, OutputDataT]):
++class Agent(AbstractAgentImpl[AgentDepsT, OutputDataT]):
+     """Class for defining "agents" - a way to have a specific type of "conversation" with an LLM.
+ 
+     Agents are generic in the dependency type they take [`AgentDepsT`][pydantic_ai.tools.AgentDepsT]
+diff --git a/pydantic_ai_slim/pydantic_ai/agent/abstract.py b/pydantic_ai_slim/pydantic_ai/agent/abstract.py
+index fe84555652b88d44fe988109a5b7d7138e0ead8f..7ae049f488b3458a30cf4d5221832ee34da8e1b6 100644
+--- a/pydantic_ai_slim/pydantic_ai/agent/abstract.py
++++ b/pydantic_ai_slim/pydantic_ai/agent/abstract.py
+@@ -59,7 +59,7 @@ EventStreamHandler: TypeAlias = Callable[
+ """A function that receives agent [`RunContext`][pydantic_ai.tools.RunContext] and an async iterable of events from the model's streaming response and the agent's execution of tools."""
+ 
+ 
+-class AbstractAgent(Generic[AgentDepsT, OutputDataT], ABC):
++class AbstractAgentImpl(Generic[AgentDepsT, OutputDataT], ABC):
+     """Abstract superclass for [`Agent`][pydantic_ai.agent.Agent], [`WrapperAgent`][pydantic_ai.agent.WrapperAgent], and your own custom agent implementations."""
+ 
+     @property
+@@ -278,7 +278,7 @@ class AbstractAgent(Generic[AgentDepsT, OutputDataT], ABC):
+     ) -> AgentRunResult[Any]:
+         """Synchronously run the agent with a user prompt.
+ 
+-        This is a convenience method that wraps [`self.run`][pydantic_ai.agent.AbstractAgent.run] with `loop.run_until_complete(...)`.
++        This is a convenience method that wraps [`self.run`][pydantic_ai.agent.AbstractAgentImpl.run] with `loop.run_until_complete(...)`.
+         You therefore can't use this method inside async code or if there's an active event loop.
+ 
+         Example:
+@@ -393,7 +393,7 @@ class AbstractAgent(Generic[AgentDepsT, OutputDataT], ABC):
+         As this method will consider the first output matching the `output_type` to be the final output,
+         it will stop running the agent graph and will not execute any tool calls made by the model after this "final" output.
+         If you want to always run the agent graph to completion and stream events and output at the same time,
+-        use [`agent.run()`][pydantic_ai.agent.AbstractAgent.run] with an `event_stream_handler` or [`agent.iter()`][pydantic_ai.agent.AbstractAgent.iter] instead.
++        use [`agent.run()`][pydantic_ai.agent.AbstractAgentImpl.run] with an `event_stream_handler` or [`agent.iter()`][pydantic_ai.agent.AbstractAgentImpl.iter] instead.
+ 
+         Example:
+         ```python
+@@ -755,7 +755,7 @@ class AbstractAgent(Generic[AgentDepsT, OutputDataT], ABC):
+         return isinstance(node, End)
+ 
+     @abstractmethod
+-    async def __aenter__(self) -> AbstractAgent[AgentDepsT, OutputDataT]:
++    async def __aenter__(self) -> AbstractAgentImpl[AgentDepsT, OutputDataT]:
+         raise NotImplementedError
+ 
+     @abstractmethod
+diff --git a/pydantic_ai_slim/pydantic_ai/agent/wrapper.py b/pydantic_ai_slim/pydantic_ai/agent/wrapper.py
+index e53ead8cef472fdf614d062521fe70b58792e9f9..5dce60c39fa55613d36238fc67dc38da592ad5b5 100644
+--- a/pydantic_ai_slim/pydantic_ai/agent/wrapper.py
++++ b/pydantic_ai_slim/pydantic_ai/agent/wrapper.py
+@@ -20,16 +20,16 @@ from ..tools import (
+     ToolFuncEither,
+ )
+ from ..toolsets import AbstractToolset
+-from .abstract import AbstractAgent, EventStreamHandler, RunOutputDataT
++from .abstract import AbstractAgentImpl, EventStreamHandler, RunOutputDataT
+ 
+ 
+-class WrapperAgent(AbstractAgent[AgentDepsT, OutputDataT]):
++class WrapperAgent(AbstractAgentImpl[AgentDepsT, OutputDataT]):
+     """Agent which wraps another agent.
+ 
+     Does nothing on its own, used as a base class.
+     """
+ 
+-    def __init__(self, wrapped: AbstractAgent[AgentDepsT, OutputDataT]):
++    def __init__(self, wrapped: AbstractAgentImpl[AgentDepsT, OutputDataT]):
+         self.wrapped = wrapped
+ 
+     @property
+@@ -60,7 +60,7 @@ class WrapperAgent(AbstractAgent[AgentDepsT, OutputDataT]):
+     def toolsets(self) -> Sequence[AbstractToolset[AgentDepsT]]:
+         return self.wrapped.toolsets
+ 
+-    async def __aenter__(self) -> AbstractAgent[AgentDepsT, OutputDataT]:
++    async def __aenter__(self) -> AbstractAgentImpl[AgentDepsT, OutputDataT]:
+         return await self.wrapped.__aenter__()
+ 
+     async def __aexit__(self, *args: Any) -> bool | None:
+diff --git a/pydantic_ai_slim/pydantic_ai/durable_exec/temporal/_agent.py b/pydantic_ai_slim/pydantic_ai/durable_exec/temporal/_agent.py
+index 7ce51c948a7a4e41ea4b06bef9f01edb6513073b..c96b72178316b7ecd41d9746657d4e9b453e52b6 100644
+--- a/pydantic_ai_slim/pydantic_ai/durable_exec/temporal/_agent.py
++++ b/pydantic_ai_slim/pydantic_ai/durable_exec/temporal/_agent.py
+@@ -22,7 +22,7 @@ from pydantic_ai import (
+     usage as _usage,
+ )
+ from pydantic_ai._run_context import AgentDepsT
+-from pydantic_ai.agent import AbstractAgent, AgentRun, AgentRunResult, EventStreamHandler, RunOutputDataT, WrapperAgent
++from pydantic_ai.agent import AbstractAgentImpl, AgentRun, AgentRunResult, EventStreamHandler, RunOutputDataT, WrapperAgent
+ from pydantic_ai.exceptions import UserError
+ from pydantic_ai.models import Model
+ from pydantic_ai.output import OutputDataT, OutputSpec
+@@ -51,7 +51,7 @@ class _EventStreamHandlerParams:
+ class TemporalAgent(WrapperAgent[AgentDepsT, OutputDataT]):
+     def __init__(
+         self,
+-        wrapped: AbstractAgent[AgentDepsT, OutputDataT],
++        wrapped: AbstractAgentImpl[AgentDepsT, OutputDataT],
+         *,
+         name: str | None = None,
+         event_stream_handler: EventStreamHandler[AgentDepsT] | None = None,
+@@ -416,7 +416,7 @@ class TemporalAgent(WrapperAgent[AgentDepsT, OutputDataT]):
+     ) -> AgentRunResult[Any]:
+         """Synchronously run the agent with a user prompt.
+ 
+-        This is a convenience method that wraps [`self.run`][pydantic_ai.agent.AbstractAgent.run] with `loop.run_until_complete(...)`.
++        This is a convenience method that wraps [`self.run`][pydantic_ai.agent.AbstractAgentImpl.run] with `loop.run_until_complete(...)`.
+         You therefore can't use this method inside async code or if there's an active event loop.
+ 
+         Example:
+diff --git a/pydantic_ai_slim/pydantic_ai/messages.py b/pydantic_ai_slim/pydantic_ai/messages.py
+index 1ca176f269182eaa2cd52151b0717d327201d079..d690a5e219d91e234a7974649edce97438ea6e02 100644
+--- a/pydantic_ai_slim/pydantic_ai/messages.py
++++ b/pydantic_ai_slim/pydantic_ai/messages.py
+@@ -590,7 +590,7 @@ _video_format_lookup: dict[str, VideoFormat] = {
+ class UserPromptPart:
+     """A user prompt, generally written by the end user.
+ 
+-    Content comes from the `user_prompt` parameter of [`Agent.run`][pydantic_ai.agent.AbstractAgent.run],
++    Content comes from the `user_prompt` parameter of [`Agent.run`][pydantic_ai.agent.AbstractAgentImpl.run],
+     [`Agent.run_sync`][pydantic_ai.agent.AbstractAgent.run_sync], and [`Agent.run_stream`][pydantic_ai.agent.AbstractAgent.run_stream].
+     """
+ 
+diff --git a/tests/evals/test_llm_as_a_judge.py b/tests/evals/test_llm_as_a_judge.py
+index 2fb8c51a86841bd34be914269b8f087d79d46e9a..cbe910d0b2af89df4f39c0dd8191a412f3cddca0 100644
+--- a/tests/evals/test_llm_as_a_judge.py
++++ b/tests/evals/test_llm_as_a_judge.py
+@@ -75,7 +75,7 @@ async def test_judge_output_mock(mocker: MockerFixture):
+     # Mock the agent run method
+     mock_result = mocker.MagicMock()
+     mock_result.output = GradingOutput(reason='Test passed', pass_=True, score=1.0)
+-    mock_run = mocker.patch('pydantic_ai.agent.AbstractAgent.run', return_value=mock_result)
++    mock_run = mocker.patch('pydantic_ai.agent.AbstractAgentImpl.run', return_value=mock_result)
+ 
+     # Test with string output
+     grading_output = await judge_output('Hello world', 'Content contains a greeting')
+@@ -96,7 +96,7 @@ async def test_judge_output_with_model_settings_mock(mocker: MockerFixture):
+     """Test judge_output function with model_settings and mocked agent."""
+     mock_result = mocker.MagicMock()
+     mock_result.output = GradingOutput(reason='Test passed with settings', pass_=True, score=1.0)
+-    mock_run = mocker.patch('pydantic_ai.agent.AbstractAgent.run', return_value=mock_result)
++    mock_run = mocker.patch('pydantic_ai.agent.AbstractAgentImpl.run', return_value=mock_result)
+ 
+     test_model_settings = ModelSettings(temperature=1)
+ 
+@@ -125,7 +125,7 @@ async def test_judge_input_output_mock(mocker: MockerFixture):
+     # Mock the agent run method
+     mock_result = mocker.MagicMock()
+     mock_result.output = GradingOutput(reason='Test passed', pass_=True, score=1.0)
+-    mock_run = mocker.patch('pydantic_ai.agent.AbstractAgent.run', return_value=mock_result)
++    mock_run = mocker.patch('pydantic_ai.agent.AbstractAgentImpl.run', return_value=mock_result)
+ 
+     # Test with string input and output
+     result = await judge_input_output('Hello', 'Hello world', 'Output contains input')
+@@ -147,7 +147,7 @@ async def test_judge_input_output_binary_content_list_mock(mocker: MockerFixture
+     # Mock the agent run method
+     mock_result = mocker.MagicMock()
+     mock_result.output = GradingOutput(reason='Test passed', pass_=True, score=1.0)
+-    mock_run = mocker.patch('pydantic_ai.agent.AbstractAgent.run', return_value=mock_result)
++    mock_run = mocker.patch('pydantic_ai.agent.AbstractAgentImpl.run', return_value=mock_result)
+ 
+     result = await judge_input_output([image_content, image_content], 'Hello world', 'Output contains input')
+     assert isinstance(result, GradingOutput)
+@@ -171,7 +171,7 @@ async def test_judge_input_output_binary_content_mock(mocker: MockerFixture, ima
+     # Mock the agent run method
+     mock_result = mocker.MagicMock()
+     mock_result.output = GradingOutput(reason='Test passed', pass_=True, score=1.0)
+-    mock_run = mocker.patch('pydantic_ai.agent.AbstractAgent.run', return_value=mock_result)
++    mock_run = mocker.patch('pydantic_ai.agent.AbstractAgentImpl.run', return_value=mock_result)
+ 
+     result = await judge_input_output(image_content, 'Hello world', 'Output contains input')
+     assert isinstance(result, GradingOutput)
+@@ -195,7 +195,7 @@ async def test_judge_input_output_with_model_settings_mock(mocker: MockerFixture
+     """Test judge_input_output function with model_settings and mocked agent."""
+     mock_result = mocker.MagicMock()
+     mock_result.output = GradingOutput(reason='Test passed with settings', pass_=True, score=1.0)
+-    mock_run = mocker.patch('pydantic_ai.agent.AbstractAgent.run', return_value=mock_result)
++    mock_run = mocker.patch('pydantic_ai.agent.AbstractAgentImpl.run', return_value=mock_result)
+ 
+     test_model_settings = ModelSettings(temperature=1)
+ 
+@@ -226,7 +226,7 @@ async def test_judge_input_output_expected_mock(mocker: MockerFixture, image_con
+     # Mock the agent run method
+     mock_result = mocker.MagicMock()
+     mock_result.output = GradingOutput(reason='Test passed', pass_=True, score=1.0)
+-    mock_run = mocker.patch('pydantic_ai.agent.AbstractAgent.run', return_value=mock_result)
++    mock_run = mocker.patch('pydantic_ai.agent.AbstractAgentImpl.run', return_value=mock_result)
+ 
+     # Test with string input and output
+     result = await judge_input_output_expected('Hello', 'Hello world', 'Hello', 'Output contains input')
+@@ -262,7 +262,7 @@ async def test_judge_input_output_expected_with_model_settings_mock(
+     """Test judge_input_output_expected function with model_settings and mocked agent."""
+     mock_result = mocker.MagicMock()
+     mock_result.output = GradingOutput(reason='Test passed with settings', pass_=True, score=1.0)
+-    mock_run = mocker.patch('pydantic_ai.agent.AbstractAgent.run', return_value=mock_result)
++    mock_run = mocker.patch('pydantic_ai.agent.AbstractAgentImpl.run', return_value=mock_result)
+ 
+     test_model_settings = ModelSettings(temperature=1)
+ 
+@@ -396,7 +396,7 @@ async def test_judge_output_expected_mock(mocker: MockerFixture):
+     # Mock the agent run method
+     mock_result = mocker.MagicMock()
+     mock_result.output = GradingOutput(reason='Test passed', pass_=True, score=1.0)
+-    mock_run = mocker.patch('pydantic_ai.agent.AbstractAgent.run', return_value=mock_result)
++    mock_run = mocker.patch('pydantic_ai.agent.AbstractAgentImpl.run', return_value=mock_result)
+ 
+     # Test with string output and expected output
+     result = await judge_output_expected('Hello world', 'Hello', 'Output contains input')
+@@ -418,7 +418,7 @@ async def test_judge_output_expected_with_model_settings_mock(mocker: MockerFixt
+     """Test judge_output_expected function with model_settings and mocked agent."""
+     mock_result = mocker.MagicMock()
+     mock_result.output = GradingOutput(reason='Test passed with settings', pass_=True, score=1.0)
+-    mock_run = mocker.patch('pydantic_ai.agent.AbstractAgent.run', return_value=mock_result)
++    mock_run = mocker.patch('pydantic_ai.agent.AbstractAgentImpl.run', return_value=mock_result)
+ 
+     test_model_settings = ModelSettings(temperature=1)
+ 

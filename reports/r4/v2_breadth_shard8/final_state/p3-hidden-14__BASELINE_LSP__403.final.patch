@@ -1,0 +1,39 @@
+diff --git a/pydantic_ai_slim/pydantic_ai/__init__.py b/pydantic_ai_slim/pydantic_ai/__init__.py
+index a0008c8ef1020f7927d733a35f34c9f202d9705f..b13afb3a4a257a9672b8b4422d2217b64aeb27fc 100644
+--- a/pydantic_ai_slim/pydantic_ai/__init__.py
++++ b/pydantic_ai_slim/pydantic_ai/__init__.py
+@@ -21,7 +21,7 @@ from .exceptions import (
+     UsageLimitExceeded,
+     UserError,
+ )
+-from .format_prompt import format_as_xml
++from .format_prompt import render_as_xml
+ from .messages import AudioUrl, BinaryContent, DocumentUrl, ImageUrl, VideoUrl
+ from .output import NativeOutput, PromptedOutput, StructuredDict, TextOutput, ToolOutput
+ from .settings import ModelSettings
+@@ -74,7 +74,7 @@ __all__ = (
+     'TextOutput',
+     'StructuredDict',
+     # format_prompt
+-    'format_as_xml',
++    'render_as_xml',
+     # settings
+     'ModelSettings',
+     # usage
+diff --git a/pydantic_ai_slim/pydantic_ai/format_prompt.py b/pydantic_ai_slim/pydantic_ai/format_prompt.py
+index 42e6b4ac6fb24a175fa26ad3648ae3df44fbdec6..60bd223e9daec5b2600faf3bf54f91a55a6dfdac 100644
+--- a/pydantic_ai_slim/pydantic_ai/format_prompt.py
++++ b/pydantic_ai_slim/pydantic_ai/format_prompt.py
+@@ -8,10 +8,10 @@ from xml.etree import ElementTree
+ 
+ from pydantic import BaseModel
+ 
+-__all__ = ('format_as_xml',)
++__all__ = ('render_as_xml',)
+ 
+ 
+-def format_as_xml(
++def render_as_xml(
+     obj: Any,
+     root_tag: str | None = None,
+     item_tag: str = 'item',

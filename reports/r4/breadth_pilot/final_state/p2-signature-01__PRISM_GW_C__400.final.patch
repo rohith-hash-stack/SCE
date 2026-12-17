@@ -1,0 +1,61 @@
+diff --git a/src/werkzeug/datastructures/auth.py b/src/werkzeug/datastructures/auth.py
+index 54f01463939efc74d5cf2ae3497e615323f32bfb..1905349262598cb19271afeb1261e655a26e913b 100644
+--- a/src/werkzeug/datastructures/auth.py
++++ b/src/werkzeug/datastructures/auth.py
+@@ -159,7 +159,7 @@ class Authorization:
+ 
+         if "=" in rest.rstrip("="):
+             # = that is not trailing, this is parameters.
+-            return cls(scheme, parse_dict_header(rest), None)
++            return cls(scheme, parse_dict_header(value=rest), None)
+ 
+         # No = or only trailing =, this is a token.
+         return cls(scheme, None, rest)
+@@ -411,7 +411,7 @@ class WWWAuthenticate:
+ 
+         if "=" in rest.rstrip("="):
+             # = that is not trailing, this is parameters.
+-            return cls(scheme, parse_dict_header(rest))
++            return cls(scheme, parse_dict_header(value=rest))
+ 
+         # No = or only trailing =, this is a token or empty.
+         if rest:
+diff --git a/src/werkzeug/datastructures/cache_control.py b/src/werkzeug/datastructures/cache_control.py
+index 6e77c2f6d63d48a587bd38fb6bd82002c48ec930..b660b40f657e9affc7eb5fca53887e53b51f381a 100644
+--- a/src/werkzeug/datastructures/cache_control.py
++++ b/src/werkzeug/datastructures/cache_control.py
+@@ -138,7 +138,7 @@ class _CacheControl(cabc.Mapping[str, str | None]):
+         if not value:
+             return cls()
+ 
+-        return cls(parse_dict_header(value))  # type: ignore[call-arg]
++        return cls(parse_dict_header(value=value))  # type: ignore[call-arg]
+ 
+     def to_header(self) -> str:
+         """Convert to a ``Cache-Control`` header value."""
+diff --git a/src/werkzeug/http.py b/src/werkzeug/http.py
+index 02e9f839f3baa339832bcfc9fb6a8b8a57a49161..1064b407af2b764430280d614a9e3a47fd5a5f32 100644
+--- a/src/werkzeug/http.py
++++ b/src/werkzeug/http.py
+@@ -421,7 +421,7 @@ def parse_list_header(value: str) -> list[str]:
+     ]
+ 
+ 
+-def parse_dict_header(value: str) -> dict[str, str | None]:
++def parse_dict_header(*, value: str) -> dict[str, str | None]:
+     """Parse a list header using :func:`parse_list_header`, then parse each item as a
+     ``key=value`` pair.
+ 
+diff --git a/tests/test_http.py b/tests/test_http.py
+index 08fa4256196325f85b82c511fe923510493a1075..5bb29177d8d6f878e81b4d6b09a34c100cc47ee3 100644
+--- a/tests/test_http.py
++++ b/tests/test_http.py
+@@ -114,7 +114,7 @@ class TestHTTPUtility:
+         ],
+     )
+     def test_dict_header(self, value, expect):
+-        assert http.parse_dict_header(value) == expect
++        assert http.parse_dict_header(value=value) == expect
+ 
+     def test_cache_control_header(self):
+         cc = RequestCacheControl.from_header("max-age=0, no-cache")
