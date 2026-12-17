@@ -166,19 +166,29 @@ def _stub_modules(root: str, target_rel: str, leaf: str) -> set[str]:
     return mods
 
 
+#: Directories PRISM itself generates inside a repository (`.prism/`: flow, contract and index caches). Never a
+#: mention: their contents vary from run to run (docs/architecture/OPTION_A_VERIFY.md, the `.prism/` nondeterminism).
+GENERATED_DIRS = (".prism",)
+
+
+def _generated(rel: str) -> bool:
+    return any(part in GENERATED_DIRS for part in rel.replace("\\", "/").split("/"))
+
+
 def mentions(root: str, target_rel: str, leaf: str, owner: str | None, listed: set[tuple[str, int]]) -> dict:
     """The tiers for a target defined in `target_rel` (repository-relative), its name `leaf`, its class `owner` (for
     a method) and the (file, line) pairs already listed as references."""
     pkg, _mod = package_of(root, target_rel)
     imp, qual = _import_re(pkg, leaf), _qual_re(pkg, leaf, owner)
     stub_mods = _stub_modules(root, target_rel, leaf)
-    r = subprocess.run(["git", "-C", root, "grep", "-n", "-w", "-I", "--untracked", "-e", leaf],
+    excludes = [f":(exclude,glob)**/{d}/**" for d in GENERATED_DIRS]
+    r = subprocess.run(["git", "-C", root, "grep", "-n", "-w", "-I", "--untracked", "-e", leaf, "--", ".", *excludes],
                        capture_output=True, text=True, errors="replace")
     hits: dict[str, list[int]] = defaultdict(list)
     for ln in r.stdout.splitlines():
         f, _, rest = ln.partition(":")
         num, _, _text = rest.partition(":")
-        if num.isdigit():
+        if num.isdigit() and not _generated(f):
             hits[f].append(int(num))
     tiers: dict[str, list[dict]] = {"T1": [], "T2": [], "T3": []}
     bare: Counter = Counter()

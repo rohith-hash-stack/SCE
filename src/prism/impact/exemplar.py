@@ -193,12 +193,18 @@ def _outside_product(builder, root: str, q: str) -> bool:
 def pick_exemplar(builder, root: str, anchor: str) -> list[tuple[str, str, tuple]]:
     """Candidates ranked: `[(qname, why, sort key)]`."""
     root = os.path.abspath(root)
+    return rank_candidates(builder, root, candidates(builder, root, anchor), anchor)
+
+
+def rank_candidates(builder, root: str, cands: list[tuple[str, str]], anchor: str | None = None
+                    ) -> list[tuple[str, str, tuple]]:
+    """`pick_exemplar`'s ranking of given candidates: against the anchor's four-axis shape, or - with no anchor, or a
+    registry or class anchor - against the candidates' most common shape."""
     w = wiring_of(builder, root)
     masks = feature_masks(builder)
-    cands = candidates(builder, root, anchor)
     if not cands:
         return []
-    target = masks.get(anchor)
+    target = masks.get(anchor) if anchor else None
     if target is None or anchor not in builder.symbol_table or builder.symbol_table.get(anchor).kind == "class":
         # a registry (or a class) is not the shape to copy: the candidates' most common shape is
         from collections import Counter
@@ -379,6 +385,66 @@ def pack_exemplar(builder, root: str, sibling: str, reason: str = "", budget: in
 
 def exemplar_for(builder, root: str, anchor: str, budget: int = DEFAULT_BUDGET) -> Exemplar | None:
     ranked = pick_exemplar(builder, root, anchor)
+    if not ranked:
+        return None
+    q, why, _key = ranked[0]
+    ex = pack_exemplar(builder, root, q, why, budget)
+    ex.considered = len(ranked)
+    return ex
+
+
+def decorator_origin(builder, root: str, rel: str | None, head: str) -> str:
+    """What a decorator head (`pydantic.with_config`, `inlineCallbacks`, `NumberSchema.validator`) names in file
+    `rel`, through that file's imports: `from twisted.internet.defer import inlineCallbacks` makes
+    `inlineCallbacks` `twisted.internet.defer.inlineCallbacks`; `import pydantic` keeps `pydantic.with_config`. The head
+    as written when the file is not indexed or does not import its first name."""
+    head = head.lstrip("@").split("(", 1)[0].strip()
+    if not rel:
+        return head
+    imap = builder._import_maps.get(os.path.join(os.path.abspath(root), rel))
+    first, _, rest = head.partition(".")
+    bound = imap.aliases.get(first) if imap is not None else None
+    if not bound:
+        return head
+    return f"{bound}.{rest}" if rest else bound
+
+
+def _decorator_line_head(builder, root: str, rel: str, line: int) -> str | None:
+    lines = _lines_of_file(builder, root, rel)
+    if not 0 < line <= len(lines):
+        return None
+    text = lines[line - 1].strip()
+    return text.lstrip("@").split("(", 1)[0].strip() if text.startswith("@") else None
+
+
+def exemplar_for_decorator_head(builder, root: str, head: str, file: str | None = None,
+                                budget: int = DEFAULT_BUDGET, origin: str | None = None) -> Exemplar | None:
+    """The sibling exemplar for a new definition decorated with `head` when the decorator is defined outside the
+    repository, so no anchor symbol exists (docs/r4/phase2/PHASE2_5_HYBRID_CHECK.md, section 4): the definitions
+    carrying a decorator of the same leaf name (`prism.graph.wiring` groups unresolved heads by leaf) whose head names
+    the same thing through its own file's imports (`decorator_origin`), ranked as `pick_exemplar` ranks. `file` is
+    where the new definition goes (repository-relative), when it exists, to read its imports; else the head is matched
+    as written. `origin` (what the head names, e.g. `twisted.internet.defer.inlineCallbacks`) overrides both, for a
+    caller that read the new definition's imports itself. None when no definition carries it."""
+    root = os.path.abspath(root)
+    head = head.lstrip("@").split("(", 1)[0].strip()
+    leaf = head.rsplit(".", 1)[-1]
+    if not leaf:
+        return None
+    w = wiring_of(builder, root)
+    want = origin or decorator_origin(builder, root, file, head)
+    cands: list[tuple[str, str]] = []
+    keys = [f"head:{leaf}"] + [k for k in w.decorated if not k.startswith("head:") and k.rsplit(".", 1)[-1] == leaf]
+    for key in keys:
+        for q, f, ln in w.decorated.get(key, ()):
+            h = _decorator_line_head(builder, root, f, ln)
+            if h is None or q not in builder.symbol_table:
+                continue
+            got = decorator_origin(builder, root, f, h)
+            same = got == want or (want == head and (h == head or got.endswith("." + head)))
+            if same and q not in [c for c, _ in cands]:
+                cands.append((q, f"decorated with `@{h}` like the new definition ({f}:{ln})"))
+    ranked = rank_candidates(builder, root, cands[:MAX_CANDIDATES * 4])
     if not ranked:
         return None
     q, why, _key = ranked[0]

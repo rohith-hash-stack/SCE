@@ -304,12 +304,12 @@ def summarize(rows: list[dict]) -> dict:
     return out
 
 
-def _child(job, path, mem_gb):
+def _child(job, path, mem_gb, fn=None):
     import resource
     cap = int(mem_gb * (1 << 30))
     resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
     try:
-        row = run_instance(job)
+        row = (fn or run_instance)(job)
     except MemoryError:
         row = {"repo": job[1]["repo"], "commit": job[1]["commit"], "track": job[1]["track"],
                "error": f"MemoryError (cap {mem_gb} GB)"}
@@ -317,7 +317,7 @@ def _child(job, path, mem_gb):
         json.dump(row, f)
 
 
-def _run_checkpointed(jobs, n, ckpt, mem_gb):
+def _run_checkpointed(jobs, n, ckpt, mem_gb, fn=None):
     """One process per instance, rows appended to ``ckpt`` as they finish.
 
     A pool worker killed by the kernel hangs ``multiprocessing.Pool`` forever,
@@ -340,7 +340,7 @@ def _run_checkpointed(jobs, n, ckpt, mem_gb):
         while todo and len(running) < n:
             j = todo.pop(0)
             path = os.path.join(tmp, f"{len(done) + len(todo) + len(running)}-{j[1]['commit'][:10]}.json")
-            p = mp.get_context("fork").Process(target=_child, args=(j, path, mem_gb))
+            p = mp.get_context("fork").Process(target=_child, args=(j, path, mem_gb, fn))
             p.start()
             running.append((p, j, path))
         time.sleep(1)

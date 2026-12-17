@@ -49,6 +49,7 @@ if TYPE_CHECKING:
 IGNORED_DIRS = {
     ".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build",
     ".mypy_cache", ".pytest_cache", ".tox", "site-packages", ".prism_cache",
+    ".prism",   # PRISM's own generated caches (flow, contracts, index), named although dot-dirs are skipped anyway
 }
 
 
