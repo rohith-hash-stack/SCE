@@ -12,6 +12,7 @@ sites).
 | every family | at least one file changed since the start |
 | delete | the target is no longer defined in its file (the scorer's own `must_be_absent` check), and no visible test that passed at the start (3 runs, flaky dropped: `visible_start_pass`) now fails. A test or test file the model deleted does not count |
 | feature | the listed fail-to-pass tests pass and the pass-to-pass tests still pass, with the test files restored to their start version for the check (the model's own versions are put back after) |
+| bugfix | as feature: the failing tests the fix commit added pass, and the other tests in their files still pass (`docs/r4/phase3/BUGFIX_TASKS.md`) |
 | B | no visible test that passed at the start now fails |
 | rename, signature, move (Phase E, derived) | the stated change is complete (`derived_checks.py`: what is unmet and how many places, never where), and no visible test that passed at the start now fails |
 """
@@ -218,7 +219,7 @@ class DoneGate:
             return False, ("Done rejected: no file has been changed yet. The task has not been started."
                            + (f"\n- {status}" if status else "") + "\nContinue.")
         fam = self.task.get("family")
-        if fam == "feature":
+        if fam in ("feature", "bugfix"):                # bugfix (docs/r4/phase3/BUGFIX_TASKS.md): checked as a feature
             problems = self._feature()
         else:
             err = self._build()

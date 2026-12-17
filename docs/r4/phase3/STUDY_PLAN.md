@@ -9,12 +9,14 @@ its pin. The frozen R4 records are untouched.
 |---|---|
 | Main competitor | **BASELINE_LSP**, unchanged since V3 |
 | Comparison 1 | **R vs BASELINE_LSP** on `tasks_v4.json` (30 multi-file change tasks; every one runnable: 180 / 180 scored in the confirmation study) |
-| Comparison 2 | **T vs R** on the benchmark's **27 gradable bug-fix tasks** (a commit test that fails on the parent and passes on the commit, environment builds on both sides) |
-| Unit of analysis | a (task, seed) pair: both arms, same seed, same pin |
-| Primary test | **exact two-sided McNemar**, α = 0.05, on solved / not solved, one test per comparison; no other test decides |
-| Power at the confirmation study's rates (R vs BASELINE_LSP, 3 seeds = 90 pairs) | **0.31**. 80% needs **255 pairs**: 9 seeds × 30 tasks = 270 pairs gives 0.83 |
-| Power for T vs R (27 tasks) | unknown effect. With 3 seeds (81 pairs), about 80% only if T wins 85% of 20% discordant pairs (net +0.14: 0.79). At 6 seeds (162 pairs): net +0.10 at 20% discordance gives 0.78 |
-| Recommendation | Run **comparison 2 first**: it is cheaper, and it is where the offline evidence for T is. Size comparison 1 at 9 seeds, or run only its hidden-rename family as a confirmatory test (below) |
+| Comparison 2 | **T vs R** on the **bug-fix task file** `tasks_bugfix_v1.json`: 27 tasks built and validated (`BUGFIX_TASKS.md`); 26 recommended for the primary, leaving out one whose start tests hang for 8 minutes |
+| Unit of analysis | **the task**. Each task runs under both arms on the same S seeds; d_t = its paired win-rate difference |
+| Primary test | **task-level paired permutation (sign-flip) test** on d_t, two-sided, α = 0.05 (`clustered.py`) |
+| Reported with it, never deciding | Obuchowski and Durkalski cluster-adjusted McNemar; the paired difference with a clustered SE (Miller 2024); the naive (task, seed) McNemar, descriptive only |
+| Within-task correlation | observed ICC of discordance **0.44** in the confirmation study. The naive McNemar's type-I error there is 0.12 (3 seeds) to 0.33 (9 seeds); the primary's stays at 0.03–0.04 |
+| Power, T vs R, 27 tasks (26 is within simulation noise), ICC 0.44 | net +0.10: **0.25 / 0.33 / 0.36** at 3 / 6 / 9 seeds; net +0.14: 0.50 / 0.62 / 0.67. Seeds buy little; tasks buy power |
+| Power, R vs BASELINE_LSP, 30 tasks, ICC 0.44 | **0.16 / 0.24 / 0.28** at 3 / 6 / 9 seeds, at the confirmation study's rates |
+| Recommendation | Comparison 2 at **3 seeds** on 26 tasks (78 blocks, **7 shards of ≤ 12 blocks, about 33 GPU-hours**), reported as powered only for large effects. Grow the task pool before spending seeds. Comparison 1 is not worth running on `tasks_v4` alone at any seed count |
 
 ## 1. Arms
 
@@ -99,40 +101,72 @@ failure packet would rarely fire on them. That is why T is compared on bug-fix t
   - 5 fail on the parent but do not pass on the commit (exit 2 or 1).
   - 1 passes on both sides.
 
-**Proposed pool for T vs R: the 27 gradable bug-fix tasks** (13 repositories).
+**The pool for T vs R: `harness/experiments/r4/bugfix/tasks_bugfix_v1.json`**, built and checked in
+`docs/r4/phase3/BUGFIX_TASKS.md`. 27 tasks from 12 repositories.
 
-- **Prompt:** the commit's subject, plus the failing test's id. The agent runs the visible test, gets a traceback,
-  and T's failure packet fires.
-- **Hidden tests:** the commit's test changes. Scoring is the confirmation study's: fail-to-pass and pass-to-pass.
-- **The 10 gradable feature tasks** are kept as a secondary, descriptive set, outside the decision. T's packet there
-  is the start packet only.
-- **Still to do before the pin:** building these 27 tasks as `tasks_bugfix_v1.json`, with each task's start state,
-  visible test and hidden patch, and a dry run on CPU of each task's gate. No GPU is needed for either.
+- **Every task gates cleanly:**
+  - the developer's fix scores resolved, and the unchanged start does not;
+  - the done gate accepts the fix and rejects the start;
+  - flaky tests are dropped.
+- **Prompt:** a fixed template naming only the failing test ids. There is no commit message, PR text or diff; the
+  subject is kept in `provenance.json`, outside the task file.
+- **Leakage: none in all 27.** T's two packets, the prompt, the start `run_tests` answer and the packet corpus
+  contain no line the fix added and no commit-message line. The fix is not in the start's git history.
+- **Overlap with `ARM_T.md`'s 31 traceback tasks:** all 27.
+- **Primary set: 26 tasks** (recommended). aiohttp `34cd9bed` is left out on cost alone, before any run: its bug
+  is a hang, and every `run_tests` on it takes about 8 minutes until it is fixed.
+- **The 10 gradable feature tasks** stay outside the decision. T's packet there is the start packet only, and the
+  power check below shows they would lower power if T does nothing on them.
 
-## 3. Primary analysis (pre-registered)
+## 3. Primary analysis (pre-registered): the task is the unit
 
-**Per comparison:**
+Repeated seeds of one task are not independent bugs. In the confirmation study, whether the two arms disagreed on a
+(task, seed) pair has an intra-task correlation (ICC) of **0.44**, and "only N solves" one of **0.64**. Six of
+N's 9 wins came from two tasks that N solved on every seed and BASELINE_LSP on none. So no test that treats the
+K × S pairs as independent may decide.
 
-- **Pairs.** n pairs (task, seed). Each arm's run is solved or not (`score.resolved`, as in the confirmation study).
-- **Counts.** b = only arm A solves; c = only arm B solves.
-- **Test.** The exact two-sided McNemar test (binomial on b + c, p = 1/2), α = 0.05. Comparison 1: A = BASELINE_LSP,
-  B = R. Comparison 2: A = R, B = T.
+**Per comparison** (arm A vs arm B; comparison 1: A = BASELINE_LSP, B = R; comparison 2: A = R, B = T):
+
+- **Per task.** Each task t is run under both arms on the same S seeds. Each run is solved or not
+  (`score.resolved`, as in the confirmation study).
+  - b_t = seeds where only A solved;
+  - c_t = seeds where only B solved;
+  - **d_t = (c_t − b_t) / S**, the task's paired win-rate difference.
+- **Primary test: the task-level paired permutation test** (`docs/r4/phase3/clustered.py` `sign_flip_test`).
+  - The statistic is |Σ_t d_t|, computed against every sign flip of the tasks' d_t.
+  - It is exact (full enumeration) when at most 20 tasks have d_t ≠ 0; otherwise 200,000 random flips, seed 0.
+  - Two-sided, α = 0.05. It is valid at any within-task correlation, since tasks are the exchangeable units.
 - **Decision.**
-  - **B better:** p < 0.05 and c > b.
-  - **A better:** p < 0.05 and b > c.
-  - **No difference shown:** otherwise. This is not "equal": the plan reports the paired difference (c − b) / n
-    with its exact 95% CI.
+  - **B better:** p < 0.05 and Σ d_t > 0.
+  - **A better:** p < 0.05 and Σ d_t < 0.
+  - **No difference shown:** otherwise. This is not "equal".
+- **Reported with the primary, never deciding:**
+  - **Cluster-adjusted McNemar tests:** Obuchowski (1998) and Durkalski et al. (2003). Durkalski's statistic is the
+    large-sample form of the primary.
+  - **The paired difference in solve rate, with a clustered standard error** (Miller 2024, "Adding error bars to
+    evals": the per-pair differences summed within each task) and its 95% CI, next to the naive SE. Their ratio is
+    the design effect.
+  - **The naive exact McNemar test** on all K × S pairs, labelled secondary and descriptive. It is shown so the cost
+    of clustering is visible; it never decides.
 - **The two comparisons** are tested separately at 0.05 each. They answer different questions on different tasks.
-  The report gives both p-values and does not combine them.
 
-**Sensitivity analyses** (reported, never deciding):
+**Applied to the confirmation study as a check of the code** (PRISM_GW_N vs BASELINE_LSP, 30 tasks × 3 seeds,
+`tests/test_phase3_plan.py`):
 
-1. **Task-clustered.** Pairs of one task share its difficulty, so McNemar's independence is optimistic. Also report:
-   - the confirmation study's statistic: the mean over tasks of d_t (B's solved share − A's), with a 95% task-level
-     bootstrap CI (10,000 resamples, seed 0);
-   - a task-level sign test.
-2. **Solved and completed** (`done` called) as the outcome.
-3. **Per family** (comparison 1) or **per repository** (comparison 2), descriptive.
+| Test | Result |
+|---|---|
+| Primary: task-level sign flip (exact, 8 tasks with d_t ≠ 0) | p = **0.344** |
+| Obuchowski / Durkalski | p = 0.217 / 0.221 |
+| Paired difference, clustered SE (Miller) | +0.067, SE 0.053 (naive 0.038), 95% CI [−0.037, +0.171] |
+| Naive exact McNemar (9 vs 3) | p = 0.146 |
+
+The clustered CI matches the confirmation study's task-level bootstrap CI ([−0.033, +0.178]), and the naive SE is
+about 30% too small.
+
+**Other sensitivity analyses** (reported, never deciding):
+
+1. **Solved and completed** (`done` called) as the outcome, with the same primary test.
+2. **Per family** (comparison 1) or **per repository** (comparison 2), descriptive.
 
 **Stopping.**
 
@@ -140,78 +174,147 @@ failure packet would rarely fire on them. That is why T is compared on bug-fix t
 - A wave gate checks integrity only: pin, configuration, errors and health. The confirmation study's gate is reused.
 - A run lost to infrastructure is re-run on the same seed. An agent failure is a result.
 
-## 4. Power check (pre-registered, `docs/r4/phase3/power.py`)
+## 4. Power check with within-task clustering (pre-registered, `docs/r4/phase3/power.py`)
 
-**Method.** Exact power of the two-sided exact McNemar test at α = 0.05. The number of discordant pairs is binomial
-(n, p10 + p01), and the split is binomial. No simulation, so the numbers are deterministic.
+**Model** (simulation, seeded, 4,000 replicates per cell; the full grid is in
+`reports/task_general/phase3/power_clustered.json`):
 
-### Comparison 1: R vs BASELINE_LSP
+- **Per task.** Each task draws its own probabilities of "only A", "only B" and "concordant" from a Dirichlet
+  around the planning values, with concentration (1 − ρ)/ρ, so that each indicator has ICC ρ.
+- **Per seed.** Each seed draws its outcome from the task's probabilities.
+- **The ICC grid:** ρ ∈ {0, 0.1, 0.2, 0.44, 0.6}. 0.44 is the confirmation study's.
+- **The tests:** the primary (2,000 flips per replicate), Obuchowski, and the naive McNemar.
 
-**Planning values:** the confirmation study's PRISM_GW_N vs BASELINE_LSP pairs (seeds 904–906, 90 pairs):
+### Type-I error (no effect, 20% discordance, 27 tasks)
 
-- 72 both solved;
-- 6 neither;
-- **3 only BASELINE_LSP, 9 only N**: p10 = 0.033, p01 = 0.100.
+| Seeds | ICC 0 | ICC 0.2 | ICC 0.44 | ICC 0.6 |
+|---|---|---|---|---|
+| 3 | primary 0.026 · Obuchowski 0.067 · naive 0.028 | 0.028 · 0.063 · 0.064 | 0.032 · 0.065 · **0.117** | 0.025 · 0.058 · **0.143** |
+| 6 | 0.033 · 0.063 · 0.029 | 0.037 · 0.060 · **0.127** | 0.032 · 0.054 · **0.242** | 0.034 · 0.057 · **0.301** |
+| 9 | 0.029 · 0.053 · 0.033 | 0.038 · 0.059 · **0.197** | 0.038 · 0.056 · **0.327** | 0.040 · 0.058 · **0.392** |
 
-R is N plus Phase 1, so these are the best available guess for R.
+**Reading:**
 
-| Pairs (seeds × 30) | 90 (3) | 120 (4) | 150 (5) | 180 (6) | 240 (8) | 270 (9) | 300 (10) |
+- **The naive test fails under clustering.** At the observed ICC and 6 seeds it would declare a difference that
+  does not exist 24% of the time, and it gets worse with more seeds.
+- **The primary holds its level** (0.025–0.040) at every ICC.
+- **Obuchowski is slightly liberal** with 27 tasks (0.053–0.067). That is why it is reported rather than primary.
+
+### Comparison 2: T vs R, 27 bug-fix tasks: power of the primary (Obuchowski in brackets)
+
+| Effect (discordance, share T wins, net) | Seeds | ICC 0 | ICC 0.2 | **ICC 0.44** | ICC 0.6 |
+|---|---|---|---|---|---|
+| 0.15, 75%, +0.075 | 3 | 0.28 (0.46) | 0.21 (0.36) | **0.17** (0.29) | 0.11 (0.24) |
+| | 6 | 0.62 (0.74) | 0.37 (0.46) | **0.24** (0.32) | 0.18 (0.26) |
+| | 9 | 0.80 (0.87) | 0.44 (0.52) | **0.26** (0.32) | 0.21 (0.27) |
+| 0.20, 75%, +0.10 | 3 | 0.40 (0.56) | 0.31 (0.45) | **0.25** (0.36) | 0.20 (0.30) |
+| | 6 | 0.75 (0.83) | 0.49 (0.57) | **0.33** (0.41) | 0.26 (0.33) |
+| | 9 | 0.91 (0.95) | 0.55 (0.63) | **0.36** (0.42) | 0.30 (0.36) |
+| 0.20, 85%, +0.14 | 3 | 0.75 (0.87) | 0.63 (0.75) | **0.50** (0.64) | 0.42 (0.56) |
+| | 6 | 0.98 (0.99) | 0.82 (0.87) | **0.62** (0.70) | 0.52 (0.61) |
+| | 9 | 1.00 (1.00) | 0.88 (0.91) | **0.67** (0.72) | 0.55 (0.62) |
+| 0.30, 75%, +0.15 | 3 | 0.61 (0.73) | 0.47 (0.59) | **0.39** (0.49) | 0.33 (0.43) |
+| | 6 | 0.91 (0.94) | 0.66 (0.73) | **0.46** (0.53) | 0.39 (0.47) |
+| | 9 | 0.99 (0.99) | 0.74 (0.80) | **0.51** (0.57) | 0.42 (0.47) |
+
+**Reading:**
+
+- **With 27 tasks, more seeds buy little once outcomes cluster.**
+  - At ICC 0.44, going from 3 to 9 seeds raises power for a +0.10 effect only from 0.25 to 0.36.
+  - The earlier naive figure (0.78 at 6 seeds) assumed independent pairs.
+- **80% power is reachable on 27 tasks only for large, spread effects:** net +0.14 at ICC ≤ 0.2 with 6 or more
+  seeds.
+- **At the observed ICC no seed count reaches 80%.**
+- **Recommendation for comparison 2:**
+  - run **3 seeds** (81 blocks, the cheapest design);
+  - pre-register the primary;
+  - report the result as powered only for large effects.
+  - Adding seeds beyond 3 costs runs for little power. Adding tasks is what helps (table below).
+
+### What more tasks would buy (ICC 0.44 and 0.2; primary test)
+
+| Net effect | ICC | Seeds | 27 tasks | 40 | 60 | 80 | 120 |
 |---|---|---|---|---|---|---|---|
-| Power | 0.31 | 0.44 | 0.54 | 0.63 | 0.78 | 0.83 | 0.87 |
+| +0.10 | 0.44 | 3 | 0.24 | 0.37 | 0.57 | 0.71 | 0.87 |
+| +0.10 | 0.44 | 6 | 0.32 | 0.45 | 0.65 | 0.80 | 0.93 |
+| +0.10 | 0.2 | 3 | 0.31 | 0.50 | 0.68 | 0.81 | 0.95 |
+| +0.14 | 0.44 | 3 | 0.51 | 0.70 | 0.88 | 0.96 | 1.00 |
+| +0.14 | 0.2 | 3 | 0.61 | 0.82 | 0.96 | 0.99 | 1.00 |
+
+At the same run count, 80 tasks × 3 seeds (240 blocks) reaches 0.71 for +0.10. That is twice the power of 27 tasks
+× 9 seeds (243 blocks, 0.36).
+
+### The 10 gradable feature tasks
+
+They would make 37 tasks.
+
+| +0.10 at 20% discordance | 3 seeds, ICC 0.2 | 6 seeds, ICC 0.2 | 3 seeds, ICC 0.44 | 6 seeds, ICC 0.44 |
+|---|---|---|---|---|
+| 27 bug-fix tasks | 0.31 | 0.49 | 0.25 | 0.33 |
+| 37, the same effect on the 10 | 0.44 | 0.62 | 0.35 | 0.43 |
+| 37, no effect on the 10 | 0.24 | 0.35 | 0.20 | 0.25 |
 
 **Reading:**
 
-- **A 3-seed study of R vs BASELINE_LSP is underpowered: about 1 in 3 at the observed rates.** That is exactly the
-  confirmation study's outcome: 9 vs 3, p = 0.15, inconclusive.
-- **For 80%: 9 seeds**, 270 pairs, 540 runs. At the confirmation study's 3.6–6.1 h per 30-run shard, that is about
-  65–110 shard-hours.
-- **The concentrated alternative.** The whole observed effect sits in the hidden-rename family: 9 vs 0 over 24 pairs.
-  A confirmatory test on that family alone, with fresh seeds, has power 0.93 at 24 pairs (3 seeds) if the effect
-  holds.
-  - This hypothesis was formed after seeing the data, so it must be labelled as such.
-  - It answers a narrower question: does R win on hidden renames.
-- **Saving the baseline runs.** BASELINE_LSP's frozen runs on seeds 904–906 could stand in as its runs only if its
-  code path is byte-identical in the new pin. Since `c7f91626`, the harness diff touches only the PRISM arms' lists
-  and branches. Even so, this needs a check before it is relied on: 6 re-runs, one per shard, compared by transcript
-  hashes. Otherwise both arms are run.
+- **The effect on the feature tasks is the open question.** T's packet on a feature task is the start packet only:
+  no traceback, so no slice.
+- **Phase 2.5 suggests it is small.** BM25 already reaches feature gold files about as well as anything PRISM adds.
+- **If T does nothing on them, they lower the primary's power.**
+- **So they stay outside the decision.** They are run, if at all, as a separate descriptive set.
 
-### Comparison 2: T vs R
+### Comparison 1: R vs BASELINE_LSP, 30 tasks, confirmation-study rates (p10 = 3/90, p01 = 9/90)
 
-There is no paired data yet, so the table below is a grid.
-
-| Discordant share | T wins (of discordant) | Net gain | 81 pairs (3 seeds) | 108 (4) | 162 (6) | n for 80% |
-|---|---|---|---|---|---|---|
-| 0.10 | 0.75 | +0.05 | 0.18 | 0.27 | 0.44 | 340 |
-| 0.10 | 0.85 | +0.07 | 0.38 | 0.56 | 0.79 | 170 |
-| 0.15 | 0.75 | +0.075 | 0.31 | 0.44 | 0.64 | 225 |
-| 0.15 | 0.85 | +0.105 | 0.63 | 0.79 | 0.94 | 115 |
-| 0.20 | 0.75 | +0.10 | 0.44 | 0.58 | 0.78 | 170 |
-| 0.20 | 0.85 | +0.14 | 0.79 | 0.91 | 0.99 | 85 |
-| 0.30 | 0.75 | +0.15 | 0.64 | 0.78 | 0.94 | 115 |
-
-Exact values from `power.py`, stored in `reports/task_general/phase3/power.json`, with the full grid there.
+| Seeds | ICC 0 | ICC 0.2 | **ICC 0.44** | ICC 0.6 |
+|---|---|---|---|---|
+| 3 | 0.28 (Obuchowski 0.44) | 0.22 (0.36) | **0.16** (0.28) | 0.12 (0.24) |
+| 6 | 0.59 (0.71) | 0.38 (0.47) | **0.24** (0.31) | 0.18 (0.25) |
+| 9 | 0.81 (0.88) | 0.43 (0.50) | **0.28** (0.33) | 0.20 (0.25) |
 
 **Reading:**
 
-- **What the offline evidence supports.** T's packet changes 4K recall on 2 of 31 traceback tasks against BM25 with
-  the traceback, and on 5 of 31 against `T_switch`.
-- **What that implies for the effect.** A task-success effect of +0.10 or more would need the packet to matter far
-  more often than recall suggests. A realistic plan is **6 seeds (162 pairs)**, powered at about 0.8 for a net gain
-  of +0.10 at 20% discordance. Smaller effects will not be detected, and the report must say so.
-- **A cheaper first step, if wanted.** A 3-seed pilot (81 pairs, about 162 runs) to measure the discordant share,
-  then a pre-registered n.
-  - The pilot's pairs are then **not** part of the confirmatory test.
-  - Its outcome is not tested.
+- **Recomputed with clustering, R vs BASELINE_LSP on `tasks_v4` is badly underpowered** at any affordable seed
+  count: 0.16–0.28 at the observed ICC.
+- **The earlier "9 seeds → 0.83" figure was the naive test's**, and does not hold.
+- **The hidden-rename confirmatory alternative** (8 tasks) is decided by tasks, not seeds: with 8 tasks the sign-flip
+  test cannot reach p < 0.05 unless at least 6 of them favour R and almost none favour BASELINE_LSP (6 of 6 the same
+  way: p = 2/2⁶ = 0.031).
+- **More tasks are needed** for either reading.
+
+## 4b. Kaggle sizing for comparison 2 (T vs R)
+
+**Pace, from the confirmation study.**
+
+- PRISM_GW_N's runs took 10.0 min mean, 4.9 median, 23.6 at the 90th percentile and 80 at most (loop time).
+- Set-up, scoring and pre-flight added about 2 min per run: 30-run shards took 3.6–6.1 h against 2.8–5.0 h of loop
+  time.
+- R and T are both PRISM arms, so a (task, seed) block of R + T costs about **25 min**. That allows about +10% for
+  T's packets, which add up to 4,000 prompt tokens at the start and after a failure.
+
+**Shard size: 12 blocks (24 runs).**
+
+- Expected about 5 h per shard.
+- The confirmation study's slowest shard ran 1.25× its mean, which gives about 6.3 h.
+- Even if every block ran at N's 90th percentile, 12 blocks take about 10.2 h. That is still inside Kaggle's 12-hour
+  session. The session deadline (no new run after it) is kept as the confirmation study's.
+
+| Seeds | Blocks (26 tasks) | Runs | Shards (≤ 12 blocks) | GPU-hours (≈ 25 min per block) |
+|---|---|---|---|---|
+| **3** | **78** | 156 | **7** | **≈ 33**: about 28 at 22 min per block, 45 if blocks run 35% slower than estimated |
+| 6 | 156 | 312 | 13 | ≈ 65 |
+| 9 | 234 | 468 | 20 | ≈ 98 |
+
+**Memory.** The index's peak stays at or under 1.2 GB on every task (fastmcp is the largest), so the host RAM is not
+the constraint (`BUGFIX_TASKS.md` §3).
 
 ## 5. What is fixed before any run
 
 The following are committed together, and that commit is the pin:
 
 1. this plan;
-2. `power.py` with the final n;
+2. `power.py` and `clustered.py` (the primary test and the tests reported with it), with the final S;
 3. `plan.json` (tasks, seeds, shards, arm order);
-4. the analysis script, the exact McNemar test plus the sensitivity analyses;
-5. the task file for comparison 2.
+4. the analysis script, calling `clustered.analyse` on each comparison's pairs;
+5. `tasks_bugfix_v1.json` (sha256 `823d88d8…`) and the list of tasks in the primary set.
 
 **Seeds:** new and disjoint from every earlier seed (901–906, 801–803, 401–403, 601–602, 42–51).
 
@@ -220,14 +323,20 @@ alternates within and across shards.
 
 ## 6. Files
 
-- `docs/r4/phase3/power.py`: the power check, deterministic (`python docs/r4/phase3/power.py`).
+- `docs/r4/phase3/clustered.py`: the primary task-level sign-flip test, Obuchowski, Durkalski, the clustered SE,
+  and the naive McNemar.
+- `docs/r4/phase3/power.py`: the clustered power simulation (seeded); output in
+  `reports/task_general/phase3/power_clustered.json`.
+- `docs/r4/phase3/BUGFIX_TASKS.md`, `harness/experiments/r4/bugfix_tasks.py`,
+  `harness/experiments/r4/bugfix/tasks_bugfix_v1.json`: the bug-fix task file and its checks.
 - `harness/experiments/task_general/suites.py` and `reports/task_general/phase3/suites.jsonl`: which tasks are
   gradable.
+- `tests/test_phase3_plan.py`: the tests applied to the confirmation study's pairs, and the prompt template.
 - The confirmation study's pairs (read-only): `reports/r4/confirm_shard1..6/*.score.json`.
 
-## 7. Housekeeping before the pin (not blocking)
+## 7. Housekeeping
 
-- **Untrack the compiled `.pyc` files.** Some `__pycache__/*.pyc` files are tracked, and every test run rewrites
-  them. Remove them from the index (`git rm --cached`) and ignore them, in a commit of their own.
-- **The Django index-cache hit is slow.** It rebuilds `ImportRoots` once per file during rehydration; queued
-  separately. This happens with the old code too and does not affect the study's tasks.
+- **Done:** the 8 tracked `.pyc` files are untracked (`84c9fbde`). `.gitignore` already listed `__pycache__/` and
+  `*.pyc`.
+- **Open, separate:** a Django index-cache hit rebuilds `ImportRoots` once per file, and takes about 43 minutes in
+  the test suite. It happens with the old code too and does not affect the study's tasks.

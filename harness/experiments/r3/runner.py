@@ -135,7 +135,7 @@ def score(task: dict, work: str, env, start_tree: str | None = None) -> dict:
         # feature task's test files, are put back to the start state first, so the model's edits to them neither
         # block the hidden patch (the first sanity run's delete scorer bug) nor change what is scored.
         touched = re.findall(r"^diff --git a/(\S+) b/", task.get("hidden_patch") or "", re.M)
-        _restore(work, start_tree, sorted(set(touched) | set(task.get("test_files") if task.get("family") == "feature" else [])))
+        _restore(work, start_tree, sorted(set(touched) | set(task.get("test_files") if task.get("family") in ("feature", "bugfix") else [])))
         res["scored_tests_restored"] = True
     try:
         apply_patch(work, task.get("hidden_patch"))

@@ -80,7 +80,7 @@ class ProgressLedger:
             f, q = t["must_be_absent"].split("::", 1)
             name = t.get("target_display") or f"`{q}`"
             return f"Goal: remove {name} from {f}; the tests that passed at the start must still pass."
-        if t.get("family") == "feature":
+        if t.get("family") in ("feature", "bugfix"):
             n = sum(map(len, (t.get("fail_to_pass") or {}).values()))
             return (f"Goal: make the {n} listed tests pass without breaking the other tests in their files; change the "
                     f"source code, not the tests.")
@@ -114,7 +114,7 @@ class ProgressLedger:
         if fam == "delete" and self.gate is not None:
             status = self.gate.target_status()
             return f"- target: {status}" if status else "- target: no longer defined in its file"
-        if fam == "feature":
+        if fam in ("feature", "bugfix"):
             f2p = self.task.get("fail_to_pass") or {}
             n = sum(map(len, f2p.values()))
             if self.shared is None or not any(f in self.shared.last_results for f in f2p):
