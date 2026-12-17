@@ -77,7 +77,7 @@ async def _call(name: str, arguments: dict):
 # --------------------------------------------------------------------- #
 # Server startup and tool listing
 # --------------------------------------------------------------------- #
-def test_server_lists_all_nine_tools():
+def test_server_lists_all_twelve_tools():
     async def go():
         async with Client(mcp_server.server) as client:
             return await client.list_tools()
@@ -99,6 +99,10 @@ def test_server_lists_all_nine_tools():
         "prism.ask",
         # everything to read before changing a symbol (prism.impact.context) - see tests/test_impact.py
         "prism.change_context",
+        # edit-aware sessions (prism.session) - see tests/test_option_a.py
+        "prism.session_open",
+        "prism.session_refresh",
+        "prism.session_close",
     }
 
 

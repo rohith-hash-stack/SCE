@@ -1,5 +1,8 @@
 # Single-turn vs multi-turn PRISM: a conflict audit
 
+**Status:** the recommendation (option A, with explicit caps and truncation from B) is implemented and verified in
+`docs/architecture/OPTION_A_VERIFY.md`. C1–C6 are addressed there. The text below is the audit as written.
+
 **Read-only.** No production code was changed and no Kaggle or GPU job was run. The frozen R4 records (`e2c1afbe`,
 `731eb225`, `b9c82637`, `154fbd11`) are untouched. The measurements in section 3 ran offline, from scripts outside the
 repository, against the R4 / Phase 2 clones. Their raw output is in `single_vs_multi_turn_measurements.json`, next
