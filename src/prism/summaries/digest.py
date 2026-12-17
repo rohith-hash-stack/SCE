@@ -1740,9 +1740,13 @@ def _budget(facts: list[Fact], max_facts: int) -> tuple[list[Fact], dict[str, in
 
 def _indexed_defs(builder, path: str) -> dict[int, str]:
     out: dict[int, str] = {}
-    for q, node in getattr(builder, "_def_nodes", {}).items():
+    nodes = getattr(builder, "_def_nodes", {})
+    for q in nodes:
         sym = builder.symbol_table.get(q)
-        if sym is not None and sym.file == path and node is not None and hasattr(node, "start_byte"):
+        if sym is None or sym.file != path:
+            continue
+        node = nodes[q]
+        if node is not None and hasattr(node, "start_byte"):
             out.setdefault(node.start_byte, q)
     return out
 

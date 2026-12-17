@@ -239,9 +239,9 @@ def _restore(work: str, tree: str, files: list[str]) -> None:
 #: fallback to it), on deletion tasks. Every POC 2 arm's end state is measured afterwards by a separate process
 #: (`r4/history_eval.py`), the same way for all three; BASELINE_LSP's run never constructs or holds a snapshot.
 HISTORY_ARMS = ("PRISM_LSP", "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M", "PRISM_GW_N", "PRISM_GW_P",
-                "PRISM_GW_Q", "PRISM_GW_R", "PRISM_GW_S")     # Phase 3b's variants are PRISM_GW here
+                "PRISM_GW_Q", "PRISM_GW_R", "PRISM_GW_S", "PRISM_GW_T")     # Phase 3b's variants are PRISM_GW here
 HISTORY_MEASURED = ("BASELINE_LSP", "PRISM_LSP", "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M", "PRISM_GW_N",
-                    "PRISM_GW_P", "PRISM_GW_Q", "PRISM_GW_R", "PRISM_GW_S")
+                    "PRISM_GW_P", "PRISM_GW_Q", "PRISM_GW_R", "PRISM_GW_S", "PRISM_GW_T")
 
 
 def history_record(snapshot) -> dict:
@@ -318,6 +318,14 @@ def phase2_gateway(gateway, layer) -> None:
     gateway.failure_slice = layer.failure_slice
 
 
+def arm_t_gateway(gateway, layer) -> None:
+    """The PRISM_GW_T arm (docs/r4/phase3/ARM_T.md): PRISM_GW_R (`phase1_gateway`, applied first) with the retrieval
+    packet after a failing `run_tests` (`ToolLayer.failure_packet`: BM25 with the traceback's identifiers and a capped
+    backward slice). The packet in front of the task is the runner's (`run_task`). None of PRISM_GW_S's Phase 2 tool
+    output: `ToolLayer.phase2` stays off, and the gateway's `failure_slice` is the packet, not S's slice list."""
+    gateway.failure_slice = layer.failure_packet
+
+
 def run_task(task: dict, version: str, seed: int, clone: str, out: str, cache: str, model, turn_cap: int,
              score_run: bool = True, plan: bool = False, ledger: bool = False, record_full: bool = False,
              hygiene: bool = False, compact: bool = False, feedback: bool = False, guards: bool = False,
@@ -359,7 +367,7 @@ def run_task(task: dict, version: str, seed: int, clone: str, out: str, cache: s
         if hv.timeout_feedback:                           # R4 (version 2, every arm): name and locate a test that hangs
             env.timeout_feedback = True
         stage = "index"
-        phase1 = version in ("PRISM_GW_R", "PRISM_GW_S")  # W2/W3: lazy tags, incremental re-index
+        phase1 = version in ("PRISM_GW_R", "PRISM_GW_S", "PRISM_GW_T")  # W2/W3: lazy tags, incremental re-index
         wi = WorkingIndex(work, shadow, incremental=phase1, lazy_tags=phase1,
                           verify_parity=phase1 and os.environ.get("PRISM_VERIFY_PARITY") == "1")
         apply_patch(work, task.get("after_index_patch"))
@@ -390,6 +398,10 @@ def run_task(task: dict, version: str, seed: int, clone: str, out: str, cache: s
                 block, injected = injected_context(task, layer)
                 injected["tokens"] = len(Tokenizer.from_file(TOKENIZER).encode(block).ids) if TOKENIZER and \
                     os.path.exists(TOKENIZER) else len(block) // 4
+            if version == "PRISM_GW_T":                       # arm T: the retrieval packet in front of the task
+                stage = "retrieval"
+                layer.task_query = task.get("prompt", "")
+                block, injected = layer.task_packet()
             stage = "loop"
             gate = _gate(task, work, env, start_tree)
             if gate is not None and hv.binding_check:     # R3 (version 2, every arm): the neutral binding check at done
@@ -429,20 +441,24 @@ def run_task(task: dict, version: str, seed: int, clone: str, out: str, cache: s
                     delete_packet_gateway(gateway, layer)
                 if version == "PRISM_GW_Q":                   # PRISM_GW_N with the timeout note only (`timeout_warning_gateway`)
                     timeout_warning_gateway(gateway, layer)
-                if version in ("PRISM_GW_R", "PRISM_GW_S"):   # PRISM_GW_Q with Phase 1 (`phase1_gateway`)
+                if version in ("PRISM_GW_R", "PRISM_GW_S", "PRISM_GW_T"):   # PRISM_GW_Q with Phase 1
                     phase1_gateway(gateway, layer)
                 if version == "PRISM_GW_S":                   # PRISM_GW_R with Phase 2 (`phase2_gateway`)
                     phase2_gateway(gateway, layer)
+                if version == "PRISM_GW_T":                   # PRISM_GW_R with the retrieval packet (`arm_t_gateway`)
+                    arm_t_gateway(gateway, layer)
                 stage = "loop"
             layer.keep_indent = version == "PRISM_GW_E"       # Phase 3b arm E: PRISM's printed lines keep their indentation
             layer.menu = version == "PRISM_GW_M"              # the tool-menu arm: the 3 tools' outputs
             layer.menu = layer.menu or version in ("PRISM_GW_N", "PRISM_GW_P", "PRISM_GW_Q", "PRISM_GW_R",
-                                                   "PRISM_GW_S")   # the same menu
+                                                   "PRISM_GW_S", "PRISM_GW_T")   # the same menu
             summary = AgentRun(agent_task, version, seed, model, shared, layer, TOKENIZER, turn_cap, plan=plan,
                                gate=gate, ledger=progress, record_full=record_full, hygiene=hygiene,
                                compact=compact, feedback=feedback, guards=guards, gateway=gateway,
                                harness=hv).run(out)
             result = {**summary, **({"injected": injected} if injected is not None else {})}
+            if version == "PRISM_GW_T":                       # arm T: every packet shown (task and failures)
+                result["retrieval_packets"] = list(layer.packet_log)
             if edit_fix:                                      # the breadth study: how often the edit-fix rule applied
                 result["edit_fixes"] = shared.edit_fixes
             if snapshot is not None:
@@ -502,7 +518,7 @@ def main(argv=None) -> int:
     p.add_argument("task")
     p.add_argument("version", choices=("PRISM", "BASELINE", "INJECTED", "PRISM_ONLY", "BASELINE_LSP", "PRISM_LSP",
                                        "PRISM_GW", "PRISM_GW_C", "PRISM_GW_E", "PRISM_GW_M", "PRISM_GW_N",
-                                       "PRISM_GW_P", "PRISM_GW_Q", "PRISM_GW_R", "PRISM_GW_S"))
+                                       "PRISM_GW_P", "PRISM_GW_Q", "PRISM_GW_R", "PRISM_GW_S", "PRISM_GW_T"))
     p.add_argument("seed", type=int)
     p.add_argument("--clone", required=True)
     p.add_argument("--out", required=True)

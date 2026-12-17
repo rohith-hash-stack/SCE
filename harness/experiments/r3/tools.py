@@ -106,6 +106,12 @@ class ToolLayer:
         # pre-edit snapshot `prism_read_code(<target>)` shows once the definition is gone or changed. Off elsewhere.
         self.fanout_compact = False
         self.pre_gateway = None
+        # PRISM_GW_T only (docs/r4/phase3/ARM_T.md): the task text the retrieval packets query with (set by the runner),
+        # the packets shown (`packet_log`), and the corpus they are built from (per index). Unused elsewhere.
+        self.task_query = ""
+        self.packet_log: list[dict] = []
+        self._rp_corpus = None
+        self._last_failure_files = None
         self._ctx_builder = None
         self.session = None                            # this layer's `prism.session.Session` (`_install`)
         self._sid = None                               # its handle in `prism.session.SESSIONS`
@@ -1089,6 +1095,65 @@ class ToolLayer:
         for i, it in enumerate(sl.items[:P2_SLICE_ITEMS], 1):
             out.append(f"  {i}. `{it.qname}` ({it.file}:{it.lines[0]}-{it.lines[1]}) {it.why}")
         return "\n".join(out)
+
+    # ------------------------------------------------------------------ PRISM_GW_T: the retrieval packet
+    def _packet_corpus(self):
+        """The packet's corpus: the index's Python files (the shadow's current bytes), test files left out, rebuilt
+        when the index is."""
+        from harness.experiments.r3.retrieval_packet import Corpus
+        from harness.experiments.task_general.mine import is_test
+        b = self.wi.builder
+        if self._rp_corpus is None or self._rp_corpus[0] is not b:
+            docs = {}
+            for path, parsed in b._parsed_files.items():
+                if not path.endswith(".py") or len(parsed.source) >= 2_000_000:
+                    continue
+                rel = os.path.relpath(path, self.wi.shadow).replace(os.sep, "/")
+                if not rel.startswith(".."):
+                    docs[rel] = parsed.source.decode("utf-8", "replace")
+            self._rp_corpus = (b, Corpus(docs, lambda d: not is_test(d)))
+        return self._rp_corpus[1]
+
+    def _packet(self, traceback_text: str | None):
+        from harness.experiments.r3 import retrieval_packet as rp
+        from harness.experiments.task_general.baseline import words
+        self._sync()
+        corpus = self._packet_corpus()
+        items = None
+        if traceback_text:
+            try:
+                items = rp.slice_defs(self.wi.builder, self.wi.shadow, traceback_text)
+            except Exception:  # noqa: BLE001 - the packet without the slice rather than none
+                items = None
+        count = self._toks
+        return rp.build_packet(corpus, words(self.task_query), count, traceback_text, items)
+
+    def task_packet(self) -> tuple[str, dict]:
+        """The packet in front of the task: `(block, record)`."""
+        p = self._packet(None)
+        head = ("PRISM retrieval (lexical, no model): the best-matching definition from each of the files whose text "
+                "is most similar to the task, most similar first, within 4,000 tokens. It is a starting point, not a "
+                "list of what to change.")
+        rec = {"tool": "retrieval_packet", "files": p.files, "tokens": p.tokens, **p.parts}
+        self.packet_log.append({"when": "task", **rec})
+        return f"{head}\n\n{p.text}\n---\n\n", rec
+
+    def failure_packet(self, output: str) -> str:
+        """After a failing `run_tests`: the packet again, with the traceback's identifiers and a capped backward slice
+        from its repository frames first (`T_combined`). Empty when it would show the same files as the last one."""
+        try:
+            p = self._packet(output)
+        except Exception:  # noqa: BLE001 - no packet rather than a broken answer
+            return ""
+        if not p.files or p.files == self._last_failure_files:
+            return ""
+        self._last_failure_files = list(p.files)
+        self.packet_log.append({"when": "failure", "files": p.files, "tokens": p.tokens, **p.parts})
+        n = p.parts.get("slice_files", 0)
+        head = (f"PRISM retrieval for this failure (lexical, no model; 4,000 tokens): "
+                + (f"{n} definition(s) on the failure's backward path first, then " if n else "")
+                + "the best-matching definition of the files most similar to the task and the traceback.")
+        return head + "\n\n" + p.text.rstrip("\n")
 
     # ------------------------------------------------------------------ POC 2 amendment 1: historical references
     def _bld(self):

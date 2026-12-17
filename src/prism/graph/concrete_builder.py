@@ -53,6 +53,7 @@ from prism.parser.lang_config import (
     super_call_method_name,
 )
 from prism.parser.cache import parse_file_cached
+from prism.parser.lean import TREES, DefNodeMap, lean_enabled
 from prism.parser.queries import run_query
 from prism.parser.tree_sitter_loader import LanguageID, ParsedFile, get_parser, node_text
 from prism.graph.call_site import (
@@ -195,6 +196,9 @@ class _TsPathAliasConfig:
     paths: dict[str, list[str]]
 
 
+_NO_COUNT = object()
+
+
 class ConcreteGraphBuilder:
     """Builds `G_C` from a set of source files via the two-pass linker."""
 
@@ -220,7 +224,11 @@ class ConcreteGraphBuilder:
         from prism.graph.references import new_reference_graph
         self.reference_graph = new_reference_graph()
         self._parsed_files: dict[str, ParsedFile] = {}
-        self._def_nodes: dict[str, Node] = {}
+        #: Lean trees (`prism.parser.lean`, on unless `PRISM_LEAN_TREES=0`): parsed files hold their trees in the
+        #: bounded store `TREES` and definition nodes are kept as spans, so a tree can be dropped once its file is
+        #: done and parsed again when read.
+        self._lean = lean_enabled()
+        self._def_nodes: dict[str, Node] = DefNodeMap() if self._lean else {}
         #: `(file, start_byte, end_byte)` of a registered definition node ->
         #: its key: the enclosing function of a nested definition (Fix C).
         self._def_key_by_span: dict[tuple[str, int, int], str] = {}
@@ -549,12 +557,16 @@ class ConcreteGraphBuilder:
             # Exception`) - an unexpected error class should still
             # surface as a real bug, not be silently swallowed here.
             try:
-                parsed = parse_file_cached(path)
+                parsed = parse_file_cached(path, lean=self._lean)
                 if parsed is None:
                     continue
                 self._parsed_files[path] = parsed
-                module = self._module_for_file(parsed)
-                self._collect_definitions_in_file(parsed, module)
+                with TREES.pinned(parsed):
+                    module = self._module_for_file(parsed)
+                    self._collect_definitions_in_file(parsed, module)
+                    if self._lean:
+                        self._note_param_counts()
+                        self._def_nodes.seal(parsed)
             except (RecursionError, UnicodeDecodeError) as exc:
                 self._record_index_error(path, exc, stage="pass1")
 
@@ -1017,14 +1029,15 @@ class ConcreteGraphBuilder:
             # from `self._parsed_files` so sub-pass 2b's own lookup
             # (`import_maps[path]`, which would otherwise KeyError on a
             # file this loop failed to populate) naturally skips it too.
-            try:
-                module = self._module_for_file(parsed)
-                import_map = self._build_import_map(parsed, module)
-                import_maps[path] = import_map
-                self._import_maps[path] = import_map
-                self._register_exports(parsed, module, import_map)
-            except (RecursionError, UnicodeDecodeError) as exc:
-                self._record_index_error(path, exc, stage="pass2a")
+            with TREES.pinned(parsed):
+                try:
+                    module = self._module_for_file(parsed)
+                    import_map = self._build_import_map(parsed, module)
+                    import_maps[path] = import_map
+                    self._import_maps[path] = import_map
+                    self._register_exports(parsed, module, import_map)
+                except (RecursionError, UnicodeDecodeError) as exc:
+                    self._record_index_error(path, exc, stage="pass2a")
 
         # Sub-pass 2a-bis: class relations, once every file's exports are
         # registered - a base imported through a barrel (`from redis.commands
@@ -1034,12 +1047,13 @@ class ConcreteGraphBuilder:
             parsed = self._parsed_files.get(path)
             if parsed is None:
                 continue
-            try:
-                module = self._module_for_file(parsed)
-                self._link_class_relations(classes_by_file.get(path, []), parsed, module, import_maps[path])
-                self._link_go_embeds(classes_by_file.get(path, []), parsed, module)
-            except (RecursionError, UnicodeDecodeError) as exc:
-                self._record_index_error(path, exc, stage="pass2a")
+            with TREES.pinned(parsed):
+                try:
+                    module = self._module_for_file(parsed)
+                    self._link_class_relations(classes_by_file.get(path, []), parsed, module, import_maps[path])
+                    self._link_go_embeds(classes_by_file.get(path, []), parsed, module)
+                except (RecursionError, UnicodeDecodeError) as exc:
+                    self._record_index_error(path, exc, stage="pass2a")
 
         # Sub-pass 2a-ter: OVERRIDES detection (Issue #9) needs every
         # class's own EXTENDS edge already in place - a subclass and its
@@ -1066,19 +1080,20 @@ class ConcreteGraphBuilder:
             # unaffected, so the rest of the repo (including code that
             # calls *into* this file's own symbols) still resolves
             # normally.
-            try:
-                module = self._module_for_file(parsed)
-                import_map = import_maps[path]
-                file_symbols = [
-                    qname
-                    for qname in self._def_nodes
-                    if (symbol := self.symbol_table.get(qname)) is not None
-                    and symbol.file == path
-                    and symbol.kind in ("function", "method")
-                ]
-                self._resolve_calls_for_file_symbols(file_symbols, parsed, module, import_map)
-            except (RecursionError, UnicodeDecodeError) as exc:
-                self._record_index_error(path, exc, stage="pass2b")
+            with TREES.pinned(parsed):
+                try:
+                    module = self._module_for_file(parsed)
+                    import_map = import_maps[path]
+                    file_symbols = [
+                        qname
+                        for qname in self._def_nodes
+                        if (symbol := self.symbol_table.get(qname)) is not None
+                        and symbol.file == path
+                        and symbol.kind in ("function", "method")
+                    ]
+                    self._resolve_calls_for_file_symbols(file_symbols, parsed, module, import_map)
+                except (RecursionError, UnicodeDecodeError) as exc:
+                    self._record_index_error(path, exc, stage="pass2b")
 
         if reuse_from is not None:
             from prism.graph.incremental import copy_resolution
@@ -1097,20 +1112,22 @@ class ConcreteGraphBuilder:
             parsed = self._parsed_files.get(path)
             if parsed is None or path not in import_maps or parsed.language_id != LanguageID.PYTHON:
                 continue
-            try:
-                collect_python_aliases(self, parsed, self._module_for_file(parsed), import_maps[path])
-            except (RecursionError, UnicodeDecodeError) as exc:
-                self._record_index_error(path, exc, stage="pass2d")
+            with TREES.pinned(parsed):
+                try:
+                    collect_python_aliases(self, parsed, self._module_for_file(parsed), import_maps[path])
+                except (RecursionError, UnicodeDecodeError) as exc:
+                    self._record_index_error(path, exc, stage="pass2d")
         for path in sorted(files):
             parsed = self._parsed_files.get(path)
             if parsed is None or path not in import_maps or parsed.language_id != LanguageID.PYTHON:
                 continue
             if resolve_only is not None and path not in resolve_only:
                 continue
-            try:
-                link_python_references(self, parsed, self._module_for_file(parsed), import_maps[path])
-            except (RecursionError, UnicodeDecodeError) as exc:
-                self._record_index_error(path, exc, stage="pass2d")
+            with TREES.pinned(parsed):
+                try:
+                    link_python_references(self, parsed, self._module_for_file(parsed), import_maps[path])
+                except (RecursionError, UnicodeDecodeError) as exc:
+                    self._record_index_error(path, exc, stage="pass2d")
         if reuse_from is not None:
             from prism.graph.incremental import copy_references
             copy_references(self, reuse_from, {p for p in import_maps if p not in (resolve_only or set())})
@@ -3101,14 +3118,28 @@ class ConcreteGraphBuilder:
         self.graph.add_edge(caller_qname, sentinel_id, relation="CALLS")
 
     # -- Polysemy Disambiguation (Task 1) ---------------------------------- #
+    def _note_param_counts(self) -> None:
+        """Lean trees: each definition registered in the current file, its declared parameter count, read while the
+        file's tree is held. Arity checks (`_resolve_ambiguous_call`) read candidates all over the repository; without
+        this each one would parse its file again once its tree was dropped."""
+        counts = self.__dict__.setdefault("_raw_param_counts", {})
+        for key in self._def_nodes._pending:
+            node = dict.get(self._def_nodes, key)
+            if isinstance(node, Node):
+                params = node.child_by_field_name("parameters")
+                counts[key] = None if params is None else len(params.named_children)
+
     def _param_count(self, qualified_name: str, lang: str, is_method: bool) -> int | None:
-        def_node = self._def_nodes.get(qualified_name)
-        if def_node is None:
+        raw = self.__dict__.get("_raw_param_counts", {}).get(qualified_name, _NO_COUNT)
+        if raw is _NO_COUNT:
+            def_node = self._def_nodes.get(qualified_name)
+            if def_node is None:
+                return None
+            params = def_node.child_by_field_name("parameters")
+            raw = None if params is None else len(params.named_children)
+        if raw is None:
             return None
-        params = def_node.child_by_field_name("parameters")
-        if params is None:
-            return None
-        count = len(params.named_children)
+        count = raw
         # Python is the only supported language whose grammar makes the
         # receiver (`self`) an explicit declared parameter - JS/TS/Go/
         # Java/C# methods never count their implicit receiver this way -
@@ -3600,10 +3631,12 @@ class ConcreteGraphBuilder:
         # Keyed by (file, start byte): tree-sitter returns a fresh wrapper
         # object per access, so node identity is not stable.
         class_of_def = {}
-        for q, node in self._def_nodes.items():
+        for q in self._def_nodes:
             info = self.symbol_table.get(q)
             if info is not None and info.kind in ("function", "method"):
-                class_of_def[(info.file, node.start_byte)] = info
+                span = self._def_nodes.span(q) if self._lean else None
+                start = span[1] if span is not None else self._def_nodes[q].start_byte
+                class_of_def[(info.file, start)] = info
         for path, parsed in self._parsed_files.items():
             lang = parsed.language_id
             assign_type = ASSIGNMENT_NODE_TYPE.get(lang)
@@ -3800,10 +3833,11 @@ class ConcreteGraphBuilder:
         cache = self.__dict__.setdefault("_object_methods_by_module", {})
         if module not in cache:
             index: dict[tuple[str, str], str] = {}
-            for qname, node in self._def_nodes.items():
+            for qname in self._def_nodes:
                 info = self.symbol_table.get(qname)
                 if info is None or info.module != module or info.file != parsed.path:
                     continue
+                node = self._def_nodes[qname]
                 for obj, prop in _assigned_properties(node, parsed):
                     index.setdefault((obj, prop), qname)
             cache[module] = index

@@ -626,16 +626,23 @@ def load_pipeline_from_cache(
         for symbol in symbol_table:
             symbols_by_file.setdefault(symbol.file, []).append(symbol)
 
+        # Lean trees (`prism.parser.lean`): the same lazily re-parsable files and span-held definition nodes as a
+        # fresh build, so a cache hit does not hold every tree either.
+        from prism.parser.lean import TREES, parse_lazy
+        lean = getattr(builder, "_lean", False)
         for file_path, (_hash, data) in current_with_bytes.items():
             if file_path in error_files:
                 continue
-            parsed = parse_source(file_path, data)
+            parsed = (parse_lazy if lean else parse_source)(file_path, data)
             if parsed is not None:
                 builder._parsed_files[file_path] = parsed
-                _rehydrate_def_nodes(builder, parsed, symbols_by_file.get(file_path, []))
-                _rehydrate_js_test_block_def_nodes(builder, parsed, symbols_by_file.get(file_path, []))
-                _rehydrate_attribute_def_nodes(builder, parsed, symbols_by_file.get(file_path, []))
-                _rehydrate_import_maps(builder, parsed)
+                with TREES.pinned(parsed):
+                    _rehydrate_def_nodes(builder, parsed, symbols_by_file.get(file_path, []))
+                    _rehydrate_js_test_block_def_nodes(builder, parsed, symbols_by_file.get(file_path, []))
+                    _rehydrate_attribute_def_nodes(builder, parsed, symbols_by_file.get(file_path, []))
+                    _rehydrate_import_maps(builder, parsed)
+                    if lean:
+                        builder._def_nodes.seal(parsed)
 
         tag_matrix = {k: set(v) for k, v in json.loads(tag_matrix_json).items()}
         return builder, tag_matrix

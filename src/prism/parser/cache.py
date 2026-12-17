@@ -41,9 +41,13 @@ import hashlib
 import os
 import threading
 
+from prism.parser.lean import LazyParsedFile, TREES, lean_enabled, parse_lazy
 from prism.parser.tree_sitter_loader import ParsedFile, parse_source
 
-_cache: dict[str, ParsedFile] = {}
+_cache: dict[str, ParsedFile | LazyParsedFile] = {}
+#: posix path -> the one key the cache holds for it: a file's entry is replaced when its content changes, so an
+#: edited file no longer leaves its old parse (and, before lean trees, its old tree) behind for the process lifetime.
+_key_by_path: dict[str, str] = {}
 _lock = threading.Lock()
 
 
@@ -63,7 +67,7 @@ def cache_key(path: str, content: bytes) -> str:
     return f"{_posix_path(path)}:{digest}"
 
 
-def parse_file_cached(path: str) -> ParsedFile | None:
+def parse_file_cached(path: str, lean: bool | None = None) -> ParsedFile | LazyParsedFile | None:
     """Same contract as `tree_sitter_loader.parse_file`: `None` for an
     unregistered extension or an unreadable path, a real `ParsedFile`
     otherwise - this is a drop-in replacement for that function's own
@@ -73,26 +77,39 @@ def parse_file_cached(path: str) -> ParsedFile | None:
     content hash always reflects the exact bytes about to be parsed -
     the same file-read `parse_file` already does internally, just done
     once here up front so it can also serve as the cache key input.
+
+    `lean` (default: `prism.parser.lean.lean_enabled()`, on unless `PRISM_LEAN_TREES=0`): the entry is a
+    `LazyParsedFile`, whose tree lives in the bounded store `prism.parser.lean.TREES` rather than in this cache, so
+    the cache no longer holds a second reference to every tree. Either way one entry is kept per path: a changed
+    file's new entry replaces its old one.
     """
+    if lean is None:
+        lean = lean_enabled()
     try:
         with open(path, "rb") as f:
             content = f.read()
     except OSError:
         return None
 
+    make = parse_lazy if lean else parse_source
     if _cache_disabled():
-        return parse_source(path, content)
+        return make(path, content)
 
     key = cache_key(path, content)
     with _lock:
         cached = _cache.get(key)
-    if cached is not None:
+    if cached is not None and isinstance(cached, LazyParsedFile) == lean:
         return cached
 
-    parsed = parse_source(path, content)
+    parsed = make(path, content)
     if parsed is not None:
+        posix = _posix_path(path)
         with _lock:
+            old = _key_by_path.get(posix)
+            if old is not None and old != key:
+                _cache.pop(old, None)
             _cache[key] = parsed
+            _key_by_path[posix] = key
     return parsed
 
 
@@ -101,6 +118,8 @@ def clear_cache() -> None:
     `parse_file_cached` call for any path is guaranteed a real miss."""
     with _lock:
         _cache.clear()
+        _key_by_path.clear()
+    TREES.clear()
 
 
 def cache_size() -> int:
