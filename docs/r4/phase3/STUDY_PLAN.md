@@ -35,11 +35,25 @@ its pin. The frozen R4 records are untouched.
 - One commit is frozen before any run. Its `src` and `harness` trees are hashed in the plan, as in the confirmation
   study.
 - The memory fix (`MEMORY_FIX.md`) is in that pin. It does not change any index: identical on 14 repositories.
-- **The tree budget is stated in the configuration** (`PRISM_TREE_BUDGET_MB`, default 16).
-  - Of the task repositories, only pydantic-ai is larger than the default: 2 tasks of `tasks_v4.json`, none of the
-    27 bug-fix tasks.
-  - There the default costs about +22% build time and about 2.3× per incremental re-index, against 72% less memory.
-  - The choice is the user's. Either way it is fixed for all arms.
+- **The tree budget is 16 MB (`PRISM_TREE_BUDGET_MB`, the default)**, chosen by the user and fixed for all arms.
+  - **No task in either comparison exceeds it.** The 2 pydantic-ai tasks of `tasks_v4.json` (p3-hidden-09 and -14)
+    are at commit `5f5a9eac51`: 298 indexed files and 3.7 MB of Python, not the 64 MB checkout the memory
+    measurement used. The 27 bug-fix tasks include no pydantic-ai task.
+  - **Checked at that commit:**
+    - lean and eager indexes are identical;
+    - the build takes 17.1 s vs 16.3 s eager, with no file parsed again;
+    - peak RSS during the build is 380 MB;
+    - an incremental re-index of one edit takes 6.3 s, measured after dropping every tree, so in a run, where the
+      trees stay held, it is no slower;
+    - records: `reports/task_general/phase3/rss_pydantic_ai_task_commit_5f5a9eac51.json`.
+  - **The harness has no per-tool timeout.**
+    - Tool calls, the static guard's re-index included, run synchronously in the agent loop.
+    - The only time limits are:
+      - the model call (`OllamaChat.timeout`, 900 s, which does not include tool time);
+      - the test runner's per-file timeout (`pybuild.TEST_TIMEOUT`, 600 s, which does not include indexing);
+      - the Kaggle session's deadline, after which no new run starts.
+    - The +22% / 2.3× cost measured on the 64 MB checkout would not trip any of them. On the study's tasks it does
+      not arise.
 
 ## 2. Tasks: which have runnable test suites
 
@@ -210,3 +224,10 @@ alternates within and across shards.
 - `harness/experiments/task_general/suites.py` and `reports/task_general/phase3/suites.jsonl`: which tasks are
   gradable.
 - The confirmation study's pairs (read-only): `reports/r4/confirm_shard1..6/*.score.json`.
+
+## 7. Housekeeping before the pin (not blocking)
+
+- **Untrack the compiled `.pyc` files.** Some `__pycache__/*.pyc` files are tracked, and every test run rewrites
+  them. Remove them from the index (`git rm --cached`) and ignore them, in a commit of their own.
+- **The Django index-cache hit is slow.** It rebuilds `ImportRoots` once per file during rehydration; queued
+  separately. This happens with the old code too and does not affect the study's tasks.
