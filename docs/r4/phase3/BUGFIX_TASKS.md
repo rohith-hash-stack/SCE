@@ -104,3 +104,4 @@ study ran repositories this size on the same machines.
 - The exclusion and its reason are recorded in `harness/experiments/r4/bugfix/exclusions_v1.json`.
 - v2 applies the same cost rule as a fixed cutoff for every task: the first `run_tests` at the start must finish in
   60 s or less (`BUGFIX_TASKS_V2.md`).
+- v2 is built: 81 tasks (cap of 7 per repo; 127 accepted), containing all 26 non-excluded v1 tasks unchanged.

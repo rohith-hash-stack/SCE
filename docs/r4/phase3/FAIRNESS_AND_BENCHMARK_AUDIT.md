@@ -75,7 +75,19 @@ importers, re-exports and tests in other files. That is 289 gold functions over 
 
 **What the agent learns after its first `run_tests`.** The traceback usually names the function on the failure
 path, which is realistic: a failing test calls the code under test. The label of each task's first `run_tests`
-answer is recorded per task in v2 (`v2_meta.run_tests_name_hint`); counts are in `BUGFIX_TASKS_V2.md`.
+answer is recorded per task in v2 (`v2_meta.run_tests_name_hint`).
+
+On the 81 v2 tasks (`BUGFIX_TASKS_V2.md` §3):
+
+| | Exact | Partial | None |
+|---|---|---|---|
+| Prompt | 36 | 35 | 10 |
+| First `run_tests` answer | 46 | 31 | 4 |
+
+- 6 of the 10 tasks with no hint in the prompt gain one from the traceback.
+- 75 of the 81 first answers contain a traceback.
+- So the bug-fix pool measures localisation from a failing test with the symbol usually visible, not retrieval from a
+  paraphrase.
 
 ## 1b. `run_tests` as a safety net
 

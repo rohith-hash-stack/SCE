@@ -16,7 +16,8 @@ its pin. The frozen R4 records are untouched.
 | Within-task correlation | observed ICC of discordance **0.44** in the confirmation study. The naive McNemar's type-I error there is 0.12 (3 seeds) to 0.33 (9 seeds); the primary's stays at 0.03–0.04 |
 | Power, T vs R, 27 tasks (26 is within simulation noise), ICC 0.44 | net +0.10: **0.25 / 0.33 / 0.36** at 3 / 6 / 9 seeds; net +0.14: 0.50 / 0.62 / 0.67. Seeds buy little; tasks buy power |
 | Power, R vs BASELINE_LSP, 30 tasks, ICC 0.44 | **0.16 / 0.24 / 0.28** at 3 / 6 / 9 seeds, at the confirmation study's rates |
-| Recommendation | Comparison 2 at **3 seeds** on 26 tasks (78 blocks, **7 shards of ≤ 12 blocks, about 33 GPU-hours**), reported as powered only for large effects. Grow the task pool before spending seeds. Comparison 1 is not worth running on `tasks_v4` alone at any seed count |
+| Update (v2 pool) | `tasks_bugfix_v2.json`: **81 tasks** (127 with no per-repo cap) supersedes the 26-task plan below for comparison 2. At K = 1, power is 0.44 / 0.80 at +10 / +14 pp (81 tasks) and 0.68 / 0.95 (127 tasks); see `BUGFIX_TASKS_V2.md` §5 |
+| Recommendation (v1 pool) | Comparison 2 at **3 seeds** on 26 tasks (78 blocks, **7 shards of ≤ 12 blocks, about 33 GPU-hours**), reported as powered only for large effects. Grow the task pool before spending seeds. Comparison 1 is not worth running on `tasks_v4` alone at any seed count |
 
 ## 1. Arms
 
@@ -349,7 +350,8 @@ replicates, ±0.015).
 
 - **At a fixed budget, fewer seeds and more tasks always win.** The design effect only costs once K > 1.
 - **The catch is the task supply.** 78 pairs at K = 1 needs 78 validated tasks, and 156 pairs at K = 1 needs 156.
-  The bug-fix pool is the limit (`BUGFIX_TASKS_V2.md`).
+  The bug-fix pool is the limit. v2 has 81 tasks (127 with no per-repo cap), with K = 1 / K = 2 shard plans in
+  `BUGFIX_TASKS_V2.md` §5.
 - **K = 1:**
   - highest N_eff and power per run;
   - no direct estimate of a task's run-to-run flakiness: whether a task is "won" by T or by sampling noise cannot be
