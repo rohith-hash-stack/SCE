@@ -18,6 +18,10 @@
 - **naive:** the exact McNemar test on all K × S pairs (secondary, descriptive), shown to make the clustering cost
   visible. Its type-I error rate under clustering is in the `size` rows.
 
+**Fixed budgets** (`fixed_budget`): about 78 and 156 (task, seed) pairs, split as M tasks × K seeds (K = 1, 2, 3)
+at ICC 0.25, 0.44 and 0.60. Each row gives N_eff = M·K / (1 + (K − 1)·ICC) and the primary's power for true gains of
++8, +10, +12 and +14 points at 20% discordance.
+
 **Planning anchor, from the confirmation study.** PRISM_GW_N vs BASELINE_LSP, 30 tasks × 3 seeds:
 
 - the ICC of "discordant" is **0.44**, and of "only N solves" 0.64;
@@ -90,6 +94,35 @@ def simulate(K: int, S: int, p10: float, p01: float, rho: float, rng: np.random.
             "naive_mcnemar": round(float(rej_naive.mean()), 3)}
 
 
+def n_eff(m: int, k: int, icc: float) -> float:
+    """Effective number of independent pairs for M tasks x K seeds at intra-task correlation ICC (design effect)."""
+    return m * k / (1 + (k - 1) * icc)
+
+
+#: The fixed-budget comparison (STUDY_PLAN.md §4c): the same number of (task, seed) pairs split as M tasks x K seeds.
+BUDGETS = {"~78 pairs (~33 GPU-h, ~1 Kaggle week)": 78, "~156 pairs (~65 GPU-h, ~2 Kaggle weeks)": 156}
+FIXED_K = (1, 2, 3)
+FIXED_ICC = (0.25, 0.44, 0.60)
+FIXED_GAINS = (0.08, 0.10, 0.12, 0.14)
+FIXED_DISCORDANCE = 0.20          # share of pairs where the arms disagree; the gain sets how they split
+
+
+def fixed_budget(rng: np.random.Generator) -> dict:
+    out = {"discordance": FIXED_DISCORDANCE, "rows": []}
+    for label, pairs in BUDGETS.items():
+        for k in FIXED_K:
+            m = pairs // k
+            for icc in FIXED_ICC:
+                row = {"budget": label, "pairs": m * k, "K_seeds": k, "M_tasks": m, "ICC": icc,
+                       "N_eff": round(n_eff(m, k, icc), 1)}
+                for g in FIXED_GAINS:
+                    p01 = (FIXED_DISCORDANCE + g) / 2
+                    p10 = (FIXED_DISCORDANCE - g) / 2
+                    row[f"power_+{round(g * 100)}pp"] = simulate(m, k, p10, p01, icc, rng)["primary_sign_flip"]
+                out["rows"].append(row)
+    return out
+
+
 def main() -> None:
     rng = np.random.default_rng(SEED)
     rhos = (0.0, 0.1, 0.2, 0.44, 0.6)
@@ -136,6 +169,9 @@ def main() -> None:
                 for K in (27, 40, 60, 80, 120):
                     kg[f"{name} | ICC={r} | S={S} | K={K}"] = simulate(K, S, p10, p01, r, rng)
     out["tasks_vs_seeds"] = kg
+
+    # 6. fixed budgets: the same pairs as M tasks x K seeds (K = 1, 2, 3), N_eff and the primary's power
+    out["fixed_budget"] = fixed_budget(rng)
     text = json.dumps(out, indent=1)
     if len(sys.argv) > 1:
         open(sys.argv[1], "w").write(text)

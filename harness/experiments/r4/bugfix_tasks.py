@@ -157,6 +157,8 @@ def leakage(task: dict, clone: str, inst: dict, cache: str, scratch: str) -> dic
         out["failure_packet_files"] = layer.packet_log[-1]["files"] if failure else []
         out["failure_slice_files"] = layer.packet_log[-1].get("slice_files", 0) if failure else 0
         out["run_tests_has_traceback"] = bool(re.search(r'File "|\.py:\d+', answer))
+        from harness.experiments.r4.name_hints import classify
+        out["run_tests_name_hint"] = classify(answer, task["gold_functions"], task["gold_files"])["label"]
         fix = [a for a in fix_lines(clone, inst) if a not in start_lines(task)]
         msg = message_lines(clone, inst) + [_git(clone, "log", "-1", "--format=%s", inst["commit"]).stdout.strip()]
         corpus_text = "\n".join(t for f, t in corpus.docs.items() if corpus.allowed(f))   # what a packet can show
@@ -213,8 +215,26 @@ def done_gate_check(task: dict, clone: str, cache: str, scratch: str) -> dict:
         shutil.rmtree(work, ignore_errors=True)
 
 
+def accept(rec: dict, max_start_seconds: float | None) -> tuple[bool, str]:
+    """v2's acceptance (docs/r4/phase3/BUGFIX_TASKS_V2.md): the v1 checks, leakage re-filtered, and the start cutoff."""
+    if not rec.get("passed"):
+        return False, "gate: " + (rec.get("reason") or "")[:120]
+    g = rec.get("gate_check") or {}
+    if g.get("error") or not g.get("gold") or g.get("empty"):
+        return False, "done gate: " + str(g)[:120]
+    lk = refilter(rec)
+    if lk.get("error"):
+        return False, "leakage check error: " + lk["error"][:100]
+    if not lk.get("leak_free"):
+        return False, "leakage"
+    secs = lk.get("visible_tests_seconds")
+    if max_start_seconds is not None and (secs is None or secs > max_start_seconds):
+        return False, f"start run_tests {secs} s > {max_start_seconds} s"
+    return True, "accepted"
+
+
 def build_one(job: tuple) -> dict:
-    clones, inst, cache, scratch = job
+    clones, inst, cache, scratch = job[:4]
     from harness.experiments.r3.gate import gate_one
     clone = os.path.join(clones, inst["repo"])
     scratch = os.path.join(scratch, task_id(inst))
@@ -238,6 +258,17 @@ def build_one(job: tuple) -> dict:
     task["test_files"] = sorted(set(tests) | set(rec["test_files_run"]))
     rec["gate_check"] = task["gate_check"] = done_gate_check(task, clone, cache, scratch)
     rec["leakage"] = leakage(task, clone, inst, cache, scratch)
+    from harness.experiments.r4.name_hints import classify
+    hint = classify(task["prompt"], task["gold_functions"], task["gold_files"])
+    rec["name_hint"] = hint
+    if len(job) > 4:                                # v2: per-task metadata the study stratifies by
+        lk = refilter({**rec, "task": task})
+        task["v2_meta"] = {"name_hint": hint["label"], "run_tests_name_hint": lk.get("run_tests_name_hint"),
+                           "start_run_tests_seconds": lk.get("visible_tests_seconds"),
+                           "traceback_in_first_run_tests": lk.get("run_tests_has_traceback"),
+                           "failure_packet_slice_files": lk.get("failure_slice_files"),
+                           "index_peak_rss_mb": lk.get("index_peak_rss_mb"),
+                           "n_fail_to_pass": rec.get("n_f2p"), "n_pass_to_pass": rec.get("n_p2p")}
     rec["task"] = task
     rec["subject"] = _git(clone, "log", "-1", "--format=%s", inst["commit"]).stdout.strip()
     rec["total_seconds"] = round(time.time() - t0, 1)
@@ -255,17 +286,22 @@ def main(argv=None) -> int:
     ap.add_argument("--scratch", required=True)
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--only")
+    ap.add_argument("--candidates", help="v2: mined candidates (bugfix_mine_v2.py) instead of the suites filter")
+    ap.add_argument("--out-name", default="tasks_bugfix_v1.json")
+    ap.add_argument("--max-start-seconds", type=float, default=None, help="v2: the start run_tests cutoff")
     a = ap.parse_args(argv)
     os.makedirs(a.out_dir, exist_ok=True)
     gradable = {(r["repo"], r["commit"]) for r in map(json.loads, open(a.suites))
                 if r.get("track") == "bugfix" and r.get("gradable")}
     insts = [i for i in map(json.loads, open(a.instances)) if (i["repo"], i["commit"]) in gradable]
+    if a.candidates:
+        insts = [json.loads(x) for x in open(a.candidates)]
     if a.only:
         insts = [i for i in insts if i["repo"] == a.only or i["commit"].startswith(a.only)]
     log = os.path.join(a.out_dir, "gate.jsonl")
     done = {r["id"]: r for r in map(json.loads, open(log))} if os.path.exists(log) else {}
     jobs = [(os.path.abspath(a.clones), i, os.path.abspath(a.cache), os.path.abspath(a.scratch))
-            for i in insts if task_id(i) not in done]
+            + ((True,) if a.candidates else ()) for i in insts if task_id(i) not in done]
     from multiprocessing import Pool
     with Pool(a.jobs, maxtasksperchild=1) as pool, open(log, "a") as fh:
         for rec in pool.imap_unordered(build_one, jobs):
@@ -275,10 +311,15 @@ def main(argv=None) -> int:
             print(rec["id"], rec.get("passed"), rec.get("reason", "")[:80],
                   (rec.get("leakage") or {}).get("leak_free"), flush=True)
     order = [task_id(i) for i in insts]
-    tasks = [done[k]["task"] for k in order if k in done and done[k].get("passed")]
+    if a.candidates:                                 # v2: the acceptance rule, with the reason for every rejection
+        verdicts = {k: accept(done[k], a.max_start_seconds) for k in order if k in done}
+        tasks = [done[k]["task"] for k in order if k in verdicts and verdicts[k][0]]
+        json.dump({k: v[1] for k, v in verdicts.items()}, open(os.path.join(a.out_dir, "verdicts.json"), "w"), indent=1)
+    else:
+        tasks = [done[k]["task"] for k in order if k in done and done[k].get("passed")]
     blob = json.dumps(tasks, sort_keys=True).encode()
     json.dump({"tasks": tasks, "task_list_sha256": hashlib.sha256(blob).hexdigest(),
-               "source": "harness/experiments/r4/bugfix_tasks.py"}, open(os.path.join(a.out_dir, "tasks_bugfix_v1.json"), "w"),
+               "source": "harness/experiments/r4/bugfix_tasks.py"}, open(os.path.join(a.out_dir, a.out_name), "w"),
               indent=1)
     json.dump({k: done[k].get("subject") for k in order if k in done},
               open(os.path.join(a.out_dir, "provenance.json"), "w"), indent=1)

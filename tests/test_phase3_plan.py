@@ -56,3 +56,59 @@ def test_bugfix_prompt_names_only_tests():
     assert "- tests/test_a.py::tests.test_a::test_x" in p and "Change the source code, not the tests." in p
     many = prompt_for({"t.py": [f"t::test_{i}" for i in range(MAX_LISTED + 3)]})
     assert "and 3 more" in many
+
+
+# ---------------------------------------------------------------- fixed budgets, name hints, v2 acceptance
+def _power():
+    spec = importlib.util.spec_from_file_location("power", os.path.join(ROOT, "docs", "r4", "phase3", "power.py"))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_n_eff_design_effect():
+    pw = _power()
+    assert pw.n_eff(78, 1, 0.44) == 78
+    assert abs(pw.n_eff(39, 2, 0.44) - 78 / 1.44) < 1e-9
+    assert abs(pw.n_eff(26, 3, 0.6) - 78 / 2.2) < 1e-9
+
+
+def test_fixed_budget_power_is_valid_and_k1_beats_k3_at_fixed_pairs():
+    import numpy as np
+    pw = _power()
+    rng = np.random.default_rng(1)
+    k1 = pw.simulate(78, 1, 0.03, 0.17, 0.44, rng)["primary_sign_flip"]
+    k3 = pw.simulate(26, 3, 0.03, 0.17, 0.44, rng)["primary_sign_flip"]
+    null = pw.simulate(26, 3, 0.10, 0.10, 0.44, rng)["primary_sign_flip"]
+    assert k1 > k3 and null <= 0.06
+
+
+def test_name_hint_labels():
+    from harness.experiments.r4.name_hints import classify
+    g = ["rich/console.py::Console.render_lines"]
+    assert classify("- tests/test_console.py::test_render_lines_height", g, ["rich/console.py"])["label"] == \
+        "exact_symbol"
+    assert classify("- t.py::test_invalid_timedelta_field", ["src/m/fields.py::TimeDelta._deserialize"],
+                    ["src/m/fields.py"])["label"] == "exact_symbol"
+    assert classify("- tests/test_tags.py::test_no_abi3_in_threaded_interpreter",
+                    ["src/packaging/tags.py::_is_threaded_cpython"], ["src/packaging/tags.py"])["label"] == \
+        "partial_hint"
+    assert classify("- tests/test_wrappers.py::TestJSON::test_bad_content_type",
+                    ["src/werkzeug/wrappers/request.py::Request.on_json_loading_failed"],
+                    ["src/werkzeug/wrappers/request.py"])["label"] == "no_hint"
+
+
+def test_v2_acceptance_rule():
+    from harness.experiments.r4.bugfix_tasks import accept
+    task = {"start_patch": "+++ b/t.py\n+from pkg import helper\n"}
+    ok = {"passed": True, "gate_check": {"gold": True, "empty": False}, "task": task,
+          "leakage": {"leak_free": False, "visible_tests_seconds": 3.0, "fix_commit_in_history": False,
+                      "hits": {"run_tests": {"fix_lines": ["from pkg import helper"], "message_lines": []}}}}
+    assert accept(ok, 60) == (True, "accepted")            # the visible test's own line is not a leak
+    slow = {**ok, "leakage": {**ok["leakage"], "visible_tests_seconds": 61.0}}
+    assert not accept(slow, 60)[0] and "61.0 s > 60" in accept(slow, 60)[1]
+    leak = {**ok, "leakage": {**ok["leakage"], "hits": {"prompt": {"fix_lines": ["x = fixed_value()"],
+                                                                    "message_lines": []}}}}
+    assert accept(leak, 60) == (False, "leakage")
+    assert not accept({**ok, "gate_check": {"gold": True, "empty": True}}, 60)[0]
+    assert accept({"passed": False, "reason": "no fail-to-pass test"}, 60)[1].startswith("gate:")
