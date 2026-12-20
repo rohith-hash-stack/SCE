@@ -328,6 +328,9 @@ def main(argv=None) -> int:
     ap.add_argument("--candidates", help="v2: mined candidates (bugfix_mine_v2.py) instead of the suites filter")
     ap.add_argument("--out-name", default="tasks_bugfix_v1.json")
     ap.add_argument("--max-start-seconds", type=float, default=None, help="v2: the start run_tests cutoff")
+    ap.add_argument("--finalize", action="store_true", help="write the task file from gate.jsonl without gating more")
+    ap.add_argument("--cap-per-repo", type=int, default=None,
+                    help="v2: keep at most N accepted tasks per repository, newest first")
     a = ap.parse_args(argv)
     os.makedirs(a.out_dir, exist_ok=True)
     gradable = {(r["repo"], r["commit"]) for r in map(json.loads, open(a.suites))
@@ -349,6 +352,7 @@ def main(argv=None) -> int:
             + ((True, a.max_start_seconds) if a.candidates else ()) for i in insts if task_id(i) not in done]
     from multiprocessing import Pool
     with Pool(a.jobs, maxtasksperchild=1) as pool, open(log, "a") as fh:
+        jobs = [] if a.finalize else jobs
         for rec in pool.imap_unordered(build_one, jobs):
             fh.write(json.dumps(rec) + "\n")
             fh.flush()
@@ -358,6 +362,14 @@ def main(argv=None) -> int:
     order = [task_id(i) for i in insts]
     if a.candidates:                                 # v2: the acceptance rule, with the reason for every rejection
         verdicts = {k: accept(done[k], a.max_start_seconds) for k in order if k in done}
+        kept: dict[str, int] = {}
+        for k in order:                              # `order` is newest first within each repository
+            if k in verdicts and verdicts[k][0]:
+                repo = done[k]["repo"]
+                if a.cap_per_repo is not None and kept.get(repo, 0) >= a.cap_per_repo:
+                    verdicts[k] = (False, f"accepted, over the cap of {a.cap_per_repo} per repository (reserve)")
+                    continue
+                kept[repo] = kept.get(repo, 0) + 1
         tasks = [done[k]["task"] for k in order if k in verdicts and verdicts[k][0]]
         json.dump({k: v[1] for k, v in verdicts.items()}, open(os.path.join(a.out_dir, "verdicts.json"), "w"), indent=1)
     else:

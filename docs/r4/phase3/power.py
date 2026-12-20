@@ -123,6 +123,24 @@ def fixed_budget(rng: np.random.Generator) -> dict:
     return out
 
 
+V2_DESIGNS = ((81, 1), (127, 1), (81, 2))    # tasks_bugfix_v2.json (81), with its 46 reserve tasks (127), K seeds
+
+
+def v2_pool(rng: np.random.Generator) -> dict:
+    """Power of the primary on the v2 bug-fix pool (BUGFIX_TASKS_V2.md), at the fixed-budget discordance."""
+    rows = []
+    for m, k in V2_DESIGNS:
+        for icc in FIXED_ICC:
+            row = {"M_tasks": m, "K_seeds": k, "pairs": m * k, "ICC": icc, "N_eff": round(n_eff(m, k, icc), 1)}
+            for g in FIXED_GAINS:
+                p01, p10 = (FIXED_DISCORDANCE + g) / 2, (FIXED_DISCORDANCE - g) / 2
+                row[f"power_+{round(g * 100)}pp"] = simulate(m, k, p10, p01, icc, rng)["primary_sign_flip"]
+            rows.append(row)
+            if k == 1:
+                break                                  # with one seed the ICC does not enter
+    return {"discordance": FIXED_DISCORDANCE, "rows": rows}
+
+
 def main() -> None:
     rng = np.random.default_rng(SEED)
     rhos = (0.0, 0.1, 0.2, 0.44, 0.6)
@@ -172,6 +190,7 @@ def main() -> None:
 
     # 6. fixed budgets: the same pairs as M tasks x K seeds (K = 1, 2, 3), N_eff and the primary's power
     out["fixed_budget"] = fixed_budget(rng)
+    out["v2_pool"] = v2_pool(rng)
     text = json.dumps(out, indent=1)
     if len(sys.argv) > 1:
         open(sys.argv[1], "w").write(text)

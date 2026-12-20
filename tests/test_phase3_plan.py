@@ -112,3 +112,25 @@ def test_v2_acceptance_rule():
     assert accept(leak, 60) == (False, "leakage")
     assert not accept({**ok, "gate_check": {"gold": True, "empty": True}}, 60)[0]
     assert accept({"passed": False, "reason": "no fail-to-pass test"}, 60)[1].startswith("gate:")
+
+
+def test_v2_task_file_invariants():
+    """tasks_bugfix_v2.json (BUGFIX_TASKS_V2.md): cap, cutoff, metadata, and the v1 tasks unchanged inside it."""
+    import json
+    d = os.path.join(ROOT, "harness", "experiments", "r4", "bugfix")
+    v2 = json.load(open(os.path.join(d, "tasks_bugfix_v2.json")))["tasks"]
+    v1 = {t["id"]: t for t in json.load(open(os.path.join(d, "tasks_bugfix_v1.json")))["tasks"]}
+    excluded = set(json.load(open(os.path.join(d, "exclusions_v1.json")))["excluded"])
+    per_repo: dict = {}
+    for t in v2:
+        per_repo[t["repo"]] = per_repo.get(t["repo"], 0) + 1
+        m = t["v2_meta"]
+        assert m["start_run_tests_seconds"] <= 60
+        assert m["name_hint"] in ("exact_symbol", "partial_hint", "no_hint")
+        assert t["fail_to_pass"] and t["done_gate"] and t["restore_scored_tests"]
+        if t["id"] in v1:
+            a = v1[t["id"]]
+            assert (a["prompt"], a["fail_to_pass"], a["gold_files"]) == (t["prompt"], t["fail_to_pass"], t["gold_files"])
+    assert max(per_repo.values()) <= 7
+    assert len({t["id"] for t in v2}) == len(v2)
+    assert not excluded & {t["id"] for t in v2}
