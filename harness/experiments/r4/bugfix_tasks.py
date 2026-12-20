@@ -233,6 +233,38 @@ def accept(rec: dict, max_start_seconds: float | None) -> tuple[bool, str]:
     return True, "accepted"
 
 
+def start_precheck(task: dict, clone: str, cache: str, scratch: str, cutoff: float) -> dict:
+    """v2: one run of the visible test files on the start state, each capped at `cutoff` + 30 s, before the full gate
+    (which runs them 3 times). A start state slower than the cutoff is rejected here, cheaply."""
+    from harness.experiments.r3 import pybuild
+    from harness.experiments.r3.runner import apply_patch
+    from harness.experiments.r3.shared_tools import make_env
+    work = os.path.join(scratch, "pre-work")
+    shutil.rmtree(work, ignore_errors=True)
+    _git(clone, "worktree", "prune")
+    _git(clone, "worktree", "add", "-q", "--detach", work, task["parent"], check=True)
+    saved = pybuild.TEST_TIMEOUT
+    try:
+        apply_patch(work, task["start_patch"])
+        env = make_env(clone, task["parent"], work, cache)
+        try:
+            env.setup()
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "reason": f"setup: {type(exc).__name__}: {str(exc)[:200]}"}
+        pybuild.TEST_TIMEOUT = int(cutoff) + 30
+        t0 = time.time()
+        files = [f for f in task["test_files"] if os.path.isfile(os.path.join(work, f))]
+        for f in files:
+            env.run_test(f)
+        secs = round(time.time() - t0, 1)
+        return {"ok": secs <= cutoff, "seconds": secs, "files": files,
+                "reason": "" if secs <= cutoff else f"start run_tests {secs} s > {cutoff} s (pre-check)"}
+    finally:
+        pybuild.TEST_TIMEOUT = saved
+        _git(clone, "worktree", "remove", "--force", work)
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def build_one(job: tuple) -> dict:
     clones, inst, cache, scratch = job[:4]
     from harness.experiments.r3.gate import gate_one
@@ -245,6 +277,13 @@ def build_one(job: tuple) -> dict:
             "parent": inst["parent"], "start_patch": start_patch, "after_index_patch": None, "hidden_patch": None,
             "start_files": [], "start_functions": [], "test_files": tests}
     t0 = time.time()
+    cutoff = job[5] if len(job) > 5 else None
+    if cutoff is not None:
+        pre = start_precheck(cand, clone, cache, scratch, cutoff)
+        if not pre["ok"]:
+            shutil.rmtree(scratch, ignore_errors=True)
+            return {"id": task_id(inst), "repo": inst["repo"], "commit": inst["commit"], "passed": False,
+                    "reason": pre["reason"], "precheck": pre, "total_seconds": round(time.time() - t0, 1)}
     rec = gate_one(cand, clone, cache, scratch)
     rec["id"] = task_id(inst)
     if not rec.get("passed"):
@@ -300,8 +339,14 @@ def main(argv=None) -> int:
         insts = [i for i in insts if i["repo"] == a.only or i["commit"].startswith(a.only)]
     log = os.path.join(a.out_dir, "gate.jsonl")
     done = {r["id"]: r for r in map(json.loads, open(log))} if os.path.exists(log) else {}
+    if a.candidates:                                 # v2: round-robin over repositories, newest first in each
+        by_repo: dict[str, list] = {}
+        for i in insts:
+            by_repo.setdefault(i["repo"], []).append(i)
+        insts = [r[k] for k in range(max(map(len, by_repo.values()), default=0)) for r in by_repo.values()
+                 if k < len(r)]
     jobs = [(os.path.abspath(a.clones), i, os.path.abspath(a.cache), os.path.abspath(a.scratch))
-            + ((True,) if a.candidates else ()) for i in insts if task_id(i) not in done]
+            + ((True, a.max_start_seconds) if a.candidates else ()) for i in insts if task_id(i) not in done]
     from multiprocessing import Pool
     with Pool(a.jobs, maxtasksperchild=1) as pool, open(log, "a") as fh:
         for rec in pool.imap_unordered(build_one, jobs):
