@@ -174,6 +174,24 @@ about 30% too small.
 - A wave gate checks integrity only: pin, configuration, errors and health. The confirmation study's gate is reused.
 - A run lost to infrastructure is re-run on the same seed. An agent failure is a result.
 
+### 3b. Secondary metrics (pre-registered, descriptive, never deciding)
+
+Binary resolved / unresolved can hide differences in editing quality and safety. These are reported per arm, with
+the per-task paired difference and its clustered SE (`clustered.clustered_se` applied to per-run values). They are
+computed the same way for both arms, from the run records and final states the harness already writes
+(`--record-final`).
+
+| # | Metric | Definition | Source |
+|---|---|---|---|
+| 1 | **New static errors left in the final repository** | Problems the static guard (`prism.gateway.static_guard`) finds in the final tree that are not in the start tree: syntax errors, broken imports, arity mismatches, undefined names, anywhere in the repository. Run **offline after the run, on both arms alike**: BASELINE never sees the guard in-loop, so this measures the final repository, not the arm's tooling. Reported as the count per run and as the share of **resolved** runs with ≥ 1 open error | `final_state/<run>.final.patch` over the start tree |
+| 2 | **Failed edit calls per run** | `edit_file` / `edit_lines` calls answered with an error: text not found, ambiguous match, parse rejection | the turn log |
+| 3 | **Turns and tokens** | turns to `done` (or the cap); prompt tokens and total tokens per run | the run record (`turns`, `used_tokens`, per-turn `prompt_tokens`) |
+| 4 | **Self-inflicted `run_tests` failures** | `run_tests` answers with a failing or unparsed test file after the run's first applied edit, in a file that passed at the start. Per run, and runs that later reach a clean `run_tests` (recovered). Bug-fix tasks: tests other than the listed failing ones | the turn log and the task's start results |
+| 5 | **Wall-clock per run** | the run's `seconds` (loop only), and set-up plus scoring time separately | the run record |
+
+For R4's 222 trajectories, metric 4 was 51 BASELINE vs 36 PRISM runs, and metric 1 on resolved runs was 2 / 91 vs
+0 / 95 (`FAIRNESS_AND_BENCHMARK_AUDIT.md` §1b). These are context, not predictions.
+
 ## 4. Power check with within-task clustering (pre-registered, `docs/r4/phase3/power.py`)
 
 **Model** (simulation, seeded, 4,000 replicates per cell; the full grid is in
@@ -305,6 +323,47 @@ They would make 37 tasks.
 
 **Memory.** The index's peak stays at or under 1.2 GB on every task (fastmcp is the largest), so the host RAM is not
 the constraint (`BUGFIX_TASKS.md` §3).
+
+## 4c. Fixed budgets: tasks × seeds for the same number of runs
+
+**Setup.** The same simulation (`power.py` `fixed_budget`), at 20% discordance.
+
+- A budget of B (task, seed) pairs is split as M tasks × K seeds.
+- N_eff = M·K / (1 + (K − 1)·ICC) is the design-effect sample size.
+- Power is the primary test's: the task-level sign flip, exact when at most 20 tasks differ, here 2,000 flips per
+  replicate.
+
+| Budget | K | M tasks | ICC | N_eff | +8 pp | +10 pp | +12 pp | +14 pp |
+|---|---|---|---|---|---|---|---|---|
+| **78 pairs** (~33 GPU-h, ~1 Kaggle week) | **1** | **78** | any | 78.0 | 0.26–0.27 | 0.42 | 0.60 | 0.75–0.78 |
+| | 2 | 39 | 0.25 / 0.44 / 0.60 | 62.4 / 54.2 / 48.8 | 0.23 / 0.19 / 0.17 | 0.34 / 0.29 / 0.26 | 0.49 / 0.45 / 0.39 | 0.66 / 0.61 / 0.56 |
+| | 3 | 26 | 0.25 / 0.44 / 0.60 | 52.0 / 41.5 / 35.5 | 0.18 / 0.15 / 0.13 | 0.29 / 0.23 / 0.20 | 0.41 / 0.34 / 0.28 | 0.57 / 0.46 / 0.39 |
+| **156 pairs** (~65 GPU-h, ~2 Kaggle weeks) | **1** | **156** | any | 156.0 | 0.54 | 0.76–0.77 | 0.92 | 0.98 |
+| | 2 | 78 | 0.25 / 0.44 / 0.60 | 124.8 / 108.3 / 97.5 | 0.46 / 0.41 / 0.38 | 0.67 / 0.61 / 0.56 | 0.84 / 0.79 / 0.75 | 0.96 / 0.92 / 0.90 |
+| | 3 | 52 | 0.25 / 0.44 / 0.60 | 104.0 / 83.0 / 70.9 | 0.39 / 0.34 / 0.28 | 0.60 / 0.50 / 0.44 | 0.77 / 0.67 / 0.61 | 0.90 / 0.83 / 0.75 |
+
+With K = 1 the ICC cannot matter: each task contributes one pair. The ranges are simulation noise (4,000
+replicates, ±0.015).
+
+**Reading:**
+
+- **At a fixed budget, fewer seeds and more tasks always win.** The design effect only costs once K > 1.
+- **The catch is the task supply.** 78 pairs at K = 1 needs 78 validated tasks, and 156 pairs at K = 1 needs 156.
+  The bug-fix pool is the limit (`BUGFIX_TASKS_V2.md`).
+- **K = 1:**
+  - highest N_eff and power per run;
+  - no direct estimate of a task's run-to-run flakiness: whether a task is "won" by T or by sampling noise cannot be
+    told apart per task, only across tasks;
+  - the primary test stays valid, since the sign flip needs no within-task replicate;
+  - the ICC itself cannot be estimated, so the clustered SE reduces to the per-task SE.
+- **K = 2:**
+  - costs N_eff (54 vs 78 at ICC 0.44 for 78 pairs);
+  - keeps a within-task stability signal: whether the two seeds agree;
+  - lets the study estimate the ICC for the next plan, and report per-task consistency.
+- **Recommendation, once the pool allows:**
+  - **K = 1 on as many validated tasks as the budget covers**, for the decision;
+  - plus a small pre-registered K = 2 subset (the first 20 tasks by a seeded draw), reported only for flakiness and
+    ICC, never in the primary test.
 
 ## 5. What is fixed before any run
 

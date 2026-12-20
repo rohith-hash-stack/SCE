@@ -98,6 +98,9 @@ study ran repositories this size on the same machines.
 **One costly task: aiohttp `34cd9bed`.** Its bug is a hang: the failing tests block until pytest's per-file timeout.
 
 - Every `run_tests` on it costs about 8 minutes until the agent fixes the bug, in both arms.
-- **Recommendation:** leave it out of the primary set before any run, on cost alone, which leaves **26 tasks**.
-  It stays in the task file, flagged in this document.
-- The decision is the user's at the pin.
+- **Excluded (2026-12-20)** from the primary set on pre-registered cost grounds, before any model run. This leaves
+  **26 tasks** in v1.
+- The task stays in `tasks_bugfix_v1.json`, unchanged for provenance (sha256 `823d88d8…`).
+- The exclusion and its reason are recorded in `harness/experiments/r4/bugfix/exclusions_v1.json`.
+- v2 applies the same cost rule as a fixed cutoff for every task: the first `run_tests` at the start must finish in
+  60 s or less (`BUGFIX_TASKS_V2.md`).
