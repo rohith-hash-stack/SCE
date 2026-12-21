@@ -141,6 +141,25 @@ def v2_pool(rng: np.random.Generator) -> dict:
     return {"discordance": FIXED_DISCORDANCE, "rows": rows}
 
 
+NO_ANCHOR_TASKS = (157, 250, 400)        # tasks_v4 (30) + bug-fix v2 (127); and what more tasks would buy
+NO_ANCHOR_DISCORDANCE = (0.13, 0.20)    # R4's observed 12 / 90, and the fixed-budget assumption
+NO_ANCHOR_GAINS = (0.04, 0.06, 0.08, 0.10)
+
+
+def no_anchor(rng: np.random.Generator) -> dict:
+    """docs/r4/phase4/NO_ANCHOR_DESIGN.md §5: one seed, the primary sign-flip test. With one seed the ICC does not
+    enter. A net gain cannot exceed the discordance (every discordant pair going one way)."""
+    rows = []
+    for d in NO_ANCHOR_DISCORDANCE:
+        for m in NO_ANCHOR_TASKS:
+            row = {"M_tasks": m, "K_seeds": 1, "discordance": d}
+            for g in NO_ANCHOR_GAINS:
+                row[f"power_+{round(g * 100)}pp"] = (simulate(m, 1, (d - g) / 2, (d + g) / 2, 0.0, rng)
+                                                     ["primary_sign_flip"] if g < d else None)
+            rows.append(row)
+    return {"rows": rows}
+
+
 def main() -> None:
     rng = np.random.default_rng(SEED)
     rhos = (0.0, 0.1, 0.2, 0.44, 0.6)
@@ -191,6 +210,7 @@ def main() -> None:
     # 6. fixed budgets: the same pairs as M tasks x K seeds (K = 1, 2, 3), N_eff and the primary's power
     out["fixed_budget"] = fixed_budget(rng)
     out["v2_pool"] = v2_pool(rng)
+    out["no_anchor"] = no_anchor(rng)
     text = json.dumps(out, indent=1)
     if len(sys.argv) > 1:
         open(sys.argv[1], "w").write(text)
