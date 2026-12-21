@@ -16,6 +16,7 @@ its pin. The frozen R4 records are untouched.
 | Within-task correlation | observed ICC of discordance **0.44** in the confirmation study. The naive McNemar's type-I error there is 0.12 (3 seeds) to 0.33 (9 seeds); the primary's stays at 0.03–0.04 |
 | Power, T vs R, 27 tasks (26 is within simulation noise), ICC 0.44 | net +0.10: **0.25 / 0.33 / 0.36** at 3 / 6 / 9 seeds; net +0.14: 0.50 / 0.62 / 0.67. Seeds buy little; tasks buy power |
 | Power, R vs BASELINE_LSP, 30 tasks, ICC 0.44 | **0.16 / 0.24 / 0.28** at 3 / 6 / 9 seeds, at the confirmation study's rates |
+| **Pinned design (2026-12-21)** | **Option C, §8:** T vs R on all **127** accepted v2 bug-fix tasks × **1 seed** (907), 14 shards of ≤ 10 pairs over 3 Kaggle weeks. One deciding test: the task-level sign flip on resolved, run once on all 127 |
 | Update (v2 pool) | `tasks_bugfix_v2.json`: **81 tasks** (127 with no per-repo cap) supersedes the 26-task plan below for comparison 2. At K = 1, power is 0.44 / 0.80 at +10 / +14 pp (81 tasks) and 0.68 / 0.95 (127 tasks); see `BUGFIX_TASKS_V2.md` §5 |
 | Recommendation (v1 pool) | Comparison 2 at **3 seeds** on 26 tasks (78 blocks, **7 shards of ≤ 12 blocks, about 33 GPU-hours**), reported as powered only for large effects. Grow the task pool before spending seeds. Comparison 1 is not worth running on `tasks_v4` alone at any seed count |
 
@@ -376,6 +377,8 @@ The following are committed together, and that commit is the pin:
 3. `plan.json` (tasks, seeds, shards, arm order);
 4. the analysis script, calling `clustered.analyse` on each comparison's pairs;
 5. `tasks_bugfix_v1.json` (sha256 `823d88d8…`) and the list of tasks in the primary set.
+6. For Option C (§8): `tasks_bugfix_v2_all.json` (127 tasks), `tasks_bugfix_v2.json` (the capped 81) and
+   `plan_option_c.json` (shards, seed, arm order), all in `harness/experiments/r4/bugfix/`.
 
 **Seeds:** new and disjoint from every earlier seed (901–906, 801–803, 401–403, 601–602, 42–51).
 
@@ -401,3 +404,78 @@ alternates within and across shards.
   `*.pyc`.
 - **Open, separate:** a Django index-cache hit rebuilds `ImportRoots` once per file, and takes about 43 minutes in
   the test suite. It happens with the old code too and does not affect the study's tasks.
+
+## 8. Comparison 2 pinned: Option C (127 tasks × 1 seed)
+
+**Design.**
+
+- Arms: **R vs T** (`PRISM_GW_R`, `PRISM_GW_T`), unchanged.
+- Tasks: all **127** accepted v2 bug-fix tasks (`tasks_bugfix_v2_all.json`, sha256 `13b9c8ac…`).
+- One seed, **907**, new and disjoint from every earlier seed. 127 (task, seed) pairs, 254 runs.
+- BASELINE_LSP is not in comparison 2.
+
+**Primary (the only deciding test).**
+
+- The task-level paired permutation (sign-flip) test of §3, on `resolved`, two-sided, α = 0.05, over all 127 tasks.
+- With one seed, d_t is −1, 0 or +1 per task.
+- It is run once, after all 14 shards. There is **no test after the capped 81** (shards 1–9) and no stopping early
+  for any reason other than infrastructure.
+- A run lost to infrastructure is re-run on the same seed. An agent failure is a result.
+
+**Sensitivity analyses (reported, never deciding).**
+
+1. **The capped 81** (`tasks_bugfix_v2.json`): the same test on that subset.
+2. **Leave one repository out:** the primary's Σ d_t recomputed 15 times, each without one repository. Reported as how
+   many of the 15 keep the full set's sign, and the repository whose removal moves it most.
+3. **Repository-clustered paired SE:** `clustered.clustered_se` with b, c and n summed per repository (15 clusters),
+   next to the task-level SE.
+   - With 15 clusters, of very unequal size (1–14 tasks), the normal CI is optimistic.
+   - It is reported as a check of how much tasks within a repository move together, not as a test.
+
+**Secondary metrics.** The five metrics of §3b, both arms alike:
+
+1. new static errors left in the final repository (offline static guard), per run and as the share of resolved runs;
+2. failed edit calls;
+3. turns and tokens;
+4. self-inflicted `run_tests` failures and recoveries;
+5. wall-clock (loop, and set-up plus scoring).
+
+**Descriptive splits of the primary's d_t** (counts of T-only and R-only solves in each cell):
+
+- **Slice-injected vs BM25-only:** whether T's failure packet carried at least one slice definition
+  (`v2_meta.failure_packet_slice_files > 0`). 88 vs 39 tasks.
+- **Name-hint level**, prompt label: exact 59, partial 52, none 16. Also by the first `run_tests` label.
+- **Traceback** in the first `run_tests` answer: 112 vs 15.
+
+**Shards** (`plan_option_c.json`, built by `harness/experiments/r4/bugfix_shards.py`):
+
+| Week | Shards | Group | Pairs | Expected GPU-h | +35% slower |
+|---|---|---|---|---|---|
+| 1 | 1–5 | capped 81 | 45 | 21.3 | 27.8 |
+| 2 | 6–9, 10 | capped 81 (6–9), then reserve (10) | 45 | 21.3 | 27.8 |
+| 3 | 11–14 | reserve 46 | 37 | 17.4 | 22.8 |
+| **Total** | **14** | | **127** | **59.9** | **78.4** |
+
+**Shard size: ≤ 10 pairs.** 13 shards have 9 pairs and one has 10.
+
+- Pace: 25 min per R + T pair on average. A slowest-decile pair is 55 min: N's 90th-percentile run of 25.6 min,
+  doubled, plus 4 min for bug-fix environment set-up.
+- 30 min of fixed overhead per session: install, model download and load. **This is an assumption:** the confirmation
+  study's records do not time model load.
+- A 9-pair shard takes about 4.3 h expected, and 8.8 h if every pair ran at the slowest-decile pace. The 10-pair shard
+  takes 9.7 h at that pace. Both are under the 12 h session limit.
+- 12 pairs would reach 11.5 h at that pace, too close to the limit.
+
+**Order and allocation.**
+
+- The capped 81 fill shards 1–9; the reserve 46 fill shards 10–14.
+- Within each group, tasks are dealt to shards in a snake order by start `run_tests` seconds, slowest first, with ties
+  broken by a shuffle seeded at 907. Slow tasks and repositories spread across shards: no shard holds more than 3
+  tasks from one repository.
+- The arm order alternates within a shard and across shards.
+
+**Budget.** About 60 GPU-h expected, which is over 2 Kaggle weeks at 30 GPU-h, hence 3 weeks of ≤ 28 GPU-h. Each week
+fits even if pairs run 35% slower. Earlier estimates without session overhead said 52.9 GPU-h and 2 weeks.
+
+**Power** (`power.py` `v2_pool`, 20% discordance): 0.68 at +10 pp, 0.95 at +14 pp. This treats tasks as independent;
+repository-level correlation would lower it (sensitivity analyses 2 and 3).

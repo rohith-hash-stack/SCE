@@ -17,6 +17,65 @@ the analysis scripts quoted below.
 | Off in R, S and T | the tagger's tags, behavioural contracts, the hierarchy/flow analysis, the metamodel and the distance engine: all off (lazy, never read). Four-axis feature bits: **only S's sibling exemplar** reads them. Digest facts: on in all three, but only for the anchor's contract lines in `prism_change_context` |
 | Would AST 4-axis tags alone solve paraphrase queries? | **No.** They are 64 fixed behaviour bits per symbol, not words. They can filter or re-rank candidates. Something lexical (BM25 over identifiers, docstrings and comments) or dense is needed to match the user's words |
 
+## Short answers (2026-12-21)
+
+**1. Symbol names in `tasks_v4`.** **30 / 30** prompts name the target symbol exactly, with its file and line:
+
+| Family | Tasks named |
+|---|---|
+| Delete | 7 / 7 |
+| Move | 8 / 8 |
+| Signature | 7 / 7 |
+| Hidden rename | 8 / 8 |
+
+No prompt is unhinted at the target. What goes unnamed is the edit sites:
+
+| Family | Gold functions named (median share) |
+|---|---|
+| Hidden rename | 6% |
+| Delete | 11% |
+| Signature | 20% |
+| Move | 100% |
+
+Examples:
+
+- **Hinted target:** "Remove the function `get_type_ref` from `pydantic/_internal/_core_utils.py` (it is defined at
+  line 67)."
+- **Unhinted edit sites:** p3-hidden-05 names the class `Transform` in `src/fastmcp/server/transforms/__init__.py`.
+  None of its 24 gold functions are named, including `FastMCP.add_transform` in `server.py` and
+  `Provider.wrap_transform`.
+
+**2. The `run_tests` safety net (222 saved R4 runs: 111 BASELINE_LSP, 111 PRISM).**
+
+- Both arms had the same access: on demand, any test file, the same answer format and the same done gate. No other way
+  to execute code.
+
+| | BASELINE_LSP | PRISM |
+|---|---|---|
+| Runs that broke a passing visible test with their own edit | 51 | 36 |
+| … recovered to a clean `run_tests` | 31 | 19 |
+| … recovered **and** resolved | **25 of 91 resolved** | **16 of 95 resolved** |
+| Resolved runs ending with open static errors in files the hidden tests do not run | **2 / 91** | **0 / 95** |
+
+The 2 BASELINE runs are cattrs bd-signature-04, seeds 904 and 905: `fields(cl)` and `fields(int)` calls left broken in
+`tests/test_gen_dict.py`.
+
+**3. Behavioural parts in R, S and T.**
+
+| Component | R | S | T |
+|---|---|---|---|
+| Tagger tags, behavioural contracts, hierarchy/flow, metamodel/distance engine | off | off | off |
+| Four-axis Substance/Form/Output/Role bits | off | used only to rank the sibling exemplar | off |
+| Digest facts | anchor contract lines only | the same, plus callees' facts | anchor contract lines only |
+
+Take:
+
+- AST tags alone will not answer a plain-English query with no symbol name. They are fixed behaviour bits with no
+  words to match.
+- BM25 over identifiers, docstrings and comments is needed at minimum, and dense embeddings for true paraphrase. Tags
+  can at most re-rank.
+- Phase 2.5 measured BM25 beating S's structural tools on every track.
+
 ## 1a. Names in prompts and test ids
 
 **Classifier** (`name_hints.classify`): the targets are the gold functions' leaf names, their classes and the gold

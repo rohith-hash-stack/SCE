@@ -18,6 +18,17 @@ file.
 
 **Files:**
 
+- `harness/experiments/r4/bugfix/tasks_bugfix_v2_all.json`: all 127 accepted tasks (sha256 `13b9c8ac…`).
+  - It was added for Option C (STUDY_PLAN §8), written by `--finalize` with no cap.
+  - The 81 capped tasks in it are byte-identical to `tasks_bugfix_v2.json`.
+- **The 46 reserve tasks pass the same limits as the 81:**
+  - peak index RSS ≤ 1,083 MB;
+  - start `run_tests` ≤ 28.7 s;
+  - all leak-free under the same re-filtered rule;
+  - done gate passed;
+  - fix commit not in the start state's history.
+  - pydantic-ai `d2863ab2` stays rejected for leakage.
+
 - `harness/experiments/r4/bugfix/tasks_bugfix_v2.json`: 81 tasks, sha256 `71e9a6f64526…`
 - `harness/experiments/r4/bugfix/verdicts_v2.json`: the verdict for each of the 210 candidates
 - `harness/experiments/r4/bugfix/provenance_v2.json`: the commit subjects (kept out of the prompts)
