@@ -1,6 +1,6 @@
 # No-anchor prompts: flagged and rejected
 
-40 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
+47 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
 
 ## bd-delete-03 (delete) - REJECTED
 
@@ -43,6 +43,15 @@ There's a function that determines if an object is a collection. Currently, you 
 - violation: names the target `is_collection`
 - attempts: 2
 
+## bf-aiohttp-0373445e (bugfix) - REJECTED
+
+When sending a multipart form with a file part using a specific content transfer encoding, the received data is corrupted. The line endings are incorrect, and the encoded data differs from a single-pass serialization. It appears the encoding process doesn't handle chunked data correctly. Additionally, providing encoding details to the method that produces the byte stream results in a warning and has no effect. I expect the byte stream to be identical regardless of how the data is split for transmission.
+
+- flag: multi-site fix: 12 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: names the target `as_bytes` (every word of it)
+- attempts: 2
+
 ## bf-aiohttp-5d49a2be (bugfix) - REJECTED
 
 The application currently limits the number of nested content encodings it will decode to two, to prevent denial-of-service attacks from deeply nested compression. This limit is too restrictive. The application should allow more nested encodings, but prevent unbounded decompression amplification. A decoder receiving data from another decoder must produce at least as much output as input, up to a maximum of 256 KiB of outstanding input. If a decoder cannot keep up, it should signal an error. I'm seeing test failures where a compressed stream ends prematurely and is incorrectly processed, and where chained decoders don't enforce input/output limits. I need the application to correctly handle and limit nested content encodings to prevent potential vulnerabilities.
@@ -59,6 +68,24 @@ Currently, if a compressed response write is cancelled before completion, the se
 
 - violation: names the target `write`
 - violation: names the target `StreamWriter`
+- attempts: 2
+
+## bf-cattrs-64f6305f (bugfix) - REJECTED
+
+When using a strategy to include subclasses with a tagged union, the system previously did not correctly handle generic parent classes. A user defining a tagged union with a generic parent class and subclasses would find that the system could not convert between the tagged union and the subclasses. Now, the system should correctly handle these generic parent classes, allowing conversion to work as expected.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: names the target `_include_subclasses_with_union_strategy` (every word of it)
+- attempts: 2
+
+## bf-fastmcp-00fd0af9 (bugfix) - REJECTED
+
+When a tool is created from a function that returns `None`, the resulting tool incorrectly inherits the output schema from its parent tool. I expect that if a function returns `None`, the tool should have no output schema. This happens when using postponed annotations (like `from __future__ import annotations`). It also happens when the return type is explicitly annotated as `None`. I've verified this with a test case that defines a function returning `None` and then creates a tool from it.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: names the target `from_function` (every word of it)
+- violation: names the target `from_tool` (every word of it)
+- violation: backticks
 - attempts: 2
 
 ## bf-fastmcp-022dcfeb (bugfix) - REJECTED
@@ -86,6 +113,15 @@ Currently, if a user defines an application-level parameter with constraints but
 - scrubber warning: code-like token `documentation_only` (not a repository name)
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - violation: names the target `_annotation_for` (every word of it)
+- attempts: 2
+
+## bf-litestar-6aa278b5 (bugfix) - REJECTED
+
+When a route is defined inside an application with a base path, the automatically generated handler for HTTP OPTIONS requests shows an incorrect path. The path includes the application’s base path multiple times, instead of just once. For instance, with an application path of `/api` and a route of `/members`, the OPTIONS handler incorrectly reports the path as `/api/api/members` when it should be `/api/members`. This affects tools that use the OPTIONS handler to determine available routes.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: backticks
+- violation: a file path
 - attempts: 2
 
 ## bf-litestar-aea23e62 (bugfix) - REJECTED
@@ -130,6 +166,15 @@ When parsing a string that represents a requirement or a marker, if the string i
 - violation: names the target `Requirement`
 - attempts: 2
 
+## bf-packaging-71de7cb3 (bugfix) - REJECTED
+
+Currently, the application rejects any pylock file with a lock version of 2 or greater. Users expect to be able to use pylock files up to, but not including, version 2. Specifically, prerelease versions of 2, like those including 'dev0', should also be rejected. The application should support files with lock versions less than 2, but raise an error for versions 2 and above, including any prerelease versions.
+
+- scrubber warning: code-like token `dev0` (not a repository name)
+- violation: names the target `_from_dict`
+- violation: names the target `Pylock`
+- attempts: 2
+
 ## bf-pendulum-24ff0e58 (bugfix) - REJECTED
 
 Currently, when a user requests the first, last, or nth day of a month, quarter, or year that falls on a specific day of the week, the calculation is affected by the system’s calendar settings. This means the results can change depending on how the calendar is configured. I need the application to consistently calculate these days based on a Monday-first week, regardless of the user's system calendar settings. The user expects these day-of-week calculations to be predictable and independent of external configurations. The application should internally use a consistent starting day for weeks when determining these dates.
@@ -149,6 +194,13 @@ Currently, when a user requests the first, last, or nth day of a month, quarter,
 Currently, when a duration is copied, the copy does not always accurately represent the original duration's components, especially when weeks are involved. For example, a duration of nine days is represented as one week and two days after copying. I expect that a copied duration should have the same values for all its components as the original duration, including weeks, months, days, etc. This applies to durations with any combination of these components.
 
 - violation: names the target `Duration`
+- attempts: 2
+
+## bf-pendulum-98268671 (bugfix) - REJECTED
+
+When a user asks to parse the string "now", the resulting datetime object does not respect any timezone that is specified in the parsing options. It always returns a datetime in UTC, even if a timezone is provided. I would like the parsing logic to correctly apply the timezone from the options when parsing "now", so that the returned datetime is in the desired timezone.
+
+- violation: names the target `_parse`
 - attempts: 2
 
 ## bf-pydantic-ai-26af64a2 (bugfix) - REJECTED
@@ -285,6 +337,14 @@ The application sometimes fails with a cancellation error when writing data to a
 The application sometimes returns an incorrect time when shifting dates and times, specifically around daylight saving time transitions. For example, shifting a time forward by one hour near the spring forward transition results in the wrong hour being calculated. I expect the time to be correctly adjusted, accounting for daylight saving time. The application should handle these transitions properly and return the expected time.
 
 - flag: multi-site fix: 4 functions
+- attempts: 1
+
+## bf-fastmcp-e4be5488 (bugfix)
+
+The user is using a feature where the system scans a directory for code and makes it available. When this scanning happens repeatedly (with a setting enabled to do so), the system is not correctly handling changes to the code. Specifically, if a file is modified, the system doesn't always pick up the new version, and old versions of components can linger. Also, modules that were loaded by the application before the scanning started are being re-imported during the scan, which is not the intended behavior. The user expects that when the scanning happens repeatedly, the system will always use the latest version of the code and that existing application imports will remain unchanged.
+
+- flag: multi-site fix: 9 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
 ## bf-instructor-ee3fa1cf (bugfix)

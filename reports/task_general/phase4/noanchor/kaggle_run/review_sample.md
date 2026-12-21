@@ -1,11 +1,20 @@
 # No-anchor prompts: review sample
 
-25 of 56 accepted prompts (80 generated, 24 rejected by the scrubber), drawn with seed 907.
+25 of 70 accepted prompts (100 generated, 30 rejected by the scrubber), drawn with seed 907.
 
-## bd-delete-04 (delete)
+## bd-delete-05 (delete)
 
-There is a function that checks if a given value is one of a predefined set of allowed values. If the value is not in the allowed set, it raises an error. This function is no longer needed. Please remove it from the codebase, ensuring that all existing tests continue to pass after the removal. I'm unsure if other parts of the code rely on this function's specific behaviour, so please be careful.
+There is a function that attempts to convert a version string into a structured version object. If the input is already a structured version, it's returned as is. If the input is a string, it tries to parse it; if parsing fails, it returns nothing. Remove this function, ensuring that all existing tests continue to pass after the removal. It seems like other parts of the code might be calling this function to ensure version compatibility.
 
+- flag: homonyms: `_coerce_version` is defined more than once in the repository
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
+## bd-delete-06 (delete)
+
+The web server framework currently extracts path information from the WSGI environment and returns it as a string. This extraction is done by a dedicated function. I'd like to remove this function. The framework should still be able to handle requests correctly after this removal, and all existing tests should continue to pass without modification. It seems like this functionality might be handled elsewhere, or is no longer needed.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
 ## bd-move-01-na (move)
@@ -27,19 +36,20 @@ There is a utility function that accepts a variable number of boolean or potenti
 
 - attempts: 2
 
+## bd-signature-01 (signature)
+
+The code currently accepts a data item as a positional argument when adding a new part to a multipart message. Change this so that the data item must be passed using its name. Update all places where this data item is passed to reflect this change, ensuring that existing tests continue to pass after the modification. This will enforce a more explicit way of providing the data item.
+
+- flag: signature: the parameter name stays in the request
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
 ## bd-signature-03 (signature)
 
 A function that converts a datetime-like object to a different timezone currently accepts the target timezone as either a positional or keyword argument. Modify this so the timezone argument must always be specified using a keyword. Update all call sites of this function to use the keyword argument, and verify that all tests still pass. The timezone argument remains mandatory.
 
 - flag: signature: the parameter name stays in the request
 - attempts: 2
-
-## bd-signature-04 (signature)
-
-Currently, a function accepts a required argument that specifies the kind of object it operates on. This argument can be passed either as a positional or keyword argument. I need this argument to *only* be passed as a keyword argument. This means any place where it is currently passed without explicitly naming the argument needs to be updated to include the argument's name. Ensure all tests continue to pass after this change.
-
-- flag: signature: the parameter name stays in the request
-- attempts: 1
 
 ## bd-signature-08 (signature)
 
@@ -48,15 +58,6 @@ The code currently accepts a string message when finalizing an error collection.
 - flag: signature: the parameter name stays in the request
 - attempts: 2
 
-## bf-aiohttp-79128334 (bugfix)
-
-The application currently allows a potentially unlimited number of small, compressed data segments within a stream, such as a WebSocket message or HTTP chunk. This can lead to excessive memory usage and potential denial-of-service vulnerabilities. Users expect a limit on the number of these segments to prevent resource exhaustion. The application should enforce a maximum number of compressed members that can be processed within a single stream, raising an error if this limit is exceeded. The limit should apply to the entire stream, not just individual chunks or messages.
-
-- flag: multi-site fix: 6 functions
-- scrubber warning: code-like token `WebSocket` (not a repository name)
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 1
-
 ## bf-aiohttp-dea24897 (bugfix)
 
 The application sometimes fails with a cancellation error when writing data to a connection after a timeout or interruption. A user might be in the middle of an operation, like submitting a form or uploading a file, and the application unexpectedly fails. The application should handle these cancellations gracefully, ensuring that subsequent write operations on the same connection do not also fail. It should continue to function normally after recovering from the cancellation.
@@ -64,6 +65,19 @@ The application sometimes fails with a cancellation error when writing data to a
 - flag: multi-site fix: 4 functions
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
+
+## bf-arrow-403c29fd (bugfix)
+
+The application sometimes returns an incorrect time when shifting dates and times, specifically around daylight saving time transitions. For example, shifting a time forward by one hour near the spring forward transition results in the wrong hour being calculated. I expect the time to be correctly adjusted, accounting for daylight saving time. The application should handle these transitions properly and return the expected time.
+
+- flag: multi-site fix: 4 functions
+- attempts: 1
+
+## bf-cattrs-2ec13dd4 (bugfix)
+
+When I provide a nested data structure with string-based type hints, the system fails to correctly convert it into a structured object and back. I expect the system to accurately roundtrip the data, preserving the nested structure and values. Currently, the conversion process seems to be failing when encountering these stringified type hints, resulting in data loss or incorrect object creation.
+
+- attempts: 1
 
 ## bf-cattrs-304e3700 (bugfix)
 
@@ -78,10 +92,11 @@ The system currently rejects resource URIs that contain percent-encoded forward 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
 
-## bf-fastmcp-ae6f1e5d (bugfix)
+## bf-fastmcp-e4be5488 (bugfix)
 
-Currently, when a background task encounters an error, it's immediately reported to the client as a completed error result, regardless of whether the task has retry logic configured. I need the system to behave differently: if a task declares a retry policy, the task should be retried up to the configured number of attempts before reporting an error to the client. After exhausting all retry attempts, the error should then be reported to the client, masking details according to the server's error policy. If a custom retry handler declines to retry, the error should be reported to the client immediately.
+The user is using a feature where the system scans a directory for code and makes it available. When this scanning happens repeatedly (with a setting enabled to do so), the system is not correctly handling changes to the code. Specifically, if a file is modified, the system doesn't always pick up the new version, and old versions of components can linger. Also, modules that were loaded by the application before the scanning started are being re-imported during the scan, which is not the intended behavior. The user expects that when the scanning happens repeatedly, the system will always use the latest version of the code and that existing application imports will remain unchanged.
 
+- flag: multi-site fix: 9 functions
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
@@ -99,19 +114,19 @@ I am using a tool that processes responses from large language models. Previousl
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
 
-## bf-instructor-ee3fa1cf (bugfix)
+## bf-litestar-081f2cf9 (bugfix)
 
-When initializing a client for a language model provider, the requested mode is not being passed through to the underlying client. For example, when a specific mode is selected, it isn't included in the arguments used to create the client. This means the client isn't configured to use the desired output format. I need the code to ensure that the selected mode is correctly passed to the underlying client initialization, so the client uses the requested mode.
+A middleware component that protects against cross-site request forgery currently determines which routes to skip based on the URL a user requests. This makes it difficult to exclude routes that include variables in their address, as the exclusion needs to match the exact, resolved URL. I need the component to also support excluding routes by matching against the route's defined pattern, at application startup. The existing method of excluding based on the requested URL should remain functional. The configuration has been updated to include a new option for this template-based matching.
 
-- flag: multi-site fix: 7 functions
+- flag: multi-site fix: 4 functions
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
 
-## bf-instructor-faa7fbb1 (bugfix)
+## bf-litestar-b8c14912 (bugfix)
 
-When processing a stream of responses from the Anthropic provider, if the stream ends with a message indicating it stopped due to reaching the maximum number of tokens, the user currently receives a silently truncated list of results. Instead, the user should receive an error indicating that the output was incomplete. This should only happen when the stream is expected to be a complete list of items, not just a single result.
+The user sees that when a request body is defined only within a dependency provider, the data is not correctly decoded using the defined DTO. Instead, the raw data is received. The user expects the DTO to always be used for decoding the request body, regardless of where the body is declared.
 
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- flag: multi-site fix: 8 functions
 - attempts: 1
 
 ## bf-marshmallow-b4bdecd4 (bugfix)
@@ -121,18 +136,10 @@ Currently, when a user provides a boolean value to a field that expects a time d
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
-## bf-packaging-5a7d3386 (bugfix)
+## bf-pendulum-62057549 (bugfix)
 
-Currently, when a requirement string contains a version specifier that includes an equals sign, the parser incorrectly includes extra characters in the resulting specifier. For example, a requirement like 'foo===bar===' results in the specifier '===bar===' instead of just '===bar==='. The user expects the parser to correctly extract the version specifier, stopping at the first delimiter like a comma or semicolon, or at the end of the string if no delimiter is present. It should also strip any surrounding whitespace or parentheses.
+When I try to parse a string that looks like an interval, but only contains one date or duration and a forward slash, the parsing fails with an unexpected error. I expect the parsing to fail with a more specific error indicating the input is not a valid interval, rather than a generic parsing error. For example, if I input strings like '/2012' or '2012/', I currently get a general parsing error, but I would like a more descriptive error message.
 
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 1
-
-## bf-packaging-cf2cdf09 (bugfix)
-
-The system generates tags describing the Python interpreter. Currently, if the interpreter's ABI includes 't', indicating a threaded build, the generated tags do not always include 'abi3t' when they should. A user expects that when a threaded CPython interpreter is detected, tags with 'abi3t' are included in the generated list, alongside other relevant tags. The system needs to correctly identify threaded builds and generate the appropriate tags.
-
-- scrubber warning: code-like token `abi3t` (not a repository name)
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
@@ -142,17 +149,18 @@ The system currently cannot select nested JSON objects using the dot-caret notat
 
 - attempts: 2
 
-## bf-sqlglot-eef45a56 (bugfix)
-
-The system currently produces an empty array when aggregating a column that contains only null values. Users expect to receive a null value instead of an empty array in this scenario. This happens when using the aggregation function that collects values into an array. The system should return null when attempting to create an array from only nulls.
-
-- attempts: 1
-
 ## bf-sqlglot-f0c46bb2 (bugfix)
 
 When a user provides a query with a specific type of join that unpacks an array, the system fails to correctly interpret table aliases used within that join. This results in parsing errors and prevents the creation of certain types of views that rely on this join type. The user expects queries with these array-unpacking joins and table aliases to be parsed without errors, and to be able to define views using them.
 
 - flag: multi-site fix: 4 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
+## bf-sqlglot-fb46cd78 (bugfix)
+
+The system currently struggles to correctly translate date part extractions, like year, month, and day, from a query into equivalent SQLite. When a user requests these parts, the system produces incorrect SQL that doesn't return the expected integer or floating-point values. I need the system to accurately generate SQLite code for extracting date parts, ensuring the results match those from other database systems, and that the data types are handled correctly, especially when dividing to calculate things like the quarter.
+
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
 
@@ -162,13 +170,6 @@ The application currently has a function that takes a raw language model respons
 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
-
-## p3-hidden-11-na (rename_hidden)
-
-There is a class that defines a table of routes for a web application. This class is used throughout the project to register routes using methods like adding routes for different request types. The name of this class needs to be changed to 'Conduit'. Please update all instances where the old name is used – in function calls, variable assignments, and within tests – to reflect the new name. This change should be comprehensive, covering all code, including template files, stub files, and strings. Ensure all tests continue to pass after this refactoring.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 2
 
 ## p3-hidden-12-na (rename_hidden)
 
