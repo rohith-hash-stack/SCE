@@ -32,7 +32,7 @@ import urllib.request
 
 # ---------- Config (pinned) ----------
 BRANCH = "feature/option3-contract-axis"
-CODE_COMMIT = "SET_AT_PIN"
+CODE_COMMIT = "dcef324f82e00e8cacf59ab884c0640b98c444c4"
 REPO_URL = "https://github.com/rohith-hash-stack/SCE.git"
 EXPECTED_GITHUB_USER = "rohith-hash-stack"
 OVERRIDE_IDS = []            # accepted Pass 1 task ids to rewrite too, e.g. ["bf-cattrs-1234abcd"]
@@ -46,7 +46,7 @@ INPUTS_DIR = "reports/task_general/phase4/noanchor/inputs"
 INPUTS_SHA = {"writer_inputs.jsonl": "50111408cee6a541c8006789d4e163c86683deaa4b403eda472add5f9185cfb5",
               "repo_definitions.json": "6057265c933fd102ff50220eeed568a444ee982aa38f166cd59313f16922496c"}
 PASS1 = "reports/task_general/phase4/noanchor/kaggle_run/generated.jsonl"
-PASS1_SHA = "SET_AT_PIN"
+PASS1_SHA = "4a3df97e91dcfff3347bacebf181deb75fc8881a513434aa6d46c684fd961163"
 PASS1_REJECTED = 53
 SESSION_HOURS = 11.5
 STOP_MARGIN_MIN = 15
