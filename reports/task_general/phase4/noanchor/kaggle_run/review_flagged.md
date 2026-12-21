@@ -1,6 +1,6 @@
 # No-anchor prompts: flagged and rejected
 
-57 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
+65 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
 
 ## bd-delete-03 (delete) - REJECTED
 
@@ -62,12 +62,28 @@ The application currently limits the number of nested content encodings it will 
 - violation: a file path
 - attempts: 2
 
+## bf-aiohttp-6bc84990 (bugfix) - REJECTED
+
+A user provides a cookie marked as 'Secure' with a request. If the connection isn't using encryption, the cookie should only be sent if the destination server is considered a trusted origin. Currently, even when a trusted origin is specified, these cookies are not being sent over non-encrypted connections. I need the application to correctly send these cookies to trusted origins, regardless of encryption.
+
+- violation: names the target `_request`
+- violation: names the target `ClientSession`
+- attempts: 2
+
 ## bf-aiohttp-9df7b2bc (bugfix) - REJECTED
 
 Currently, if a compressed response write is cancelled before completion, the server continues attempting to write to the connection, resulting in a corrupted response. I need the server to detect when a compressed write is cancelled and immediately close the connection, preventing further writes. The user should see a connection reset error instead of a corrupted response. This should happen even if the connection is lost during the cancellation.
 
 - violation: names the target `write`
 - violation: names the target `StreamWriter`
+- attempts: 2
+
+## bf-cattrs-5c5876e0 (bugfix) - REJECTED
+
+I am using a tool that converts between Python objects and dictionaries. When I try to convert something into a special kind of dictionary called a `TypedDict` using the converter, and I provide input that is not a dictionary, the tool does not raise an error about the input type. Instead, it attempts to process the non-dictionary input as if it were a dictionary, which causes a different, less clear error message. I would like the tool to immediately raise an error indicating that a dictionary was expected when it receives non-dictionary input for a `TypedDict`.
+
+- scrubber warning: code-like token `TypedDict` (not a repository name)
+- violation: backticks
 - attempts: 2
 
 ## bf-cattrs-64f6305f (bugfix) - REJECTED
@@ -145,6 +161,16 @@ When a route is defined inside an application with a base path, the automaticall
 - violation: a file path
 - attempts: 2
 
+## bf-litestar-90f5e710 (bugfix) - REJECTED
+
+The application does not correctly process cookie information sent in requests. When a user sends multiple headers with the same name, only the cookies from the first header are used, causing others to be lost. This happens with newer versions of the HTTP protocol. Additionally, if a user’s session is stored across several cookies, it is not correctly reconstructed, leading to lost session data. The testing tools also combine repeated headers into a single value, which is invalid. I need the application to parse all headers with the same name, respecting the order they are sent, and to correctly handle sessions split across multiple cookies. The testing tools should send repeated headers as separate values.
+
+- flag: multi-site fix: 4 functions
+- violation: names the target `cookies`
+- violation: names the target `ASGIConnection`
+- violation: names the target `parse_request` (every word of it)
+- attempts: 2
+
 ## bf-litestar-aea23e62 (bugfix) - REJECTED
 
 The application now restricts the character encodings accepted for text data within multipart form submissions. Previously, any encoding name specified in the field’s header was used, which could cause performance problems or security issues with certain encodings. Now, only encodings explicitly configured in the application are allowed. Unsupported encodings result in a 400 error. If no encoding is specified, the text will be interpreted as UTF-8. Users submitting data with previously accepted, but now unsupported, encodings will need to adjust their requests.
@@ -152,6 +178,15 @@ The application now restricts the character encodings accepted for text data wit
 - flag: multi-site fix: 9 functions
 - violation: names the target `form`
 - violation: names the target `Request`
+- attempts: 2
+
+## bf-litestar-d63becee (bugfix) - REJECTED
+
+I'm seeing a problem where optional request parameters, specifically those declared as `Optional` or `Any` and not having a default value, are not handled correctly. Currently, if I don't provide a value for such a parameter in a request, the application doesn't raise an error at startup, but the handler receives a special value. I want to change this behavior so that the application raises an error during startup if an optional parameter without a default value is not provided. This applies to both direct handler parameters and layer parameters.
+
+- flag: multi-site fix: 4 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: backticks
 - attempts: 2
 
 ## bf-marshmallow-19ca8dce (bugfix) - REJECTED
@@ -235,6 +270,14 @@ Currently, when a user requests the first, last, or nth day of a month, quarter,
 - violation: names the target `_last_of_month` (every word of it)
 - attempts: 2
 
+## bf-pendulum-599b44b1 (bugfix) - REJECTED
+
+When working with dates and times in a timezone that has daylight saving transitions, calculating the start or end of a unit like 'minute', 'hour', 'day', 'month', or 'year' sometimes returns the wrong offset from UTC. Specifically, before a daylight saving transition, the calculated time should reflect the earlier time, and after the transition, it should reflect the later time. Currently, the offset is not always correct around these transitions.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: names the target `DateTime` (every word of it)
+- attempts: 2
+
 ## bf-pendulum-754ed58a (bugfix) - REJECTED
 
 Currently, when a duration is copied, the copy does not always accurately represent the original duration's components, especially when weeks are involved. For example, a duration of nine days is represented as one week and two days after copying. I expect that a copied duration should have the same values for all its components as the original duration, including weeks, months, days, etc. This applies to durations with any combination of these components.
@@ -265,6 +308,28 @@ Currently, the application incorrectly calculates the week number within a month
 - violation: names the target `Date`
 - attempts: 2
 
+## bf-pydantic-141c1e3d (bugfix) - REJECTED
+
+When creating a JSON representation of a nested data structure, the schema for a child structure is sometimes generated with the incorrect mode. If a parent structure is configured to generate schemas for validation, the child structure's schema should also be created for validation. Currently, it appears the child schema is sometimes generated as if it were for serialization instead. This causes problems when validating data against the combined schema, as the child's structure doesn't match expectations. The user expects the child structure's schema to reflect the mode set on the parent structure.
+
+- flag: multi-site fix: 16 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: names the target `GenerateJsonSchema` (every word of it)
+- violation: names the target `GenerateJsonSchema` (every word of it)
+- violation: names the target `GenerateJsonSchema` (every word of it)
+- violation: names the target `GenerateJsonSchema` (every word of it)
+- violation: names the target `GenerateJsonSchema` (every word of it)
+- violation: names the target `GenerateJsonSchema` (every word of it)
+- violation: names the target `GenerateJsonSchema` (every word of it)
+- violation: names the target `GenerateJsonSchema` (every word of it)
+- violation: names the target `GenerateJsonSchema` (every word of it)
+- violation: names the target `GenerateJsonSchema` (every word of it)
+- violation: names the target `GenerateJsonSchema` (every word of it)
+- violation: names the target `GenerateJsonSchema` (every word of it)
+- violation: names the target `GenerateJsonSchema` (every word of it)
+- violation: names the target `GenerateJsonSchema` (every word of it)
+- attempts: 2
+
 ## bf-pydantic-ai-26af64a2 (bugfix) - REJECTED
 
 The system provides a list of available tools to a user. Sometimes, while the system is retrieving this list, the available tools on the server change. Currently, the system caches the tool list, and if a change happens during retrieval, the user receives an outdated list. I need the system to ensure that if the tool list changes while it's being fetched, the user still gets a consistent view – either the old list or the new one – but not a mix of both. The system should not cache a stale list of tools after a change notification.
@@ -287,6 +352,14 @@ The application stores conversation history, and a capability can trim or rewrit
 I am seeing that when text containing a mix of single and double width characters is wrapped to fit a certain width, some characters are missing from the output. For example, Japanese text combined with numbers and English letters doesn't wrap correctly, and characters disappear. I expect the text to be wrapped so that it fits within the specified width without losing any characters, even if it means breaking words at character boundaries. The process of splitting the text into lines should handle double-width characters correctly, ensuring they are fully displayed and don't cause characters to be cut off or omitted.
 
 - violation: names the target `words`
+- attempts: 2
+
+## bf-scrapy-23abf7e1 (bugfix) - REJECTED
+
+When a user asks the application to open a webpage in a browser, the base URL is not always handled correctly. If the webpage already has a base tag, even if commented out, it is replaced. If there is no head tag on the page, a base tag is not added at all. The user expects the application to either keep any existing base tag, or to add a new one inside the head tag if one exists, or before the content of the head if there is no head tag.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: names the target `open_in_browser` (every word of it)
 - attempts: 2
 
 ## bf-sqlglot-0a27bf8a (bugfix) - REJECTED
@@ -472,6 +545,14 @@ I am seeing issues with how the SQL parser handles dollar-quoted strings, also k
 - flag: multi-site fix: 4 functions
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
+
+## bf-sqlglot-e35d4651 (bugfix)
+
+When a user tries to extract the day of the week or day of the year from a timestamp with a time zone, the system currently does not handle this correctly. The user expects to be able to extract these values, but the system fails to do so, and does not provide a helpful error message. Additionally, the system does not correctly infer the data type of the extracted values in certain cases. It should handle these extractions and provide a warning if the time zone is session dependent.
+
+- flag: multi-site fix: 5 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
 
 ## bf-sqlglot-f0c46bb2 (bugfix)
 

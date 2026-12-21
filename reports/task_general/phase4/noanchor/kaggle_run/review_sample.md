@@ -1,6 +1,6 @@
 # No-anchor prompts: review sample
 
-25 of 82 accepted prompts (120 generated, 38 rejected by the scrubber), drawn with seed 907.
+25 of 95 accepted prompts (140 generated, 45 rejected by the scrubber), drawn with seed 907.
 
 ## bd-delete-05 (delete)
 
@@ -20,13 +20,6 @@ The web server framework currently extracts path information from the WSGI envir
 ## bd-delete-08 (delete)
 
 The application has a component that figures out how the Python script was initially launched, including the executable and any arguments. This information is then used to recreate the launch conditions for restarting the process. Remove this component. The application should still be able to restart correctly without it, and all existing tests must continue to pass after the removal. It handles cases where the script is run directly, or as a module.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 2
-
-## bd-move-05-na (move)
-
-A function that calculates a blended RGB color is currently defined in the color handling module. I need to move this function to a newly created module for relocated operations. After the move, update all uses of this function throughout the project – including tests, type stubs, and string-based code – to import it from the new module. The original module should no longer define or re-export this function, but may import it from the new module if it still needs to use it.
 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
@@ -59,6 +52,27 @@ Currently, a function accepts a required argument that specifies the kind of obj
 - flag: signature: the parameter name stays in the request
 - attempts: 1
 
+## bf-aiohttp-48f7b3d2 (bugfix)
+
+The application crashes when creating a connector with no keep-alive timeout specified, when making a subsequent request to the same destination. The error message suggests an invalid comparison between a number and a missing value. I expect to be able to configure the connector to keep connections open indefinitely, without triggering an error, and to reuse them for further requests to the same destination.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
+## bf-aiohttp-ced8133e (bugfix)
+
+Currently, when a user sends a request with a multipart form data body part that has a declared content length of zero, the application crashes. The user expects that a zero-length body part should be handled gracefully, similar to other body parts with a known length, and that the request should not result in an application crash. The application should instead return an empty chunk for the zero-length part.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
+## bf-aiohttp-e11d2836 (bugfix)
+
+The application was sending cookies marked as secure over unencrypted connections when those cookies were not associated with a specific domain. A user expects that if a cookie is marked as 'secure', it should only be sent over HTTPS connections. Currently, shared cookies with the 'secure' attribute are being sent in plain text requests. This needs to be corrected so that secure shared cookies are not sent over unencrypted connections.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
 ## bf-arrow-016fb9eb (bugfix)
 
 When displaying dates and times in Farsi, the application currently shows month and weekday names in English. Users expect to see these names localized to Farsi, so that the entire date and time is displayed in their language. This applies to both the full names and the abbreviated names of months and weekdays.
@@ -78,12 +92,17 @@ When converting a dictionary to a named tuple using the conversion library, a us
 
 - attempts: 1
 
-## bf-instructor-03bf7803 (bugfix)
+## bf-fastmcp-3f966278 (bugfix)
 
-When using the Gemini MD_JSON mode, the system prompt is sometimes added to the beginning of the messages list that is sent to the language model. Users have reported that this is changing their original messages, which they do not expect. The system prompt should be added without modifying the original messages list provided by the user. The user expects their original message list to remain unchanged after the request is prepared.
+Currently, when a user attempts to use an unregistered client, they receive an error page. This page displays a helpful message, but it doesn't include the important endpoints needed to register the client or find the authorization server metadata. The user expects to see these endpoints displayed on the error page, similar to how they are provided in the JSON response for API clients. The endpoints should be displayed in a way that prevents cross-site scripting attacks.
 
-- scrubber warning: code-like token `MD_JSON` (not a repository name)
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
+## bf-instructor-0e885f2b (bugfix)
+
+The system tries to find quotes within a larger text. Currently, even very short quotes are sometimes incorrectly matched to unrelated parts of the text if the 'fuzziness' setting is high enough. For example, the quote 'dog' might be found within the text 'The cat sleeps.'. I need the system to be more strict about matching short quotes, so that it only finds them when they are a very close match to the source text. Also, if either the quote or the source text is empty, no matches should be found.
+
 - attempts: 1
 
 ## bf-instructor-3d6ff42b (bugfix)
@@ -93,14 +112,6 @@ The system attempts to load data from a cache. Sometimes the cached data is in a
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
-## bf-instructor-ee3fa1cf (bugfix)
-
-When initializing a client for a language model provider, the requested mode is not being passed through to the underlying client. For example, when a specific mode is selected, it isn't included in the arguments used to create the client. This means the client isn't configured to use the desired output format. I need the code to ensure that the selected mode is correctly passed to the underlying client initialization, so the client uses the requested mode.
-
-- flag: multi-site fix: 7 functions
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 2
-
 ## bf-instructor-faa7fbb1 (bugfix)
 
 When processing a stream of responses from the Anthropic provider, if the stream ends with a message indicating it stopped due to reaching the maximum number of tokens, the user currently receives a silently truncated list of results. Instead, the user should receive an error indicating that the output was incomplete. This should only happen when the stream is expected to be a complete list of items, not just a single result.
@@ -108,26 +119,10 @@ When processing a stream of responses from the Anthropic provider, if the stream
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
-## bf-litestar-081f2cf9 (bugfix)
+## bf-packaging-8c37b047 (bugfix)
 
-A middleware component that protects against cross-site request forgery currently determines which routes to skip based on the URL a user requests. This makes it difficult to exclude routes that include variables in their address, as the exclusion needs to match the exact, resolved URL. I need the component to also support excluding routes by matching against the route's defined pattern, at application startup. The existing method of excluding based on the requested URL should remain functional. The configuration has been updated to include a new option for this template-based matching.
+Currently, when processing a string that represents a license expression, the system fails to handle references containing non-ASCII characters. A user providing a license expression with a reference that includes characters outside the ASCII range will encounter an error. I need the system to reject license references that contain non-ASCII characters, and to provide a clear error message when it does so. The user expects that only valid SPDX license references are accepted.
 
-- flag: multi-site fix: 4 functions
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 2
-
-## bf-packaging-491af5d5 (bugfix)
-
-When a user combines multiple environment constraints with 'and' or 'or', the resulting string representation becomes deeply nested with parentheses. For example, a long chain of constraints results in a string with many levels of parentheses. Users expect that combining multiple constraints with the same operator should produce a flat string without unnecessary nesting. This is especially important for long chains as it impacts readability and potentially performance when serializing or comparing the combined constraints.
-
-- flag: multi-site fix: 4 functions
-- attempts: 2
-
-## bf-packaging-cf2cdf09 (bugfix)
-
-The system generates tags describing the Python interpreter. Currently, if the interpreter's ABI includes 't', indicating a threaded build, the generated tags do not always include 'abi3t' when they should. A user expects that when a threaded CPython interpreter is detected, tags with 'abi3t' are included in the generated list, alongside other relevant tags. The system needs to correctly identify threaded builds and generate the appropriate tags.
-
-- scrubber warning: code-like token `abi3t` (not a repository name)
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
@@ -137,16 +132,6 @@ Currently, when a time period is copied using a standard copy mechanism, the cop
 
 - attempts: 1
 
-## bf-pydantic-ai-0a6aca75 (bugfix)
-
-The system flags open issues with a 'priority' label if they haven't had activity for a certain number of days. The activity considered includes updates to the priority label itself, actions by maintainers, or updates to open pull requests that reference the issue. The system posts a comment on the issue when it's been inactive for the defined period, but it doesn't post again if a maintainer acts on the issue. 
-
-Currently, the system sometimes posts multiple comments on the same issue if the inactivity window resets multiple times. I need the system to only post one comment per window, and to avoid reposting if a maintainer has already responded. It should also correctly identify when an issue is no longer eligible for a comment due to recent activity.
-
-- flag: multi-site fix: 8 functions
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 1
-
 ## bf-pydantic-ai-7d718110 (bugfix)
 
 When a conversation is resumed after being paused, any messages added by a 'before model request' hook are incorrectly included as part of the original, paused request's history. This causes the resumed request to start with an incorrect context. I need the system to correctly identify the boundary between the original request and any messages added by hooks during resumption, so that the resumed request's history only includes messages from before the pause.
@@ -154,11 +139,12 @@ When a conversation is resumed after being paused, any messages added by a 'befo
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
-## bf-sqlglot-43a4a49b (bugfix)
+## bf-scrapy-0778a741 (bugfix)
 
-When a user enters a query with the 'EVERY' function, the system incorrectly interprets it as a standard function and attempts to translate it into a dialect-specific equivalent. Instead, the system should recognize 'EVERY' as a logical operator and handle it accordingly, preserving its logical meaning across different database systems. This is especially noticeable when validating the query's structure, where the expected result type differs from what 'EVERY' represents.
+Currently, when a redirect target URL contains only a fragment identifier or a URL-encoded version of a hash symbol, the system incorrectly appends the original request's fragment to the redirected URL. This results in a final URL that includes both fragments, which is not the intended behavior. I need the system to preserve the fragment in the redirect target if it exists, or to correctly handle encoded hash symbols, without adding the original fragment.
 
-- attempts: 1
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
 
 ## bf-sqlglot-c32d7e36 (bugfix)
 
@@ -166,6 +152,14 @@ Users are encountering an error when trying to use the term 'current_path' in th
 
 - scrubber warning: code-like token `current_path` (not a repository name)
 - attempts: 1
+
+## bf-sqlglot-c891883e (bugfix)
+
+I am seeing issues with how the SQL parser handles dollar-quoted strings, also known as heredoc strings. Currently, the parser is too restrictive about what characters are allowed in the tag portion of the string. For example, a string like $1aSELECT x + 1$1a is not being parsed correctly, and is instead being split into multiple tokens. I expect the parser to correctly identify the entire string as a single heredoc string, even if the tag contains alphanumeric characters. The parser should also correctly handle cases where the tag starts with a digit.
+
+- flag: multi-site fix: 4 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
 
 ## bf-sqlglot-fb46cd78 (bugfix)
 
