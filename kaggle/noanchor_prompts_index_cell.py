@@ -179,11 +179,27 @@ n_done = sum(1 for _ in open(gen_path)) if os.path.exists(gen_path) else 0
 if n_done < N_TASKS:
     print(f"\n[A] Ollama {OLLAMA_VERSION} + {WRITER} ({n_done}/{N_TASKS} tasks already done)", flush=True)
     t0 = time.time()
-    run("apt-get update -qq && apt-get install -y -qq zstd", check=False)
+    run("apt-get update -qq && apt-get install -y -qq zstd curl", check=False)
+    if shutil.which("zstd") is None:
+        abort("zstd is not installed (apt-get failed); it is needed to unpack Ollama")
     if subprocess.run(["which", "ollama"], capture_output=True).returncode != 0:
-        run(f"curl -L https://github.com/ollama/ollama/releases/download/v{OLLAMA_VERSION}/ollama-linux-amd64.tar.zst "
-            "-o /tmp/ollama.tar.zst", check=True)
-        run("tar -I zstd -xf /tmp/ollama.tar.zst -C /usr/local", check=True)
+        url = f"https://github.com/ollama/ollama/releases/download/v{OLLAMA_VERSION}/ollama-linux-amd64.tar.zst"
+        tgz = "/tmp/ollama.tar.zst"
+        for attempt in range(6):                     # about 1.4 GB: resume a cut transfer instead of failing
+            r = run(["curl", "-fL", "--retry", "3", "--retry-delay", "10", "--connect-timeout", "30", "-C", "-",
+                     "-o", tgz, url], check=False, capture=True)
+            size = os.path.getsize(tgz) if os.path.exists(tgz) else 0
+            listed = r.returncode == 0 and run(f"zstd -dc {tgz} | tar -t > /dev/null", check=False).returncode == 0
+            print(f"[ollama download] attempt {attempt + 1}: curl exit {r.returncode}, {size / 1e9:.2f} GB, "
+                  f"archive {'complete' if listed else 'incomplete'}; {(r.stderr or '').strip()[-300:]}", flush=True)
+            if listed:
+                break
+            if r.returncode in (22, 33, 36) or (r.returncode == 0 and not listed):
+                os.remove(tgz) if os.path.exists(tgz) else None      # an HTTP error or a bad file: start over
+            time.sleep(min(20 * 2 ** attempt, 240))
+        else:
+            abort(f"could not download Ollama {OLLAMA_VERSION} from {url} (see the attempts above)")
+        run(f"tar -I zstd -xf {tgz} -C /usr/local", check=True)
     env = dict(os.environ, OLLAMA_HOST=f"127.0.0.1:{PORT}", CUDA_VISIBLE_DEVICES="0,1", OLLAMA_KEEP_ALIVE="4h",
                **OLLAMA_ENV)
     server = subprocess.Popen(["ollama", "serve"], env=env, stdout=open(f"{WORK}/ollama.log", "a"),
