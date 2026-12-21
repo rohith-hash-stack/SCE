@@ -1,6 +1,6 @@
 # No-anchor prompts: flagged and rejected
 
-47 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
+57 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
 
 ## bd-delete-03 (delete) - REJECTED
 
@@ -96,12 +96,33 @@ The application lists skills from a backend server. Currently, if the backend se
 - violation: names the target `_list_backend` (every word of it)
 - attempts: 2
 
+## bf-fastmcp-a0c97643 (bugfix) - REJECTED
+
+The application sends cookie parameters to a backend service. Array cookie values are currently always sent as a single string with comma separation, and object cookie values are sent as alternating key/value pairs, also comma separated. I need the application to support the OpenAPI `explode` property for cookie parameters. When `explode` is true or omitted, array cookie values should repeat the parameter name for each element, and object cookie values should repeat the key/value pairs. When `explode` is false, arrays and objects should be serialized as comma separated values as they are now. Special characters within cookie values should be encoded so item boundaries stay clear. Nested arrays and objects should not be allowed.
+
+- flag: multi-site fix: 4 functions
+- scrubber warning: code-like token `OpenAPI` (not a repository name)
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: backticks
+- violation: a file path
+- violation: copies text from the code: encoded so item boundaries stay
+- attempts: 2
+
 ## bf-fastmcp-cf1aac13 (bugfix) - REJECTED
 
 The application currently accepts objects that match a root-level JSON schema `const` or `enum` constraint, even if they don't fully conform to other schema rules like `properties` or `required`. I need to ensure that objects are validated against *all* schema constraints – including `const` and `enum` – *before* default values are applied or additional properties are considered. If an object doesn't match the `const` or isn't in the `enum`, a validation error should occur immediately, halting further processing. This applies to both simple objects and those defined recursively within the schema.
 
 - flag: multi-site fix: 6 functions
 - violation: backticks
+- attempts: 2
+
+## bf-instructor-7962b7ae (bugfix) - REJECTED
+
+When I submit a batch of requests, sometimes the processing stops early, even if the generated content appears valid. I expect the processing to either complete fully or clearly indicate a failure, allowing me to adjust settings like the token limit and retry. Additionally, when saving the batch to a file, if a previous file exists, it should be preserved, and if there's an error during the saving process, the original file should remain unchanged. I've also noticed that a sampling parameter isn't being handled correctly for one of the providers.
+
+- flag: multi-site fix: 4 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: names the target `BatchRequest` (every word of it)
 - attempts: 2
 
 ## bf-litestar-686d14fc (bugfix) - REJECTED
@@ -131,6 +152,13 @@ The application now restricts the character encodings accepted for text data wit
 - flag: multi-site fix: 9 functions
 - violation: names the target `form`
 - violation: names the target `Request`
+- attempts: 2
+
+## bf-marshmallow-19ca8dce (bugfix) - REJECTED
+
+Currently, when a user provides input to a schema that includes a field with a fixed value of `None`, the deserialization process does not accept `None` as a valid input. The user expects to be able to provide `None` as input, or no input at all, and have the field correctly deserialize to `None`. The current implementation forces the fixed value regardless of the input, even if it's `None`.
+
+- violation: backticks
 - attempts: 2
 
 ## bf-marshmallow-5761beab (bugfix) - REJECTED
@@ -175,6 +203,24 @@ Currently, the application rejects any pylock file with a lock version of 2 or g
 - violation: names the target `Pylock`
 - attempts: 2
 
+## bf-packaging-a03bde12 (bugfix) - REJECTED
+
+I am using a tool that processes requirement strings. When I make a copy of a requirement, or load it from a pickled state, the behaviour around prerelease specifiers is not correct. Specifically, if a requirement has a specifier set with prereleases enabled, and I copy or unpickle it, the prerelease information is not always preserved. I expect that copying or unpickling a requirement should create a new, independent object with the same prerelease settings as the original. I have observed that the inner prerelease settings are sometimes lost or incorrectly applied after the copy or unpickle operation.
+
+- violation: names the target `Requirement`
+- violation: names the target `Requirement`
+- attempts: 2
+
+## bf-pendulum-0a884dd3 (bugfix) - REJECTED
+
+When a user creates a copy of a date and time object that represents a time during a daylight saving time transition, the copy does not accurately reflect the original object's offset. The user expects that a deep copy of a date and time object, even one representing a time during a daylight saving time transition, will be a completely independent object with the same values, including the correct offset for the original time.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: names the target `DateTime` (every word of it)
+- violation: names the target `DateTime` (every word of it)
+- violation: names the target `DateTime` (every word of it)
+- attempts: 2
+
 ## bf-pendulum-24ff0e58 (bugfix) - REJECTED
 
 Currently, when a user requests the first, last, or nth day of a month, quarter, or year that falls on a specific day of the week, the calculation is affected by the system’s calendar settings. This means the results can change depending on how the calendar is configured. I need the application to consistently calculate these days based on a Monday-first week, regardless of the user's system calendar settings. The user expects these day-of-week calculations to be predictable and independent of external configurations. The application should internally use a consistent starting day for weeks when determining these dates.
@@ -196,11 +242,27 @@ Currently, when a duration is copied, the copy does not always accurately repres
 - violation: names the target `Duration`
 - attempts: 2
 
+## bf-pendulum-78fdc33f (bugfix) - REJECTED
+
+When adding a time period to a date and time, the result is incorrect when the time period spans a daylight saving time transition. For example, adding 24 hours to a date and time in a US Pacific timezone sometimes results in the wrong time. I expect the calculation to correctly account for the time change and produce the accurate resulting date and time.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: names the target `DateTime` (every word of it)
+- attempts: 2
+
 ## bf-pendulum-98268671 (bugfix) - REJECTED
 
 When a user asks to parse the string "now", the resulting datetime object does not respect any timezone that is specified in the parsing options. It always returns a datetime in UTC, even if a timezone is provided. I would like the parsing logic to correctly apply the timezone from the options when parsing "now", so that the returned datetime is in the desired timezone.
 
 - violation: names the target `_parse`
+- attempts: 2
+
+## bf-pendulum-c811ecd8 (bugfix) - REJECTED
+
+Currently, the application incorrectly calculates the week number within a month for certain dates, particularly towards the month's end. A user expects the week number to accurately reflect the calendar week the date falls into, with the first day of the month always belonging to week one. The calculated value is off for some dates, leading to inaccurate reporting and display of monthly week information.
+
+- violation: names the target `week_of_month`
+- violation: names the target `Date`
 - attempts: 2
 
 ## bf-pydantic-ai-26af64a2 (bugfix) - REJECTED
@@ -225,6 +287,14 @@ The application stores conversation history, and a capability can trim or rewrit
 I am seeing that when text containing a mix of single and double width characters is wrapped to fit a certain width, some characters are missing from the output. For example, Japanese text combined with numbers and English letters doesn't wrap correctly, and characters disappear. I expect the text to be wrapped so that it fits within the specified width without losing any characters, even if it means breaking words at character boundaries. The process of splitting the text into lines should handle double-width characters correctly, ensuring they are fully displayed and don't cause characters to be cut off or omitted.
 
 - violation: names the target `words`
+- attempts: 2
+
+## bf-sqlglot-0a27bf8a (bugfix) - REJECTED
+
+When creating a view with the `DEFINER` clause, the parser sometimes fails to correctly interpret the definer if it's not a simple identifier. Specifically, strings enclosed in quotes or the keyword `default` are not parsed as the definer. I expect the parser to accept strings and the `default` keyword as valid definer values, just like it handles identifiers. This impacts the creation of views with specific security contexts.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: backticks
 - attempts: 2
 
 ## bf-sqlglot-70a5027e (bugfix) - REJECTED
@@ -339,6 +409,14 @@ The application sometimes returns an incorrect time when shifting dates and time
 - flag: multi-site fix: 4 functions
 - attempts: 1
 
+## bf-fastmcp-c53e9a85 (bugfix)
+
+Applications registered using a client-controlled document are sometimes granted broader permissions than the server administrator intends. Currently, requested scopes in the document are passed directly to the authorization server, even if those scopes are not permitted by the server’s configuration. The user expects that the server will enforce a list of allowed scopes, and only grant permissions within that list. The component responsible for handling these documents should check requested scopes against a server-defined allowlist, and only forward the overlapping scopes. If no requested scopes are allowed, the authorization process should fail. A new configuration option has been added to control the allowed scopes, and a function added to enforce this restriction.
+
+- flag: multi-site fix: 6 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
 ## bf-fastmcp-e4be5488 (bugfix)
 
 The user is using a feature where the system scans a directory for code and makes it available. When this scanning happens repeatedly (with a setting enabled to do so), the system is not correctly handling changes to the code. Specifically, if a file is modified, the system doesn't always pick up the new version, and old versions of components can linger. Also, modules that were loaded by the application before the scanning started are being re-imported during the scan, which is not the intended behavior. The user expects that when the scanning happens repeatedly, the system will always use the latest version of the code and that existing application imports will remain unchanged.
@@ -369,6 +447,13 @@ The user sees that when a request body is defined only within a dependency provi
 
 - flag: multi-site fix: 8 functions
 - attempts: 1
+
+## bf-packaging-491af5d5 (bugfix)
+
+When a user combines multiple environment constraints with 'and' or 'or', the resulting string representation becomes deeply nested with parentheses. For example, a long chain of constraints results in a string with many levels of parentheses. Users expect that combining multiple constraints with the same operator should produce a flat string without unnecessary nesting. This is especially important for long chains as it impacts readability and potentially performance when serializing or comparing the combined constraints.
+
+- flag: multi-site fix: 4 functions
+- attempts: 2
 
 ## bf-pydantic-ai-0a6aca75 (bugfix)
 
