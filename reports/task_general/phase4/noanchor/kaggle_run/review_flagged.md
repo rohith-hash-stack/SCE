@@ -1,6 +1,6 @@
 # No-anchor prompts: flagged and rejected
 
-32 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
+40 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
 
 ## bd-delete-03 (delete) - REJECTED
 
@@ -43,6 +43,16 @@ There's a function that determines if an object is a collection. Currently, you 
 - violation: names the target `is_collection`
 - attempts: 2
 
+## bf-aiohttp-5d49a2be (bugfix) - REJECTED
+
+The application currently limits the number of nested content encodings it will decode to two, to prevent denial-of-service attacks from deeply nested compression. This limit is too restrictive. The application should allow more nested encodings, but prevent unbounded decompression amplification. A decoder receiving data from another decoder must produce at least as much output as input, up to a maximum of 256 KiB of outstanding input. If a decoder cannot keep up, it should signal an error. I'm seeing test failures where a compressed stream ends prematurely and is incorrectly processed, and where chained decoders don't enforce input/output limits. I need the application to correctly handle and limit nested content encodings to prevent potential vulnerabilities.
+
+- flag: multi-site fix: 4 functions
+- scrubber warning: code-like token `KiB` (not a repository name)
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: a file path
+- attempts: 2
+
 ## bf-aiohttp-9df7b2bc (bugfix) - REJECTED
 
 Currently, if a compressed response write is cancelled before completion, the server continues attempting to write to the connection, resulting in a corrupted response. I need the server to detect when a compressed write is cancelled and immediately close the connection, preventing further writes. The user should see a connection reset error instead of a corrupted response. This should happen even if the connection is lost during the cancellation.
@@ -59,6 +69,14 @@ The application lists skills from a backend server. Currently, if the backend se
 - violation: names the target `_list_backend` (every word of it)
 - attempts: 2
 
+## bf-fastmcp-cf1aac13 (bugfix) - REJECTED
+
+The application currently accepts objects that match a root-level JSON schema `const` or `enum` constraint, even if they don't fully conform to other schema rules like `properties` or `required`. I need to ensure that objects are validated against *all* schema constraints – including `const` and `enum` – *before* default values are applied or additional properties are considered. If an object doesn't match the `const` or isn't in the `enum`, a validation error should occur immediately, halting further processing. This applies to both simple objects and those defined recursively within the schema.
+
+- flag: multi-site fix: 6 functions
+- violation: backticks
+- attempts: 2
+
 ## bf-litestar-686d14fc (bugfix) - REJECTED
 
 The application allows defining parameters at the application level that apply to all routes. These parameters can have constraints, like minimum or maximum values. Recently, a feature was added to mark these parameters as 'documentation only'. When a parameter is marked as 'documentation only', its constraints should be included in the API documentation, but not enforced during request validation.
@@ -68,6 +86,15 @@ Currently, if a user defines an application-level parameter with constraints but
 - scrubber warning: code-like token `documentation_only` (not a repository name)
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - violation: names the target `_annotation_for` (every word of it)
+- attempts: 2
+
+## bf-litestar-aea23e62 (bugfix) - REJECTED
+
+The application now restricts the character encodings accepted for text data within multipart form submissions. Previously, any encoding name specified in the field’s header was used, which could cause performance problems or security issues with certain encodings. Now, only encodings explicitly configured in the application are allowed. Unsupported encodings result in a 400 error. If no encoding is specified, the text will be interpreted as UTF-8. Users submitting data with previously accepted, but now unsupported, encodings will need to adjust their requests.
+
+- flag: multi-site fix: 9 functions
+- violation: names the target `form`
+- violation: names the target `Request`
 - attempts: 2
 
 ## bf-marshmallow-5761beab (bugfix) - REJECTED
@@ -83,6 +110,13 @@ When I define a nested field that extracts data from a child schema, and the chi
 Currently, when a user provides a web address with only a fragment identifier, like one starting with `#`, the system incorrectly flags it as invalid. The user expects that web addresses with fragments are considered valid, even if they don't have a path component before the fragment. The system should accept URLs containing only a fragment after a domain name as valid input.
 
 - violation: backticks
+- attempts: 2
+
+## bf-marshmallow-f07eadc8 (bugfix) - REJECTED
+
+The application previously did not accept web addresses or email addresses that contained characters from languages other than English. A user entering such an address would receive a validation error, even if the address was technically valid. Now, the application should accept these internationalized domain names. Additionally, email addresses with hyphens at the beginning or end of the domain part should be considered invalid.
+
+- violation: names the target `Email`
 - attempts: 2
 
 ## bf-packaging-0efe21aa (bugfix) - REJECTED
@@ -123,6 +157,15 @@ The system provides a list of available tools to a user. Sometimes, while the sy
 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - violation: names the target `list_tools` (every word of it)
+- attempts: 2
+
+## bf-pydantic-ai-fc9eb310 (bugfix) - REJECTED
+
+The application stores conversation history, and a capability can trim or rewrite it. Currently, when a capability modifies the history, the storage keeps all messages, including the original ones and any summaries or rewrites added by the capability. I want to change this so that when a capability modifies the history, the storage only keeps the final, modified version of the history. This means that if a capability summarizes a portion of the conversation, the summary should replace the original messages in the stored history, and the storage should not retain the original messages. I want to ensure that the storage accurately reflects the current state of the conversation as seen by the model, and that subsequent runs operate on the trimmed or rewritten history.
+
+- flag: multi-site fix: 4 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: names the target `ConversationStore` (every word of it)
 - attempts: 2
 
 ## bf-rich-59b1aca6 (bugfix) - REJECTED
@@ -220,6 +263,15 @@ The code currently accepts a string message when finalizing an error collection.
 - flag: signature: the parameter name stays in the request
 - attempts: 2
 
+## bf-aiohttp-79128334 (bugfix)
+
+The application currently allows a potentially unlimited number of small, compressed data segments within a stream, such as a WebSocket message or HTTP chunk. This can lead to excessive memory usage and potential denial-of-service vulnerabilities. Users expect a limit on the number of these segments to prevent resource exhaustion. The application should enforce a maximum number of compressed members that can be processed within a single stream, raising an error if this limit is exceeded. The limit should apply to the entire stream, not just individual chunks or messages.
+
+- flag: multi-site fix: 6 functions
+- scrubber warning: code-like token `WebSocket` (not a repository name)
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
 ## bf-aiohttp-dea24897 (bugfix)
 
 The application sometimes fails with a cancellation error when writing data to a connection after a timeout or interruption. A user might be in the middle of an operation, like submitting a form or uploading a file, and the application unexpectedly fails. The application should handle these cancellations gracefully, ensuring that subsequent write operations on the same connection do not also fail. It should continue to function normally after recovering from the cancellation.
@@ -251,6 +303,13 @@ A middleware component that protects against cross-site request forgery currentl
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
 
+## bf-litestar-b8c14912 (bugfix)
+
+The user sees that when a request body is defined only within a dependency provider, the data is not correctly decoded using the defined DTO. Instead, the raw data is received. The user expects the DTO to always be used for decoding the request body, regardless of where the body is declared.
+
+- flag: multi-site fix: 8 functions
+- attempts: 1
+
 ## bf-pydantic-ai-0a6aca75 (bugfix)
 
 The system flags open issues with a 'priority' label if they haven't had activity for a certain number of days. The activity considered includes updates to the priority label itself, actions by maintainers, or updates to open pull requests that reference the issue. The system posts a comment on the issue when it's been inactive for the defined period, but it doesn't post again if a maintainer acts on the issue. 
@@ -264,6 +323,14 @@ Currently, the system sometimes posts multiple comments on the same issue if the
 ## bf-sqlglot-c891883e (bugfix)
 
 I am seeing issues with how the SQL parser handles dollar-quoted strings, also known as heredoc strings. Currently, the parser is too restrictive about what characters are allowed in the tag portion of the string. For example, a string like $1aSELECT x + 1$1a is not being parsed correctly, and is instead being split into multiple tokens. I expect the parser to correctly identify the entire string as a single heredoc string, even if the tag contains alphanumeric characters. The parser should also correctly handle cases where the tag starts with a digit.
+
+- flag: multi-site fix: 4 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
+## bf-sqlglot-f0c46bb2 (bugfix)
+
+When a user provides a query with a specific type of join that unpacks an array, the system fails to correctly interpret table aliases used within that join. This results in parsing errors and prevents the creation of certain types of views that rely on this join type. The user expects queries with these array-unpacking joins and table aliases to be parsed without errors, and to be able to define views using them.
 
 - flag: multi-site fix: 4 functions
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
