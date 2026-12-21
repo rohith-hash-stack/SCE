@@ -164,9 +164,44 @@ def _ngrams(text: str, n: int = NGRAM) -> set[tuple[str, ...]]:
     return {tuple(ws[i:i + n]) for i in range(len(ws) - n + 1)}
 
 
+CLASS_RULES = ("every_word", "verbatim")
+
+
+def _parts(gold: str) -> tuple[str | None, list[str]]:
+    """(the function or method's own name, or None for a dunder; its enclosing class names)."""
+    qual = gold.split("::", 1)[-1]
+    parts = [p for p in qual.split(".") if p]
+    if not parts:
+        return None, []
+    leaf = parts[-1]
+    dunder = leaf.startswith("__") and leaf.endswith("__")
+    classes = [p for p in parts[:-1] if p[:1].isupper()]
+    if leaf[:1].isupper() and len(parts) == 1:           # the gold is a class itself
+        return None, [leaf]
+    return (None if dunder else leaf), classes
+
+
+def class_verbatim(text: str, name: str) -> bool:
+    """The class name written as the identifier: case-sensitive, a whole token. A one-word name (`Date`, `Request`)
+    at the start of a sentence is an English word, not the identifier, and does not count."""
+    for m in re.finditer(rf"(?<![\w]){re.escape(name)}(?![\w])", text):
+        multi = len(words(name)) > 1 or "_" in name or any(c.isdigit() for c in name)
+        start = m.start() == 0 or re.search(r"[.!?:]\s+$|\n\s*$", text[:m.start()])
+        if multi or not start:
+            return True
+    return False
+
+
 def scrub(text: str, *, anchors: list[str], gold_functions: list[str], gold_files: list[str], repo_defs: set[str],
-          allowed: list[str] = (), copy_sources: list[str] = ()) -> dict:
-    """`ok` and the violations of the rules in the module docstring; `warnings` are recorded, not rejected."""
+          allowed: list[str] = (), copy_sources: list[str] = (), class_rule: str = "every_word") -> dict:
+    """`ok` and the violations of the rules in the module docstring; `warnings` are recorded, not rejected.
+
+    `class_rule` (Pass 2, NO_ANCHOR_DESIGN.md §10): "every_word" (Pass 1) applies the name / every-word /
+    run-together rule to a target's enclosing class names too; "verbatim" applies it to the function or method's own
+    name only, and bans class names only as written (`class_verbatim`), so domain words such as "date", "time" or
+    "request" stay usable."""
+    if class_rule not in CLASS_RULES:
+        raise ValueError(class_rule)
     v, warn = [], []
     allowed_set = set(allowed)
     full = text
@@ -175,18 +210,32 @@ def scrub(text: str, *, anchors: list[str], gold_functions: list[str], gold_file
     text_words = {_norm(w) for w in words(text)}
     # 1. anchors: the name, every word of it, or its words run together
     for g in anchors:
-        for name in _leaf_names(g):
+        if class_rule == "every_word":
+            checked, verbatim = [(n, g) for n in _leaf_names(g)], []
+        else:
+            leaf, classes = _parts(g)
+            checked, verbatim = ([(leaf, f"x::{leaf}")] if leaf else []), classes
+        for name, probe in checked:
             ws = [_norm(w) for w in words(name)]
             if not ws:
                 continue
-            exact = classify(text, [g], [])["exact"]
+            exact = classify(text, [probe], [])["exact"]
             every = all(w in text_words for w in ws)
             if exact or every:
                 v.append(f"names the target `{name}`" + ("" if exact else " (every word of it)"))
+        for name in verbatim:
+            if name not in allowed_set and class_verbatim(text, name):
+                v.append(f"names the target `{name}` (the class, as written)")
     # 2. other gold functions, exactly
     others = [g for g in gold_functions if g not in anchors]
-    hit = classify(text, others, []) if others else {"exact": []}
-    for name in hit.get("exact", []):
+    if class_rule == "every_word":
+        hit = classify(text, others, []) if others else {"exact": []}
+        names = hit.get("exact", [])
+    else:
+        leaves = [f"x::{lf}" for lf in {_parts(g)[0] for g in others} if lf]
+        names = list(classify(text, leaves, []).get("exact", [])) if leaves else []
+        names += sorted({c for g in others for c in _parts(g)[1] if class_verbatim(text, c)})
+    for name in names:
         if name not in allowed_set:
             v.append(f"names a function that must change: `{name}`")
     # 3. code-like repository identifiers
@@ -334,9 +383,10 @@ def _sha(path: str) -> str:
     return hashlib.sha256(open(path, "rb").read()).hexdigest()
 
 
-def scrub_row(text: str, row: dict, repo_defs) -> dict:
+def scrub_row(text: str, row: dict, repo_defs, class_rule: str = "every_word") -> dict:
     return scrub(text, anchors=row["anchors"], gold_functions=row["gold_functions"], gold_files=row["gold_files"],
-                 repo_defs=set(repo_defs), allowed=row["allowed"], copy_sources=row["copy_sources"])
+                 repo_defs=set(repo_defs), allowed=row["allowed"], copy_sources=row["copy_sources"],
+                 class_rule=class_rule)
 
 
 # ---------------------------------------------------------------------------------------------- the writer backends
@@ -427,6 +477,122 @@ def generate(inputs_dir: str, out_dir: str, call, model: str, only: str | None =
             print(row["id"], "accepted" if last["scrub"]["ok"] else "REJECTED", f"{time.time() - t0:.1f}s",
                   flush=True)
     return {**review_file(out_dir), "new": n_new, "total": len(rows)}
+
+
+PASS2_MAX_TRIES = 3          # try 1 as Pass 1 (no hint), then up to 2 retries that name the offending words
+
+
+def offending_words(violations: list[str]) -> list[str]:
+    """The exact words a retry must avoid, from the scrubber's violations (Pass 2's hint)."""
+    out = []
+    for v in violations:
+        m = re.search(r"`([^`]+)`", v)
+        if "(every word of it)" in v and m:
+            out += [w for w in words(m.group(1))]
+        elif m:
+            out.append(m.group(1))
+        elif v == "backticks":
+            out.append("backticks (`)")
+        elif v.startswith("copies text"):
+            out.append("the phrase \"" + v.split(": ", 1)[-1] + "\"")
+        else:
+            out.append(v)
+    return list(dict.fromkeys(out))
+
+
+def generate_pass2(inputs_dir: str, pass1_path: str, out_dir: str, call, model: str,
+                   override_ids: list[str] = (), deadline: float | None = None,
+                   max_tries: int = PASS2_MAX_TRIES, limit: int | None = None) -> dict:
+    """Pass 2 (NO_ANCHOR_DESIGN.md §10): rewrite Pass 1's rejected tasks, plus `override_ids` (accepted Pass 1
+    prompts flagged in review), with the relaxed scrubber (`class_rule="verbatim"`). Try 1 is Pass 1's request
+    unchanged; each retry names the exact offending words and asks for the symptom, not the code. Every finished task
+    is appended to `pass2.jsonl` at once (the checkpoint). `generated.jsonl` in `out_dir` is then the merged set:
+    every other Pass 1 row unchanged except for `prompt_pass: 1`, and the Pass 2 rows."""
+    os.makedirs(out_dir, exist_ok=True)
+    defs = json.load(open(os.path.join(inputs_dir, REPO_DEFS)))
+    rows = {r["id"]: r for r in map(json.loads, open(os.path.join(inputs_dir, INPUTS)))}
+    p1 = [json.loads(x) for x in open(pass1_path)]
+    unknown = sorted(set(override_ids) - {r["id"] for r in p1})
+    if unknown:
+        raise ValueError(f"override ids not in Pass 1: {unknown}")
+    targets = [r["id"] for r in p1 if not r["accepted"] or r["id"] in set(override_ids)]
+    ck = os.path.join(out_dir, "pass2.jsonl")
+    done = {json.loads(x)["id"] for x in open(ck)} if os.path.exists(ck) else set()
+    n_new = 0
+    with open(ck, "a") as fh:
+        for tid in targets:
+            if tid in done:
+                continue
+            if (deadline is not None and time.time() > deadline) or (limit is not None and n_new >= limit):
+                break
+            row = rows[tid]
+            msgs, attempts, t0 = list(row["messages"]), [], time.time()
+            for k in range(max_tries):
+                try:
+                    raw, meta = call(msgs)
+                except Exception as exc:                 # recorded; the task is left for a rerun
+                    attempts.append({"error": f"{type(exc).__name__}: {str(exc)[:300]}"})
+                    break
+                try:
+                    ans = json.loads(raw)
+                    ans = ans if isinstance(ans, dict) else {}
+                except json.JSONDecodeError:
+                    ans = {}
+                if not isinstance(ans.get("prompt"), str):
+                    ans = {"prompt": "", "ambiguous": True, "ambiguity_reason": "unparsable answer"}
+                sc = scrub_row(ans["prompt"], row, defs[row["repo"]], class_rule="verbatim")
+                attempts.append({"raw": raw, "answer": ans, "scrub": sc, "meta": meta, "hint_shown": k > 0})
+                if sc["ok"] or k == max_tries - 1:
+                    break
+                bad = offending_words(sc["violations"])
+                msgs += [{"role": "assistant", "content": raw},
+                         {"role": "user", "content": "Your request uses words the developer would not know or must "
+                          "not see: " + "; ".join(bad) + ". Rewrite it without them. Describe the symptom a user "
+                          "sees and what they expect, not the code. Answer with the same JSON."}]
+            if "error" in attempts[-1]:
+                print(tid, "call failed:", attempts[-1]["error"], flush=True)
+                continue
+            last = attempts[-1]
+            old = next(r for r in p1 if r["id"] == tid)
+            fh.write(json.dumps({
+                "id": tid, "family": row["family"], "repo": row["repo"], "model": model,
+                "accepted": last["scrub"]["ok"], "prompt": last["answer"].get("prompt", ""),
+                "writer_ambiguous": bool(last["answer"].get("ambiguous")),
+                "writer_reason": last["answer"].get("ambiguity_reason", ""),
+                "mechanical_flags": row["mechanical_flags"], "attempts": attempts,
+                "seconds": round(time.time() - t0, 1), "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "prompt_pass": 2, "retry_count": len(attempts) - 1,
+                "banned_hint_shown": any(a.get("hint_shown") for a in attempts), "class_rule": "verbatim",
+                "reason": "override" if old["accepted"] else "pass 1 rejected",
+                "pass1": {"accepted": old["accepted"], "prompt": old["prompt"]}}) + "\n")
+            fh.flush()
+            n_new += 1
+            print(tid, "accepted" if last["scrub"]["ok"] else "REJECTED", f"{time.time() - t0:.1f}s", flush=True)
+    return {**merge_pass2(pass1_path, ck, out_dir, targets), "new": n_new}
+
+
+def merge_pass2(pass1_path: str, pass2_path: str, out_dir: str, targets: list[str]) -> dict:
+    """`generated.jsonl` = Pass 1's rows in order, each target replaced by its Pass 2 row when there is one."""
+    p2 = {r["id"]: r for r in map(json.loads, open(pass2_path))} if os.path.exists(pass2_path) else {}
+    with open(os.path.join(out_dir, "generated.jsonl"), "w") as fh:
+        for r in map(json.loads, open(pass1_path)):
+            fh.write(json.dumps(p2[r["id"]] if r["id"] in p2 else {**r, "prompt_pass": 1}) + "\n")
+    rev = review_file(out_dir)
+    lines = ["# No-anchor prompts: Pass 2", "",
+             f"{len(p2)} of {len(targets)} target tasks rewritten ({sum(r['accepted'] for r in p2.values())} "
+             f"accepted), relaxed scrubber (class names banned only as written), at most {PASS2_MAX_TRIES} tries.",
+             ""]
+    for r in sorted(p2.values(), key=lambda r: (r["accepted"], r["id"])):
+        sc = r["attempts"][-1]["scrub"]
+        lines += [f"## {r['id']} ({r['family']}){'' if r['accepted'] else ' - REJECTED'}", "",
+                  r["prompt"] or "(empty)", "",
+                  f"- tries: {len(r['attempts'])}; banned-word hint shown: {r['banned_hint_shown']}; "
+                  f"reason: {r['reason']}"]
+        lines += [f"- flag: {f}" for f in r["mechanical_flags"]] + [f"- violation: {v}" for v in sc["violations"]]
+        lines += [f"- scrubber warning: {w}" for w in sc["warnings"]] + [""]
+    open(os.path.join(out_dir, "review_pass2.md"), "w").write("\n".join(lines))
+    return {**rev, "pass2_targets": len(targets), "pass2_done": len(p2),
+            "pass2_accepted": sum(r["accepted"] for r in p2.values())}
 
 
 FLAG_KINDS = ("multi-site fix", "signature", "homonyms", "little to describe", "reveals the target")

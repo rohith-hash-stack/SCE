@@ -593,3 +593,62 @@ fastmcp 8, litestar 6, scrapy 5, arrow 4, pendulum 4, rich 4, pydantic-ai 3, pyd
 
 **Open decision before the freeze:** the class-name rule, and a second writer pass for the 53 rejected tasks (§7).
 
+## 10. Pass 2 of the prompts, and the index backup
+
+**Pass 2** (`kaggle/noanchor_pass2_cell.py`; `prompts.generate_pass2`) is prompts only, with no dense index.
+
+**Setup:**
+
+- It clones the branch fresh, checks out the pinned code commit, and loads the writer inputs and Pass 1's
+  `generated.jsonl` from it, all sha-checked.
+- The writer is the same as Pass 1's: `gemma3:27b`, the same layers, options and seed.
+
+**Which tasks it rewrites:** the 53 that Pass 1 rejected, plus `OVERRIDE_IDS`, the accepted Pass 1 prompts flagged in
+review (none by default).
+
+**The 104 other accepted Pass 1 prompts are not touched.** In the merged file they gain only `prompt_pass: 1`. A test
+checks this against the real Pass 1 file, and checks that all 104 also pass the relaxed rule.
+
+**The one rule change, `class_rule="verbatim"`:**
+
+- A function or method's own name is banned as before: the name, every word of it, or its words run together.
+- Enclosing class names are banned only as written: case-sensitive, a whole token (`DateTime`, `GenerateJsonSchema`).
+- A one-word class name at the start of a sentence ("Request bodies are …") is an English word and does not count.
+- So "date", "time" and "request" can be used. This is the held-out retrieval sets' rule. It is weaker than Pass 1's,
+  so accepting Pass 1's prompts under Pass 1's rule is not a problem.
+
+**Tries:**
+
+- At most 3.
+- Try 1 is Pass 1's request, unchanged and with no hint.
+- Tries 2 and 3 name the exact offending words (`offending_words`) and ask for the symptom, not the code.
+
+**Logged per task:** `prompt_pass`, `retry_count`, `banned_hint_shown`, `class_rule`, the reason (rejected or
+override), and Pass 1's prompt.
+
+**Output:** `reports/task_general/phase4/noanchor/kaggle_run_pass2/`. Pass 1's folder is unchanged.
+
+| File | Contents |
+|---|---|
+| `pass2.jsonl` | the checkpoint, one row per finished task |
+| `generated.jsonl` | the merged 157 |
+| `review_pass2.md` | every Pass 2 task |
+| `review_sample.md`, `review_flagged.md` | as in Pass 1 |
+| `timing.json` | |
+
+**Expected cost and yield:**
+
+- 53 tasks at about 25–60 s per try: about 30–60 min, plus about 5 min of set-up.
+- Of the 53 Pass 1 rejections, 15 already have an answer that passes the relaxed rule. Try 1 resends Pass 1's
+  request with the same seed, so most of these should come back on the first try.
+
+**The index backup** (`kaggle/backup_index_release_cell.py`) runs on CPU only.
+
+1. It finds the first run's `noanchor_index` in the attached notebook output.
+2. It checks the folder against its manifest: complete, 147 states, 281,819 vectors, encoder revision `516f4baf`.
+3. It packs one uncompressed tar of about 660 MB.
+4. It uploads the tar, its `.sha256` and the manifest as assets of the pre-release `noanchor-index-v1` (target
+   `5d00c229`), via the Releases API.
+5. It downloads the asset back and checks its SHA-256.
+
+It stops if the repository is public, because a public repository's releases are public.

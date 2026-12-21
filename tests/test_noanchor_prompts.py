@@ -135,3 +135,73 @@ def test_v4_noanchor_file_keeps_tasks_v4_and_hides_the_targets():
         assert (t["anchor"], t["parent"], t["visible_tests"]) == (o["anchor"], o["parent"], o["visible_tests"])
         leaf = _leaf_names(t["anchor"])[0].lower()
         assert all(leaf not in n.lower() for n in requested_names(t)), t["id"]
+
+
+# ---------------------------------------------------------------------------------------------- Pass 2
+PG = ["pendulum/datetime.py::DateTime.add", "src/http.py::Request.close", "src/x.py::GenerateJsonSchema.field_title"]
+PF = ["pendulum/datetime.py", "src/http.py", "src/x.py"]
+
+
+def _p2(text, gold):
+    from harness.experiments.r4.noanchor.prompts import scrub
+    return scrub(text, anchors=[gold], gold_functions=[gold], gold_files=[], repo_defs={"DateTime", "GenerateJsonSchema"},
+                 class_rule="verbatim")
+
+
+def test_relaxed_rule_allows_domain_words_but_bans_class_names_as_written():
+    ok = ("When a period is shifted across a daylight saving time change the resulting date and time are an hour off. "
+          "I expect the local clock time to be kept.")
+    assert _p2(ok, PG[0])["ok"]                                     # "date" and "time": domain words, allowed now
+    from harness.experiments.r4.noanchor.prompts import scrub
+    strict = scrub(ok, anchors=[PG[0]], gold_functions=[PG[0]], gold_files=[], repo_defs=set())
+    assert not strict["ok"]                                         # Pass 1's rule rejected it
+    bad = _p2("Calling the shift on a DateTime across a daylight saving time change gives a result an hour off from "
+              "what I expect to see.", PG[0])
+    assert not bad["ok"] and any("DateTime" in v for v in bad["violations"])
+    start = _p2("Request bodies are dropped when the connection ends early; I expect the remaining bytes to be kept "
+                "and the stream to report the error.", PG[1])
+    assert start["ok"], start                                       # an English word at a sentence start
+    mid = _p2("When the connection ends early the Request keeps its socket open and leaks it, so later calls hang "
+              "until a timeout.", PG[1])
+    assert not mid["ok"]                                            # the identifier in mid-sentence
+    leaf = _p2("When the connection ends early I expect the stream to close cleanly instead of hanging until the "
+               "timeout fires for every call.", PG[1])
+    assert not leaf["ok"] and any("`close`" in v for v in leaf["violations"])   # the method's own name: still banned
+    assert _p2("Generated JSON schemas lose the title of a field when the model sets one explicitly; I expect the "
+               "title to be kept in the output.", PG[2])["violations"] == ["names the target `field_title` "
+                                                                            "(every word of it)"]
+
+
+def test_pass2_keeps_the_104_accepted_pass1_rows(tmp_path):
+    import json
+    import os
+    from harness.experiments.r4.noanchor.prompts import ROOT, generate_pass2, scrub_row, REPO_DEFS
+    base = os.path.join(ROOT, "reports/task_general/phase4/noanchor")
+    p1_path = os.path.join(base, "kaggle_run/generated.jsonl")
+    p1 = [json.loads(x) for x in open(p1_path)]
+    acc = [r for r in p1 if r["accepted"]]
+    assert len(p1) == 157 and len(acc) == 104
+    defs = json.load(open(os.path.join(base, "inputs", REPO_DEFS)))
+    rows = {r["id"]: r for r in map(json.loads, open(os.path.join(base, "inputs/writer_inputs.jsonl")))}
+    for r in acc:                                     # the relaxed rule is weaker: every accepted prompt still passes
+        assert scrub_row(r["prompt"], rows[r["id"]], defs[r["repo"]], class_rule="verbatim")["ok"], r["id"]
+    calls = []
+
+    def fake(messages):
+        calls.append(len(messages))
+        return json.dumps({"prompt": "", "ambiguous": False}), {}   # always fails: exercises every retry
+    over = acc[0]["id"]
+    res = generate_pass2(os.path.join(base, "inputs"), p1_path, str(tmp_path), fake, "fake", override_ids=[over])
+    merged = [json.loads(x) for x in open(tmp_path / "generated.jsonl")]
+    assert [r["id"] for r in merged] == [r["id"] for r in p1]
+    for old, new in zip(p1, merged):
+        if old["accepted"] and old["id"] != over:
+            assert new == {**old, "prompt_pass": 1}               # untouched, only labelled
+        else:
+            assert new["prompt_pass"] == 2 and new["pass1"]["prompt"] == old["prompt"]
+            assert new["retry_count"] == 2 and new["banned_hint_shown"] and len(new["attempts"]) == 3
+            assert not new["attempts"][0]["hint_shown"] and new["attempts"][1]["hint_shown"]
+    assert res["pass2_targets"] == 54 and len(calls) == 54 * 3
+    assert (tmp_path / "review_pass2.md").exists()
+    again = generate_pass2(os.path.join(base, "inputs"), p1_path, str(tmp_path), fake, "fake", override_ids=[over])
+    assert len(calls) == 54 * 3 and again["pass2_done"] == 54     # resumed: nothing redone
