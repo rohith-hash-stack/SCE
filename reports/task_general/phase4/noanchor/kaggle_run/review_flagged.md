@@ -1,6 +1,6 @@
 # No-anchor prompts: flagged and rejected
 
-65 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
+74 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
 
 ## bd-delete-03 (delete) - REJECTED
 
@@ -70,6 +70,17 @@ A user provides a cookie marked as 'Secure' with a request. If the connection is
 - violation: names the target `ClientSession`
 - attempts: 2
 
+## bf-aiohttp-9332972c (bugfix) - REJECTED
+
+The application stores cookies, and a user reports that cookies intended to be limited to the originating host are sometimes being sent to subdomains. These cookies should only be valid for the host they were originally set for, and not leaked to descendant domains. The application needs to correctly identify and restrict cookies to their intended host, using the domain, path, and name as identifiers. The application should ensure these restrictions are maintained even after cookie expiry or reloading.
+
+- flag: multi-site fix: 8 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: names the target `host_only_cookies` (every word of it)
+- violation: names the target `host_only_cookies` (every word of it)
+- violation: names the target `host_only_cookies` (every word of it)
+- attempts: 2
+
 ## bf-aiohttp-9df7b2bc (bugfix) - REJECTED
 
 Currently, if a compressed response write is cancelled before completion, the server continues attempting to write to the connection, resulting in a corrupted response. I need the server to detect when a compressed write is cancelled and immediately close the connection, preventing further writes. The user should see a connection reset error instead of a corrupted response. This should happen even if the connection is lost during the cancellation.
@@ -132,6 +143,27 @@ The application currently accepts objects that match a root-level JSON schema `c
 - violation: backticks
 - attempts: 2
 
+## bf-fastmcp-fb06522f (bugfix) - REJECTED
+
+The system stores authentication tokens in a cache to avoid repeatedly requesting them. Currently, if a token is provided with an expiration time in the past, the cache doesn't immediately remove it. A user might still see stale or invalid data for a short period after the token has expired. I need the system to immediately discard tokens that have an expiration time that is in the past, so the user always receives fresh data or is prompted to re-authenticate.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: names the target `TokenCache` (every word of it)
+- attempts: 2
+
+## bf-instructor-3a315b82 (bugfix) - REJECTED
+
+When creating an audio object from a web address or a local file, the code checks if the file exists and has a supported format. Currently, it uses a check that can be disabled by a Python runtime flag, causing failures without any error message. I need the code to instead raise specific errors – a `ValueError` for invalid formats, and a `FileNotFoundError` if the file doesn't exist – so users always get informative feedback, even with runtime optimizations enabled.
+
+- scrubber warning: code-like token `FileNotFoundError` (not a repository name)
+- scrubber warning: code-like token `ValueError` (not a repository name)
+- violation: names the target `from_path`
+- violation: names the target `Audio`
+- violation: names the target `from_url`
+- violation: names the target `Audio`
+- violation: backticks
+- attempts: 2
+
 ## bf-instructor-7962b7ae (bugfix) - REJECTED
 
 When I submit a batch of requests, sometimes the processing stops early, even if the generated content appears valid. I expect the processing to either complete fully or clearly indicate a failure, allowing me to adjust settings like the token limit and retry. Additionally, when saving the batch to a file, if a previous file exists, it should be preserved, and if there's an error during the saving process, the original file should remain unchanged. I've also noticed that a sampling parameter isn't being handled correctly for one of the providers.
@@ -139,6 +171,13 @@ When I submit a batch of requests, sometimes the processing stops early, even if
 - flag: multi-site fix: 4 functions
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - violation: names the target `BatchRequest` (every word of it)
+- attempts: 2
+
+## bf-litestar-5916c7e8 (bugfix) - REJECTED
+
+Currently, the application creates a new session and sets a session cookie for every request, even when the user doesn't have an existing session. This is not the intended behavior. I'd like the application to only create a session if the user provides a session cookie with their request. Also, if a request includes a session cookie but the session data is empty, the system should delete that session. Users expect sessions to be created only when a cookie is sent, and empty sessions linked to a cookie should be removed.
+
+- violation: copies text from the code: a session cookie for every
 - attempts: 2
 
 ## bf-litestar-686d14fc (bugfix) - REJECTED
@@ -246,6 +285,25 @@ I am using a tool that processes requirement strings. When I make a copy of a re
 - violation: names the target `Requirement`
 - attempts: 2
 
+## bf-packaging-b1c439b0 (bugfix) - REJECTED
+
+When a user defines a new class based on the existing metadata class and tries to create an instance by parsing metadata from either a dictionary of raw data or a formatted email string, the process fails. Instead, the system should successfully instantiate the new class and allow the user to convert the resulting object back into the original formatted string without data loss. The current behaviour prevents extending the metadata class and correctly processing custom metadata.
+
+- violation: names the target `_write_metadata`
+- violation: names the target `Metadata`
+- violation: names the target `from_raw`
+- violation: names the target `Metadata`
+- attempts: 2
+
+## bf-pendulum-071bf633 (bugfix) - REJECTED
+
+When a date and time object is converted to a string, the output uses an unexpected character to separate the date and time parts. I expect a space instead. Additionally, creating a copy of a time duration does not produce an independent object with the same values. I expect a copied duration to be a distinct object with identical properties.
+
+- flag: multi-site fix: 4 functions
+- violation: names the target `DateTime` (every word of it)
+- violation: names the target `Duration`
+- attempts: 2
+
 ## bf-pendulum-0a884dd3 (bugfix) - REJECTED
 
 When a user creates a copy of a date and time object that represents a time during a daylight saving time transition, the copy does not accurately reflect the original object's offset. The user expects that a deep copy of a date and time object, even one representing a time during a daylight saving time transition, will be a completely independent object with the same values, including the correct offset for the original time.
@@ -330,6 +388,14 @@ When creating a JSON representation of a nested data structure, the schema for a
 - violation: names the target `GenerateJsonSchema` (every word of it)
 - attempts: 2
 
+## bf-pydantic-ai-0e8f2a83 (bugfix) - REJECTED
+
+Some automated systems use labels to categorize issues and pull requests. Currently, a label indicating a specific workflow is identified as `agentic-workflows`. This label has been updated to `area:agentic-workflows`. Consequently, the automated systems are failing to correctly identify these issues, impacting processes like incident management and cleanup. I need the systems to recognize and process issues labeled with `area:agentic-workflows` instead of the previous label.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: backticks
+- attempts: 2
+
 ## bf-pydantic-ai-26af64a2 (bugfix) - REJECTED
 
 The system provides a list of available tools to a user. Sometimes, while the system is retrieving this list, the available tools on the server change. Currently, the system caches the tool list, and if a change happens during retrieval, the user receives an outdated list. I need the system to ensure that if the tool list changes while it's being fetched, the user still gets a consistent view – either the old list or the new one – but not a mix of both. The system should not cache a stale list of tools after a change notification.
@@ -376,6 +442,14 @@ The system currently struggles to translate certain aggregate functions with fil
 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - violation: names the target `filter_sql` (every word of it)
+- attempts: 2
+
+## bf-sqlglot-b1528534 (bugfix) - REJECTED
+
+When I use the unnest operation with the offset option, the generated SQL for one specific database system includes an extra subquery that I don't expect. I want the generated SQL to directly select the unnested value and the calculated offset without wrapping them in an unnecessary subquery. Currently, it looks like the unnested value and offset are being placed inside a subquery, which isn't ideal for compatibility or readability.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: names the target `unnest_sql` (every word of it)
 - attempts: 2
 
 ## bf-werkzeug-eef696b1 (bugfix) - REJECTED
@@ -537,6 +611,14 @@ Currently, the system sometimes posts multiple comments on the same issue if the
 - flag: multi-site fix: 8 functions
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
+
+## bf-scrapy-54da6c88 (bugfix)
+
+The documentation states that a response status code of 999 indicates throttling, and suggests adjusting the download speed or using download slots to resolve it. However, the documentation also describes an older way to control how many requests happen at once, which is now discouraged in favor of a different setting. When a spider uses the older setting, a warning message appears, but it's still used instead of the new setting. I've noticed that the documentation for download slots now refers to a specific configuration setting directly, rather than relying on a value defined within the spider itself. I'm seeing that a value defined within the spider to control download speed is no longer respected when using the configuration setting for download slots. I expect the documentation to accurately reflect the current behaviour, and that the spider's speed setting is not used when the configuration setting is active.
+
+- flag: multi-site fix: 11 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
 
 ## bf-sqlglot-c891883e (bugfix)
 

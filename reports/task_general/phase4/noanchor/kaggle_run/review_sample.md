@@ -1,6 +1,6 @@
 # No-anchor prompts: review sample
 
-25 of 95 accepted prompts (140 generated, 45 rejected by the scrubber), drawn with seed 907.
+25 of 104 accepted prompts (157 generated, 53 rejected by the scrubber), drawn with seed 907.
 
 ## bd-delete-05 (delete)
 
@@ -52,27 +52,6 @@ Currently, a function accepts a required argument that specifies the kind of obj
 - flag: signature: the parameter name stays in the request
 - attempts: 1
 
-## bf-aiohttp-48f7b3d2 (bugfix)
-
-The application crashes when creating a connector with no keep-alive timeout specified, when making a subsequent request to the same destination. The error message suggests an invalid comparison between a number and a missing value. I expect to be able to configure the connector to keep connections open indefinitely, without triggering an error, and to reuse them for further requests to the same destination.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 2
-
-## bf-aiohttp-ced8133e (bugfix)
-
-Currently, when a user sends a request with a multipart form data body part that has a declared content length of zero, the application crashes. The user expects that a zero-length body part should be handled gracefully, similar to other body parts with a known length, and that the request should not result in an application crash. The application should instead return an empty chunk for the zero-length part.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 1
-
-## bf-aiohttp-e11d2836 (bugfix)
-
-The application was sending cookies marked as secure over unencrypted connections when those cookies were not associated with a specific domain. A user expects that if a cookie is marked as 'secure', it should only be sent over HTTPS connections. Currently, shared cookies with the 'secure' attribute are being sent in plain text requests. This needs to be corrected so that secure shared cookies are not sent over unencrypted connections.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 1
-
 ## bf-arrow-016fb9eb (bugfix)
 
 When displaying dates and times in Farsi, the application currently shows month and weekday names in English. Users expect to see these names localized to Farsi, so that the entire date and time is displayed in their language. This applies to both the full names and the abbreviated names of months and weekdays.
@@ -92,12 +71,26 @@ When converting a dictionary to a named tuple using the conversion library, a us
 
 - attempts: 1
 
+## bf-cattrs-f4a73850 (bugfix)
+
+When converting to a typed dictionary, if the input is not a dictionary, the user sees a generic error message saying 'expected a mapping'. Instead, the user should see a more specific error message indicating the invalid type of the input, for example, 'expected a mapping, not int' or 'expected a mapping, not list'. This applies when the input is something other than a dictionary.
+
+- attempts: 1
+
 ## bf-fastmcp-3f966278 (bugfix)
 
 Currently, when a user attempts to use an unregistered client, they receive an error page. This page displays a helpful message, but it doesn't include the important endpoints needed to register the client or find the authorization server metadata. The user expects to see these endpoints displayed on the error page, similar to how they are provided in the JSON response for API clients. The endpoints should be displayed in a way that prevents cross-site scripting attacks.
 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
+
+## bf-fastmcp-c53e9a85 (bugfix)
+
+Applications registered using a client-controlled document are sometimes granted broader permissions than the server administrator intends. Currently, requested scopes in the document are passed directly to the authorization server, even if those scopes are not permitted by the server’s configuration. The user expects that the server will enforce a list of allowed scopes, and only grant permissions within that list. The component responsible for handling these documents should check requested scopes against a server-defined allowlist, and only forward the overlapping scopes. If no requested scopes are allowed, the authorization process should fail. A new configuration option has been added to control the allowed scopes, and a function added to enforce this restriction.
+
+- flag: multi-site fix: 6 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
 
 ## bf-instructor-0e885f2b (bugfix)
 
@@ -119,13 +112,6 @@ When processing a stream of responses from the Anthropic provider, if the stream
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
-## bf-packaging-8c37b047 (bugfix)
-
-Currently, when processing a string that represents a license expression, the system fails to handle references containing non-ASCII characters. A user providing a license expression with a reference that includes characters outside the ASCII range will encounter an error. I need the system to reject license references that contain non-ASCII characters, and to provide a clear error message when it does so. The user expects that only valid SPDX license references are accepted.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 1
-
 ## bf-pendulum-c8068a79 (bugfix)
 
 Currently, when a time period is copied using a standard copy mechanism, the copy and the original share the same internal start and end points. This means modifying the start or end of the copy also changes the original, which is unexpected. I need the copy operation to create a completely independent time period, so changes to the copy do not affect the original, and vice versa.
@@ -139,10 +125,25 @@ When a conversation is resumed after being paused, any messages added by a 'befo
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
+## bf-pydantic-b0cd9d34 (bugfix)
+
+When generating a JSON schema from a Pydantic model that includes standard library dataclasses or typed dictionaries, configuration settings from the parent model, like string length restrictions, were not always being applied to the schema for those nested types. A user would see that these nested types did not have the expected validation rules in their schema. I need the schema generation to propagate these configuration settings to the nested dataclasses and typed dictionaries unless those nested types define their own configuration.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
 ## bf-scrapy-0778a741 (bugfix)
 
 Currently, when a redirect target URL contains only a fragment identifier or a URL-encoded version of a hash symbol, the system incorrectly appends the original request's fragment to the redirected URL. This results in a final URL that includes both fragments, which is not the intended behavior. I need the system to preserve the fragment in the redirect target if it exists, or to correctly handle encoded hash symbols, without adding the original fragment.
 
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
+## bf-scrapy-54da6c88 (bugfix)
+
+The documentation states that a response status code of 999 indicates throttling, and suggests adjusting the download speed or using download slots to resolve it. However, the documentation also describes an older way to control how many requests happen at once, which is now discouraged in favor of a different setting. When a spider uses the older setting, a warning message appears, but it's still used instead of the new setting. I've noticed that the documentation for download slots now refers to a specific configuration setting directly, rather than relying on a value defined within the spider itself. I'm seeing that a value defined within the spider to control download speed is no longer respected when using the configuration setting for download slots. I expect the documentation to accurately reflect the current behaviour, and that the spider's speed setting is not used when the configuration setting is active.
+
+- flag: multi-site fix: 11 functions
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
 
@@ -153,11 +154,10 @@ Users are encountering an error when trying to use the term 'current_path' in th
 - scrubber warning: code-like token `current_path` (not a repository name)
 - attempts: 1
 
-## bf-sqlglot-c891883e (bugfix)
+## bf-sqlglot-ebe4585a (bugfix)
 
-I am seeing issues with how the SQL parser handles dollar-quoted strings, also known as heredoc strings. Currently, the parser is too restrictive about what characters are allowed in the tag portion of the string. For example, a string like $1aSELECT x + 1$1a is not being parsed correctly, and is instead being split into multiple tokens. I expect the parser to correctly identify the entire string as a single heredoc string, even if the tag contains alphanumeric characters. The parser should also correctly handle cases where the tag starts with a digit.
+When a query includes a sequence of operations that expands an array into rows and calculates an index for each row, the resulting Trino SQL sometimes produces incorrect index values, or fails to generate valid SQL. A user expects the index to accurately reflect the position of each element within the original array, starting from zero. This issue appears when the array expansion is combined with other operations, like joining the result with another table, and when filtering based on the calculated index. The generated SQL doesn't consistently produce the expected zero-based index.
 
-- flag: multi-site fix: 4 functions
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
 
