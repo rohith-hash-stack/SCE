@@ -134,3 +134,24 @@ def test_v2_task_file_invariants():
     assert max(per_repo.values()) <= 7
     assert len({t["id"] for t in v2}) == len(v2)
     assert not excluded & {t["id"] for t in v2}
+
+
+def test_option_c_shard_manifest():
+    """plan_option_c.json (STUDY_PLAN §8): 127 distinct tasks, capped 81 first, <= 10 pairs per shard, regenerable."""
+    import json
+    from harness.experiments.r4.bugfix_shards import build, MAX_PAIRS
+    d = os.path.join(ROOT, "harness", "experiments", "r4", "bugfix")
+    capped = json.load(open(os.path.join(d, "tasks_bugfix_v2.json")))["tasks"]
+    all_tasks = json.load(open(os.path.join(d, "tasks_bugfix_v2_all.json")))["tasks"]
+    plan = json.load(open(os.path.join(d, "plan_option_c.json")))
+    assert json.loads(json.dumps(build(capped, all_tasks))) == plan
+    ids = [p["task_id"] for s in plan["shards"] for p in s["pairs"]]
+    assert len(ids) == len(set(ids)) == len(all_tasks) == 127
+    cap = {t["id"] for t in capped}
+    first = [p["task_id"] for s in plan["shards"] if s["group"] == "capped_81" for p in s["pairs"]]
+    assert set(first) == cap and ids[:len(cap)] == first
+    assert all(len(s["pairs"]) <= MAX_PAIRS and s["slowest_decile_hours"] < 12 for s in plan["shards"])
+    assert all(w["gpu_hours_if_35pct_slower"] <= 30 for w in plan["weeks"].values())
+    assert "bf-pydantic-ai-d2863ab2" not in ids
+    for t in all_tasks:
+        assert t["v2_meta"]["start_run_tests_seconds"] <= 60
