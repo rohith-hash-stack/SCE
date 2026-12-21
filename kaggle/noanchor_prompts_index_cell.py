@@ -36,7 +36,7 @@ import urllib.request
 
 # ---------- Config (pinned) ----------
 BRANCH = "feature/option3-contract-axis"
-CODE_COMMIT = "SET_AT_PIN"
+CODE_COMMIT = "5d00c229c6655fcbcd492d4e289a32e964d937bf"
 REPO_URL = "https://github.com/rohith-hash-stack/SCE.git"
 EXPECTED_GITHUB_USER = "rohith-hash-stack"
 WRITER = "gemma3:27b"        # Google: neither the solver's family (Mistral) nor the card writer's (Qwen)
@@ -47,9 +47,10 @@ WRITER_LAYERS = {"model": "sha256:3eb75691d2db8bb04109c517466bb10bc0e4f035227d1a
 OLLAMA_VERSION = "0.34.0"
 PORT = 11434
 INPUTS_DIR = "reports/task_general/phase4/noanchor/inputs"
-INPUTS_SHA = {"writer_inputs.jsonl": "SET_AT_PIN", "repo_definitions.json": "SET_AT_PIN"}
+INPUTS_SHA = {"writer_inputs.jsonl": "50111408cee6a541c8006789d4e163c86683deaa4b403eda472add5f9185cfb5",
+              "repo_definitions.json": "6057265c933fd102ff50220eeed568a444ee982aa38f166cd59313f16922496c"}
 DENSE_PLAN = "harness/experiments/r4/noanchor/dense_plan.json"
-DENSE_PLAN_SHA = "SET_AT_PIN"
+DENSE_PLAN_SHA = "4e29ef6cbb75a4107c643972144b27b8e55badda3efb965d0e2bc9df469229f9"
 N_TASKS = 157
 REPO_URLS = {
     "aiohttp": "https://github.com/aio-libs/aiohttp.git", "arrow": "https://github.com/arrow-py/arrow.git",
