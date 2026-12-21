@@ -514,3 +514,82 @@ session, since `/kaggle/working` does not survive.
 - `dense/onnx_variant_agreement.json`
 
 Plus the Kaggle dataset holding the vectors.
+
+### 9.1 Results of the Kaggle run (2026-12-21, code `5d00c229`)
+
+**Session.** Two T4s, 2 h 48 min in total. Ollama install 51 s, `gemma3:27b` pull 151 s, first load and reply
+117 s.
+
+**Step A: prompts.**
+
+- 157 / 157 generated in 63 min: a median of 23.6 s per task, 62.2 s at most.
+- **Accepted: 104** (66%). 68 passed on the first answer and 36 after the one retry. **Rejected: 53.**
+- All 104 accepted prompts pass the scrubber again when re-run locally. Labels: `no_hint` 36, `partial_hint` 68
+  (a module-stem word, or half a name's words).
+- Length: 50–154 words, median 75. The writer called itself ambiguous once.
+
+**Accepted per family:**
+
+| Family | Accepted / total |
+|---|---|
+| bug-fix | 81 / 127 |
+| delete | 6 / 7 |
+| move (re-derived) | 6 / 8 |
+| hidden rename (re-derived) | 6 / 8 |
+| signature | 5 / 7 |
+
+**Accepted per repository:** instructor 12, cattrs 12, sqlglot 12, packaging 11, aiohttp 10, marshmallow 9,
+fastmcp 8, litestar 6, scrapy 5, arrow 4, pendulum 4, rich 4, pydantic-ai 3, pydantic 2, werkzeug 2.
+
+**Why the 53 were rejected** (violations in the final answer; a prompt can have several):
+
+| Violation | Count |
+|---|---|
+| Every word of a target name | 48 |
+| A target name | 36 |
+| Backticks | 12 |
+| Another function that must change | 3 |
+| A path | 3 |
+| Copied code text | 2 |
+
+32 of the 53 had a single violation.
+
+**The names behind most rejections are classes whose names are domain words:**
+
+| Class | Times |
+|---|---|
+| `GenerateJsonSchema` | 14 |
+| `DateTime` | 6 |
+| `Date` | 3 |
+| `Requirement` | 3 |
+| `Request` | 2 |
+| `Duration` | 2 |
+
+**Why this happened:**
+
+- The scrubber applies the every-word rule to the classes of methods that must change. The held-out retrieval sets
+  applied it only to the symbol itself. A pendulum date bug cannot be described without "date" and "time".
+- The rule is also inconsistent: only a plural `s` is ignored, so "generating … JSON schema" passed against
+  `GenerateJsonSchema`.
+- **Relaxing the rule alone rescues only 6** of the 53 from the answers already written. The writer is never told
+  which words are forbidden, and gets one retry.
+
+**Step B: the dense indexes.**
+
+- Complete: 147 start states, 1,574,429 chunks, **281,819 unique vectors**, 658 MB.
+- `onnx/model_fp16.onnx` on CUDA, 91 min. Model revision `516f4baf…`; file sha256 values in `dense/manifest.json`.
+- **Fidelity** (256 vectors against fp32 on CPU): cosine ≥ 0.99996.
+- **CPU query variants:**
+
+  | Variant | Top-10 overlap with fp32 | Seconds per query |
+  |---|---|---|
+  | fp32 | — | 0.154 |
+  | fp16 | 1.00 | 0.301 |
+  | quantized | **0.84** | 0.207 |
+
+  So **queries use fp32**, which is also the fastest on CPU. The quantized model is not used.
+- **The vectors live in the session's output** (`/kaggle/working/noanchor_index`). They must be saved as a Kaggle
+  dataset to be reused.
+
+**Open decision before the freeze:** the class-name rule, and a second writer pass for the 53 rejected tasks (§7).
+
