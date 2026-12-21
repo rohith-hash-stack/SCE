@@ -1,6 +1,6 @@
 # No-anchor prompts: review sample
 
-25 of 30 accepted prompts (40 generated, 10 rejected by the scrubber), drawn with seed 907.
+25 of 41 accepted prompts (60 generated, 19 rejected by the scrubber), drawn with seed 907.
 
 ## bd-delete-04 (delete)
 
@@ -8,19 +8,13 @@ There is a function that checks if a given value is one of a predefined set of a
 
 - attempts: 1
 
-## bd-delete-06 (delete)
+## bd-delete-05 (delete)
 
-The web server framework currently extracts path information from the WSGI environment and returns it as a string. This extraction is done by a dedicated function. I'd like to remove this function. The framework should still be able to handle requests correctly after this removal, and all existing tests should continue to pass without modification. It seems like this functionality might be handled elsewhere, or is no longer needed.
+There is a function that attempts to convert a version string into a structured version object. If the input is already a structured version, it's returned as is. If the input is a string, it tries to parse it; if parsing fails, it returns nothing. Remove this function, ensuring that all existing tests continue to pass after the removal. It seems like other parts of the code might be calling this function to ensure version compatibility.
 
+- flag: homonyms: `_coerce_version` is defined more than once in the repository
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
-
-## bd-delete-08 (delete)
-
-The application has a component that figures out how the Python script was initially launched, including the executable and any arguments. This information is then used to recreate the launch conditions for restarting the process. Remove this component. The application should still be able to restart correctly without it, and all existing tests must continue to pass after the removal. It handles cases where the script is run directly, or as a module.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 2
 
 ## bd-delete-10 (delete)
 
@@ -37,12 +31,6 @@ There is a function that raises an exception when an unsupported type is encount
 
 - attempts: 1
 
-## bd-move-02-na (move)
-
-There is a function that checks if a given type is a named tuple. This function is currently defined in a module dealing with collections. I need to move this function into a new module dedicated to operations that have been relocated. After moving it, I need to update all places where this function is used – including in other modules, tests, and any string literals or type stubs – to import it from the new module. The original module should no longer define or re-export this function, but may import it from the new module if needed.
-
-- attempts: 1
-
 ## bd-move-04-na (move)
 
 There is a function that converts a Unix timestamp to a broken-down time tuple. This function is currently located in a module containing helper functions. Move this function to a new module dedicated to shared operations. After moving it, update all instances where this function is used throughout the codebase – including tests, type stubs, and any places where the function is referenced within strings – to import it from the new module. Ensure the original module no longer defines or re-exports this function, but may import it if it still needs to use it. All tests should continue to pass after this change.
@@ -50,24 +38,10 @@ There is a function that converts a Unix timestamp to a broken-down time tuple. 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
-## bd-move-06-na (move)
-
-There is a utility function that accepts a variable number of boolean or potentially missing values and returns the first present boolean, or the last value if all inputs are missing. This function is currently defined in a file alongside other related utilities. I need to move this specific function into a new, dedicated file. After moving it, I need to update all places where this function is used – including in tests, other modules, and any string-based code – to import it from the new file. The original file should no longer define or expose this function, but may import it from the new location if needed.
-
-- attempts: 2
-
 ## bd-move-07-na (move)
 
 There's a function that generates unique names with a given prefix. Currently, it's defined in a general utility module. I need to move this function into a new dedicated module for related operations. After moving it, update all places where this function is used – including in other modules, tests, string literals, and type stubs – to import it from the new module. The original utility module should no longer define or re-export this function, but may import it from the new module if it still needs to use it. All tests should continue to pass after this change.
 
-- attempts: 1
-
-## bd-signature-01 (signature)
-
-The code currently accepts a data item as a positional argument when adding a new part to a multipart message. Change this so that the data item must be passed using its name. Update all places where this data item is passed to reflect this change, ensuring that existing tests continue to pass after the modification. This will enforce a more explicit way of providing the data item.
-
-- flag: signature: the parameter name stays in the request
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
 ## bd-signature-02 (signature)
@@ -77,13 +51,6 @@ There is a function that accepts a locale identifier as input. Currently, the id
 - flag: signature: the parameter name stays in the request
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
-
-## bd-signature-03 (signature)
-
-A function that converts a datetime-like object to a different timezone currently accepts the target timezone as either a positional or keyword argument. Modify this so the timezone argument must always be specified using a keyword. Update all call sites of this function to use the keyword argument, and verify that all tests still pass. The timezone argument remains mandatory.
-
-- flag: signature: the parameter name stays in the request
-- attempts: 2
 
 ## bd-signature-04 (signature)
 
@@ -98,6 +65,26 @@ The code currently accepts a string message when finalizing an error collection.
 
 - flag: signature: the parameter name stays in the request
 - attempts: 2
+
+## bf-aiohttp-dea24897 (bugfix)
+
+The application sometimes fails with a cancellation error when writing data to a connection after a timeout or interruption. A user might be in the middle of an operation, like submitting a form or uploading a file, and the application unexpectedly fails. The application should handle these cancellations gracefully, ensuring that subsequent write operations on the same connection do not also fail. It should continue to function normally after recovering from the cancellation.
+
+- flag: multi-site fix: 4 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
+## bf-arrow-016fb9eb (bugfix)
+
+When displaying dates and times in Farsi, the application currently shows month and weekday names in English. Users expect to see these names localized to Farsi, so that the entire date and time is displayed in their language. This applies to both the full names and the abbreviated names of months and weekdays.
+
+- attempts: 1
+
+## bf-cattrs-304e3700 (bugfix)
+
+When converting a dictionary to a named tuple using the conversion library, a user can enable detailed validation to get more specific error messages. Currently, if the user enables detailed validation when creating the structure hook for named tuples, it is silently ignored. The user expects that when detailed validation is enabled, any errors during the conversion process will be wrapped in a specific validation error, providing more context about what went wrong.
+
+- attempts: 1
 
 ## bf-cattrs-354a1419 (bugfix)
 
@@ -127,6 +114,22 @@ The system generates tags describing the Python interpreter. Currently, if the i
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
+## bf-packaging-f1c57155 (bugfix)
+
+When loading a serialized object representing a direct URL that was created with an older version of this library (specifically versions 26.0 or 26.1), the loading process fails. I expect to be able to load these older serialized objects without errors, as the code is designed to maintain backwards compatibility. The error seems to be related to how the internal state of the object is handled during the loading process. It appears the older serialization format stores the object's internal dictionary, but the current loading code doesn't correctly process this format. I've verified this with example serialized data created using both packaging versions 26.0 and 26.1.
+
+- attempts: 2
+
+## bf-pydantic-ai-0a6aca75 (bugfix)
+
+The system flags open issues with a 'priority' label if they haven't had activity for a certain number of days. The activity considered includes updates to the priority label itself, actions by maintainers, or updates to open pull requests that reference the issue. The system posts a comment on the issue when it's been inactive for the defined period, but it doesn't post again if a maintainer acts on the issue. 
+
+Currently, the system sometimes posts multiple comments on the same issue if the inactivity window resets multiple times. I need the system to only post one comment per window, and to avoid reposting if a maintainer has already responded. It should also correctly identify when an issue is no longer eligible for a comment due to recent activity.
+
+- flag: multi-site fix: 8 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
 ## bf-pydantic-ai-7d718110 (bugfix)
 
 When a conversation is resumed after being paused, any messages added by a 'before model request' hook are incorrectly included as part of the original, paused request's history. This causes the resumed request to start with an incorrect context. I need the system to correctly identify the boundary between the original request and any messages added by hooks during resumption, so that the resumed request's history only includes messages from before the pause.
@@ -134,20 +137,11 @@ When a conversation is resumed after being paused, any messages added by a 'befo
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
-## bf-sqlglot-c891883e (bugfix)
+## bf-rich-5a999f49 (bugfix)
 
-I am seeing issues with how the SQL parser handles dollar-quoted strings, also known as heredoc strings. Currently, the parser is too restrictive about what characters are allowed in the tag portion of the string. For example, a string like $1aSELECT x + 1$1a is not being parsed correctly, and is instead being split into multiple tokens. I expect the parser to correctly identify the entire string as a single heredoc string, even if the tag contains alphanumeric characters. The parser should also correctly handle cases where the tag starts with a digit.
+When rendering text to the terminal, if a user sets a height for the rendering area that, when combined with padding, results in a negative height, the application crashes. The user expects the application to handle this gracefully, either by clamping the height to zero or by adjusting the padding to prevent the negative height, and continue rendering without crashing.
 
-- flag: multi-site fix: 4 functions
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 2
-
-## p3-hidden-05-na (rename_hidden)
-
-There is a base class used for transforming sequences of different types of objects, and for looking up individual objects. This class is used throughout the project. The name of this class should be changed to Conduit. All instances of the old name in the code, including in tests, templates, and stub files, must be updated to use the new name. The functionality of the class and its methods should remain unchanged, and all tests must continue to pass after the change.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 2
+- attempts: 1
 
 ## p3-hidden-07-na (rename_hidden)
 
@@ -162,6 +156,13 @@ The application currently has a function that takes a raw language model respons
 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
+
+## p3-hidden-11-na (rename_hidden)
+
+There is a class that defines a table of routes for a web application. This class is used throughout the project to register routes using methods like adding routes for different request types. The name of this class needs to be changed to 'Conduit'. Please update all instances where the old name is used – in function calls, variable assignments, and within tests – to reflect the new name. This change should be comprehensive, covering all code, including template files, stub files, and strings. Ensure all tests continue to pass after this refactoring.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
 
 ## p3-hidden-12-na (rename_hidden)
 

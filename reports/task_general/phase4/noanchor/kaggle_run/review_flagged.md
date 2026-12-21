@@ -1,6 +1,6 @@
 # No-anchor prompts: flagged and rejected
 
-18 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
+32 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
 
 ## bd-delete-03 (delete) - REJECTED
 
@@ -43,6 +43,22 @@ There's a function that determines if an object is a collection. Currently, you 
 - violation: names the target `is_collection`
 - attempts: 2
 
+## bf-aiohttp-9df7b2bc (bugfix) - REJECTED
+
+Currently, if a compressed response write is cancelled before completion, the server continues attempting to write to the connection, resulting in a corrupted response. I need the server to detect when a compressed write is cancelled and immediately close the connection, preventing further writes. The user should see a connection reset error instead of a corrupted response. This should happen even if the connection is lost during the cancellation.
+
+- violation: names the target `write`
+- violation: names the target `StreamWriter`
+- attempts: 2
+
+## bf-fastmcp-022dcfeb (bugfix) - REJECTED
+
+The application lists skills from a backend server. Currently, if the backend server returns a list of skills, the application attempts to validate each skill individually. However, if the backend server is older, it might not support the modern protocol needed for listing skills, and the application still attempts to query it, leading to unnecessary requests. Also, if the backend returns a page of skills that is not correctly formatted, the entire request fails. I need the application to avoid querying older backend servers for skills, and to handle invalid pages from the backend gracefully, logging a warning and continuing with the valid entries.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: names the target `_list_backend` (every word of it)
+- attempts: 2
+
 ## bf-litestar-686d14fc (bugfix) - REJECTED
 
 The application allows defining parameters at the application level that apply to all routes. These parameters can have constraints, like minimum or maximum values. Recently, a feature was added to mark these parameters as 'documentation only'. When a parameter is marked as 'documentation only', its constraints should be included in the API documentation, but not enforced during request validation.
@@ -52,6 +68,32 @@ Currently, if a user defines an application-level parameter with constraints but
 - scrubber warning: code-like token `documentation_only` (not a repository name)
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - violation: names the target `_annotation_for` (every word of it)
+- attempts: 2
+
+## bf-marshmallow-5761beab (bugfix) - REJECTED
+
+When I define a nested field that extracts data from a child schema, and the child schema's field has no specified data key, the deserialization fails. I expect the extraction to work correctly even when the data key is missing from the child schema, falling back to using the field name. Currently, it seems like a missing data key causes an error during deserialization.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: names the target `_field_data_key` (every word of it)
+- attempts: 2
+
+## bf-marshmallow-902f99c4 (bugfix) - REJECTED
+
+Currently, when a user provides a web address with only a fragment identifier, like one starting with `#`, the system incorrectly flags it as invalid. The user expects that web addresses with fragments are considered valid, even if they don't have a path component before the fragment. The system should accept URLs containing only a fragment after a domain name as valid input.
+
+- violation: backticks
+- attempts: 2
+
+## bf-packaging-0efe21aa (bugfix) - REJECTED
+
+When parsing a string that represents a requirement or a marker, if the string is invalid, the error message raised lacks specific information about the location of the error within the input. I need the error message to include details like the exact part of the string that caused the issue, the error message itself, and the starting and ending positions of the problematic section within the original string. This information should be accessible as attributes of the error object.
+
+- flag: multi-site fix: 4 functions
+- violation: names the target `InvalidMarker` (every word of it)
+- violation: names the target `Marker`
+- violation: names the target `InvalidRequirement` (every word of it)
+- violation: names the target `Requirement`
 - attempts: 2
 
 ## bf-pendulum-24ff0e58 (bugfix) - REJECTED
@@ -66,6 +108,36 @@ Currently, when a user requests the first, last, or nth day of a month, quarter,
 - violation: names the target `Date` (every word of it)
 - violation: names the target `_first_of_month` (every word of it)
 - violation: names the target `_last_of_month` (every word of it)
+- attempts: 2
+
+## bf-pendulum-754ed58a (bugfix) - REJECTED
+
+Currently, when a duration is copied, the copy does not always accurately represent the original duration's components, especially when weeks are involved. For example, a duration of nine days is represented as one week and two days after copying. I expect that a copied duration should have the same values for all its components as the original duration, including weeks, months, days, etc. This applies to durations with any combination of these components.
+
+- violation: names the target `Duration`
+- attempts: 2
+
+## bf-pydantic-ai-26af64a2 (bugfix) - REJECTED
+
+The system provides a list of available tools to a user. Sometimes, while the system is retrieving this list, the available tools on the server change. Currently, the system caches the tool list, and if a change happens during retrieval, the user receives an outdated list. I need the system to ensure that if the tool list changes while it's being fetched, the user still gets a consistent view – either the old list or the new one – but not a mix of both. The system should not cache a stale list of tools after a change notification.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: names the target `list_tools` (every word of it)
+- attempts: 2
+
+## bf-rich-59b1aca6 (bugfix) - REJECTED
+
+I am seeing that when text containing a mix of single and double width characters is wrapped to fit a certain width, some characters are missing from the output. For example, Japanese text combined with numbers and English letters doesn't wrap correctly, and characters disappear. I expect the text to be wrapped so that it fits within the specified width without losing any characters, even if it means breaking words at character boundaries. The process of splitting the text into lines should handle double-width characters correctly, ensuring they are fully displayed and don't cause characters to be cut off or omitted.
+
+- violation: names the target `words`
+- attempts: 2
+
+## bf-sqlglot-70a5027e (bugfix) - REJECTED
+
+The system currently struggles to translate certain aggregate functions with filters into valid Doris SQL. Specifically, when a query includes an aggregate function like COUNT, SUM, or AVG combined with a filter condition, the generated SQL is incorrect or raises an error. Users expect the system to correctly rewrite these queries to be compatible with Doris syntax, or to indicate that the feature is unsupported. The issue appears when the filter is applied to a simple aggregate like COUNT(*). The system attempts to handle these filters but fails in certain cases, leading to invalid SQL or errors.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: names the target `filter_sql` (every word of it)
 - attempts: 2
 
 ## bf-werkzeug-eef696b1 (bugfix) - REJECTED
@@ -147,6 +219,47 @@ The code currently accepts a string message when finalizing an error collection.
 
 - flag: signature: the parameter name stays in the request
 - attempts: 2
+
+## bf-aiohttp-dea24897 (bugfix)
+
+The application sometimes fails with a cancellation error when writing data to a connection after a timeout or interruption. A user might be in the middle of an operation, like submitting a form or uploading a file, and the application unexpectedly fails. The application should handle these cancellations gracefully, ensuring that subsequent write operations on the same connection do not also fail. It should continue to function normally after recovering from the cancellation.
+
+- flag: multi-site fix: 4 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
+## bf-arrow-403c29fd (bugfix)
+
+The application sometimes returns an incorrect time when shifting dates and times, specifically around daylight saving time transitions. For example, shifting a time forward by one hour near the spring forward transition results in the wrong hour being calculated. I expect the time to be correctly adjusted, accounting for daylight saving time. The application should handle these transitions properly and return the expected time.
+
+- flag: multi-site fix: 4 functions
+- attempts: 1
+
+## bf-instructor-ee3fa1cf (bugfix)
+
+When initializing a client for a language model provider, the requested mode is not being passed through to the underlying client. For example, when a specific mode is selected, it isn't included in the arguments used to create the client. This means the client isn't configured to use the desired output format. I need the code to ensure that the selected mode is correctly passed to the underlying client initialization, so the client uses the requested mode.
+
+- flag: multi-site fix: 7 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
+## bf-litestar-081f2cf9 (bugfix)
+
+A middleware component that protects against cross-site request forgery currently determines which routes to skip based on the URL a user requests. This makes it difficult to exclude routes that include variables in their address, as the exclusion needs to match the exact, resolved URL. I need the component to also support excluding routes by matching against the route's defined pattern, at application startup. The existing method of excluding based on the requested URL should remain functional. The configuration has been updated to include a new option for this template-based matching.
+
+- flag: multi-site fix: 4 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
+## bf-pydantic-ai-0a6aca75 (bugfix)
+
+The system flags open issues with a 'priority' label if they haven't had activity for a certain number of days. The activity considered includes updates to the priority label itself, actions by maintainers, or updates to open pull requests that reference the issue. The system posts a comment on the issue when it's been inactive for the defined period, but it doesn't post again if a maintainer acts on the issue. 
+
+Currently, the system sometimes posts multiple comments on the same issue if the inactivity window resets multiple times. I need the system to only post one comment per window, and to avoid reposting if a maintainer has already responded. It should also correctly identify when an issue is no longer eligible for a comment due to recent activity.
+
+- flag: multi-site fix: 8 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
 
 ## bf-sqlglot-c891883e (bugfix)
 
