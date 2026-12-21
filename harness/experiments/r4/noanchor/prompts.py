@@ -1,6 +1,6 @@
 """No-anchor prompts (docs/r4/phase4/NO_ANCHOR_DESIGN.md §3): writer requests, the scrubber, and generation.
 
-**Writer.** An external LLM (OpenAI-compatible API: OpenAI or Groq) rewrites each task as a request a user would
+**Writer.** An LLM rewrites each task as a request a user would
 make, with no symbol name, file path, line number or code. It sees what it needs to describe the change: for a
 refactor, the original instruction and the target's code; for a bug-fix, the fix's source diff and the test diff. It
 never sees PRISM's summary cards or any engine's output. Name-freeness is not trusted to the writer: every output
@@ -27,10 +27,12 @@ contains the target's name (`TransformImpl` for `Transform`, a move destination 
 must be re-derived with a neutral one; a signature change (the parameter name stays in the request); a bug-fix
 touching more than 3 functions. The request's own names are removed before the name checks. Flagged tasks are listed for review, never silently dropped.
 
-    python -m harness.experiments.r4.noanchor.prompts dry-run <clones> <out_dir>
-    python -m harness.experiments.r4.noanchor.prompts generate <clones> <out_dir> --model M [--base-url URL] --confirm
+    python -m harness.experiments.r4.noanchor.prompts export <clones> <inputs_dir>          (local, no model)
+    python -m harness.experiments.r4.noanchor.prompts generate <inputs_dir> <out_dir> --model gemma3:27b   (Kaggle)
 
-`generate` refuses to run without `--confirm`; the key comes from `NOANCHOR_API_KEY` (or the network proxy).
+The frozen set is written by a local open model on Kaggle (`ollama` backend, `kaggle/noanchor_prompts_index_cell.py`),
+a different family from the Phase B solver (Mistral) and from the summary-card writer (Qwen). The `openai` backend is
+kept for comparison only and refuses to run without `--confirm`.
 """
 from __future__ import annotations
 
@@ -47,17 +49,16 @@ import time
 from harness.experiments.r4.name_hints import classify, words
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))))
-TASK_FILES = {"tasks_v4": "harness/experiments/r4/breadth/tasks_v4.json",
+TASK_FILES = {"tasks_v4_noanchor": "harness/experiments/r4/noanchor/tasks_v4_noanchor.json",   # 16 + 14 re-derived
               "bugfix_v2_all": "harness/experiments/r4/bugfix/tasks_bugfix_v2_all.json"}
+INPUTS = "writer_inputs.jsonl"     # `export`'s output: everything the writer and the scrubber need, no clone required
+REPO_DEFS = "repo_definitions.json"
 DIFF_CAP = 12_000                 # characters of each diff shown to the writer
 CODE_CAP = 6_000                  # characters of a refactor target's code
 MIN_WORDS, MAX_WORDS = 12, 160
 NGRAM = 5
 REVIEW_SAMPLE, REVIEW_SEED = 25, 907
-PRICES = {                        # USD per million tokens (input, output); check the provider's current price list
-    "gpt-4o-mini": (0.15, 0.60),
-    "llama-3.3-70b-versatile": (0.59, 0.79),
-}
+OLLAMA_OPTIONS = {"temperature": 0.3, "seed": REVIEW_SEED, "num_ctx": 12288, "num_predict": 600}
 
 WRITER_SYSTEM = """You write requests that a developer would type to a coding assistant, for a repository the \
 developer knows only as a user. You are shown what must change. Write the request in plain English, describing \
@@ -279,32 +280,32 @@ def load_tasks() -> list[dict]:
     return out
 
 
-def scrub_task(text: str, task: dict, req: dict, clone: str) -> dict:
-    return scrub(text, anchors=anchors_of(task), gold_functions=task["gold_functions"], gold_files=task["gold_files"],
-                 repo_defs=repo_definitions(clone, task["parent"]), allowed=req["allowed"],
-                 copy_sources=req["copy_sources"])
-
-
 def _tokens(text: str) -> int:
     return max(1, len(text) // 4)                   # an estimate: about 4 characters per token
 
 
-def dry_run(clones: str, out_dir: str) -> dict:
-    """Build every writer request, estimate tokens and cost, scrub the original prompts (all should fail), and list
-    the ambiguity flags. No API call."""
+def export(clones: str, out_dir: str) -> dict:
+    """Everything the writer and the scrubber need, per task, so the generation job needs no repository clone:
+    `writer_inputs.jsonl` (messages, allowed names, copy sources, anchors, gold, flags) and `repo_definitions.json`
+    (per repository, the union of its definition names at the tasks' revisions: slightly stricter than one
+    revision's). Also scrubs the original prompts (all should fail) and estimates the size. No model call."""
     os.makedirs(out_dir, exist_ok=True)
     tasks = load_tasks()
-    rows, flags_all, orig = [], {}, {"rejected": 0, "passed": [], "reasons": {}}
-    tin = tout = 0
-    with open(os.path.join(out_dir, "requests.jsonl"), "w") as fh:
+    defs: dict[str, set] = {}
+    orig = {"rejected": 0, "passed": [], "reasons": {}}
+    flags_all, tin = {}, 0
+    with open(os.path.join(out_dir, INPUTS), "w") as fh:
         for t in tasks:
             clone = os.path.join(clones, t["repo"])
             req = writer_request(t, clone)
-            fh.write(json.dumps({k: v for k, v in req.items() if k != "copy_sources"}) + "\n")
+            defs.setdefault(t["repo"], set()).update(repo_definitions(clone, t["parent"]))
+            flags = mechanical_flags(t, clone)
+            flags_all[t["id"]] = flags
+            row = {**req, "anchors": anchors_of(t), "gold_functions": t["gold_functions"],
+                   "gold_files": t["gold_files"], "mechanical_flags": flags, "source": t["_source"]}
+            fh.write(json.dumps(row) + "\n")
             tin += sum(_tokens(m["content"]) for m in req["messages"])
-            tout += 150
-            flags_all[t["id"]] = mechanical_flags(t, clone)
-            s = scrub_task(t["prompt"], t, req, clone)
+            s = scrub_row(t["prompt"], row, defs[t["repo"]])
             if s["ok"]:
                 orig["passed"].append(t["id"])
             else:
@@ -312,108 +313,180 @@ def dry_run(clones: str, out_dir: str) -> dict:
                 for r in s["violations"]:
                     key = re.sub(r"`[^`]*`", "`…`", r).split(":")[0]
                     orig["reasons"][key] = orig["reasons"].get(key, 0) + 1
-            rows.append(t["id"])
-    flagged = {k: f for k, f in flags_all.items() if f}
+    json.dump({k: sorted(v) for k, v in defs.items()}, open(os.path.join(out_dir, REPO_DEFS), "w"))
     by_flag: dict[str, int] = {}
-    for f in flagged.values():
+    for f in flags_all.values():
         for x in f:
-            k = x.split(":")[0]
-            by_flag[k] = by_flag.get(k, 0) + 1
-    retry = 1.5                                       # assume half the prompts need the one retry
-    cost = {m: round((tin * retry * pi + tout * retry * po) / 1e6, 2) for m, (pi, po) in PRICES.items()}
-    summary = {"tasks": len(rows), "by_source": {s: sum(t["_source"] == s for t in tasks) for s in TASK_FILES},
-               "input_tokens_est": tin, "output_tokens_est": tout, "retry_factor": retry,
-               "cost_usd_est": cost, "original_prompts_scrubbed": {**orig, "passed": orig["passed"]},
-               "flags_count": by_flag, "flagged_tasks": len(flagged), "flags": flagged}
-    json.dump(summary, open(os.path.join(out_dir, "dryrun.json"), "w"), indent=1)
+            by_flag[x.split(":")[0]] = by_flag.get(x.split(":")[0], 0) + 1
+    summary = {"tasks": len(tasks), "by_source": {s: sum(t["_source"] == s for t in tasks) for s in TASK_FILES},
+               "input_tokens_est": tin, "max_input_tokens_est": None, "original_prompts_scrubbed": orig,
+               "flags_count": by_flag, "flagged_tasks": sum(bool(f) for f in flags_all.values()),
+               "inputs_sha256": _sha(os.path.join(out_dir, INPUTS)),
+               "repo_definitions_sha256": _sha(os.path.join(out_dir, REPO_DEFS))}
+    rows = [json.loads(x) for x in open(os.path.join(out_dir, INPUTS))]
+    summary["max_input_tokens_est"] = max(sum(_tokens(m["content"]) for m in r["messages"]) for r in rows)
+    json.dump(summary, open(os.path.join(out_dir, "export.json"), "w"), indent=1)
     return summary
 
 
-def _call(base_url: str, model: str, messages: list[dict], key: str) -> str:
+def _sha(path: str) -> str:
+    import hashlib
+    return hashlib.sha256(open(path, "rb").read()).hexdigest()
+
+
+def scrub_row(text: str, row: dict, repo_defs) -> dict:
+    return scrub(text, anchors=row["anchors"], gold_functions=row["gold_functions"], gold_files=row["gold_files"],
+                 repo_defs=set(repo_defs), allowed=row["allowed"], copy_sources=row["copy_sources"])
+
+
+# ---------------------------------------------------------------------------------------------- the writer backends
+def ollama_backend(model: str, host: str = "http://127.0.0.1:11434", timeout: int = 600):
+    """A local Ollama server (the Kaggle job): /api/chat, JSON-constrained, fixed options."""
     import urllib.request
-    body = json.dumps({"model": model, "messages": messages, "temperature": 0.3, "seed": REVIEW_SEED,
-                       "response_format": {"type": "json_object"}}).encode()
-    req = urllib.request.Request(base_url.rstrip("/") + "/chat/completions", data=body, method="POST",
-                                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
-    with urllib.request.urlopen(req, timeout=120) as r:
-        return json.load(r)["choices"][0]["message"]["content"]
+
+    def call(messages: list[dict]) -> tuple[str, dict]:
+        body = json.dumps({"model": model, "messages": messages, "stream": False, "format": "json",
+                           "options": OLLAMA_OPTIONS}).encode()
+        req = urllib.request.Request(host.rstrip("/") + "/api/chat", data=body, method="POST",
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            d = json.load(r)
+        meta = {k: d.get(k) for k in ("total_duration", "load_duration", "prompt_eval_count", "prompt_eval_duration",
+                                      "eval_count", "eval_duration", "done_reason")}
+        return d["message"]["content"], meta
+    return call
 
 
-def generate(clones: str, out_dir: str, model: str, base_url: str, only: str | None = None) -> dict:
-    """One request per task, one retry with the violations, then accept or reject. Resumable."""
+def openai_backend(model: str, base_url: str):
+    """An OpenAI-compatible API (not used for the frozen set; kept for comparison runs, behind --confirm)."""
+    import urllib.request
     key = os.environ.get("NOANCHOR_API_KEY", "proxy-injected")
+
+    def call(messages: list[dict]) -> tuple[str, dict]:
+        body = json.dumps({"model": model, "messages": messages, "temperature": 0.3, "seed": REVIEW_SEED,
+                           "response_format": {"type": "json_object"}}).encode()
+        req = urllib.request.Request(base_url.rstrip("/") + "/chat/completions", data=body, method="POST",
+                                     headers={"Content-Type": "application/json", "Authorization": f"Bearer {key}"})
+        with urllib.request.urlopen(req, timeout=120) as r:
+            d = json.load(r)
+        return d["choices"][0]["message"]["content"], {"usage": d.get("usage")}
+    return call
+
+
+def generate(inputs_dir: str, out_dir: str, call, model: str, only: str | None = None,
+             deadline: float | None = None, limit: int | None = None) -> dict:
+    """One request per task, one retry with the violations, then accept or reject. Each finished task is appended
+    to `generated.jsonl` at once (the checkpoint): a restarted job skips it. Stops cleanly at `deadline` (epoch s)."""
+    os.makedirs(out_dir, exist_ok=True)
+    defs = json.load(open(os.path.join(inputs_dir, REPO_DEFS)))
+    rows = [json.loads(x) for x in open(os.path.join(inputs_dir, INPUTS))]
     path = os.path.join(out_dir, "generated.jsonl")
     done = {json.loads(x)["id"] for x in open(path)} if os.path.exists(path) else set()
+    n_new = 0
     with open(path, "a") as fh:
-        for t in load_tasks():
-            if t["id"] in done or (only and only not in t["id"]):
+        for row in rows:
+            if row["id"] in done or (only and only not in row["id"]):
                 continue
-            clone = os.path.join(clones, t["repo"])
-            req = writer_request(t, clone)
-            msgs, attempts = list(req["messages"]), []
-            for _ in range(2):
-                raw = _call(base_url, model, msgs, key)
+            if (deadline is not None and time.time() > deadline) or (limit is not None and n_new >= limit):
+                break
+            msgs, attempts = list(row["messages"]), []
+            t0 = time.time()
+            for _ in range(2):                           # the first answer, and at most one retry
+                try:
+                    raw, meta = call(msgs)
+                except Exception as exc:                 # a failed call is recorded, the task left for a rerun
+                    attempts.append({"error": f"{type(exc).__name__}: {str(exc)[:300]}"})
+                    break
                 try:
                     ans = json.loads(raw)
+                    ans = ans if isinstance(ans, dict) else {}
                 except json.JSONDecodeError:
+                    ans = {}
+                if not isinstance(ans.get("prompt"), str):
                     ans = {"prompt": "", "ambiguous": True, "ambiguity_reason": "unparsable answer"}
-                s = scrub_task(ans.get("prompt", ""), t, req, clone)
-                attempts.append({"answer": ans, "scrub": s})
+                s = scrub_row(ans["prompt"], row, defs[row["repo"]])
+                attempts.append({"raw": raw, "answer": ans, "scrub": s, "meta": meta})
                 if s["ok"]:
                     break
                 msgs += [{"role": "assistant", "content": raw},
                          {"role": "user", "content": "Your request breaks these rules: " + "; ".join(s["violations"])
                           + ". Rewrite it. Answer with the same JSON."}]
+            if "error" in attempts[-1]:
+                print(row["id"], "call failed:", attempts[-1]["error"], flush=True)
+                continue
             last = attempts[-1]
-            fh.write(json.dumps({"id": t["id"], "family": t.get("family", "bugfix"), "repo": t["repo"],
-                                 "model": model, "base_url": base_url, "accepted": last["scrub"]["ok"],
-                                 "prompt": last["answer"].get("prompt", ""),
+            fh.write(json.dumps({"id": row["id"], "family": row["family"], "repo": row["repo"], "model": model,
+                                 "accepted": last["scrub"]["ok"], "prompt": last["answer"].get("prompt", ""),
                                  "writer_ambiguous": bool(last["answer"].get("ambiguous")),
                                  "writer_reason": last["answer"].get("ambiguity_reason", ""),
-                                 "mechanical_flags": mechanical_flags(t, clone), "attempts": attempts,
+                                 "mechanical_flags": row["mechanical_flags"], "attempts": attempts,
+                                 "seconds": round(time.time() - t0, 1),
                                  "time": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}) + "\n")
             fh.flush()
-    return review_file(out_dir)
+            n_new += 1
+            print(row["id"], "accepted" if last["scrub"]["ok"] else "REJECTED", f"{time.time() - t0:.1f}s",
+                  flush=True)
+    return {**review_file(out_dir), "new": n_new, "total": len(rows)}
+
+
+FLAG_KINDS = ("multi-site fix", "signature", "homonyms", "little to describe", "reveals the target")
 
 
 def review_file(out_dir: str) -> dict:
-    """A seeded random sample of accepted prompts, with their flags, for the spot-check before freezing."""
+    """`review_sample.md`: a seeded random sample of accepted prompts; `review_flagged.md`: every flagged task
+    (multi-site, signature, homonym, little to describe, writer-ambiguous) and every rejection, with its prompt."""
     rows = [json.loads(x) for x in open(os.path.join(out_dir, "generated.jsonl"))]
     acc = [r for r in rows if r["accepted"]]
     sample = random.Random(REVIEW_SEED).sample(acc, min(REVIEW_SAMPLE, len(acc)))
-    lines = ["# No-anchor prompts: review sample", "",
-             f"{len(sample)} of {len(acc)} accepted prompts ({len(rows)} generated, "
-             f"{len(rows) - len(acc)} rejected by the scrubber), seed {REVIEW_SEED}.", ""]
-    for r in sorted(sample, key=lambda r: r["id"]):
-        lines += [f"## {r['id']} ({r['family']})", "", r["prompt"], ""]
+
+    def block(r):
         notes = r["mechanical_flags"] + ([f"writer: ambiguous ({r['writer_reason']})"] if r["writer_ambiguous"]
                                          else [])
-        warns = r["attempts"][-1]["scrub"]["warnings"]
-        lines += [f"- flag: {n}" for n in notes] + [f"- scrubber warning: {w}" for w in warns] + [""]
+        sc = r["attempts"][-1]["scrub"]
+        out = [f"## {r['id']} ({r['family']}){'' if r['accepted'] else ' - REJECTED'}", "", r["prompt"] or "(empty)",
+               ""]
+        out += [f"- flag: {n}" for n in notes] + [f"- scrubber warning: {w}" for w in sc["warnings"]]
+        out += [f"- violation: {v}" for v in sc["violations"]] + [f"- attempts: {len(r['attempts'])}", ""]
+        return out
+
+    lines = ["# No-anchor prompts: review sample", "",
+             f"{len(sample)} of {len(acc)} accepted prompts ({len(rows)} generated, {len(rows) - len(acc)} rejected "
+             f"by the scrubber), drawn with seed {REVIEW_SEED}.", ""]
+    for r in sorted(sample, key=lambda r: r["id"]):
+        lines += block(r)
     open(os.path.join(out_dir, "review_sample.md"), "w").write("\n".join(lines))
-    return {"generated": len(rows), "accepted": len(acc), "sample": len(sample)}
+    flagged = [r for r in rows if r["mechanical_flags"] or r["writer_ambiguous"] or not r["accepted"]]
+    lines = ["# No-anchor prompts: flagged and rejected", "",
+             f"{len(flagged)} tasks: every rejection, every writer-ambiguous answer, and every mechanical flag "
+             f"({', '.join(FLAG_KINDS)}).", ""]
+    for r in sorted(flagged, key=lambda r: (r["accepted"], r["id"])):
+        lines += block(r)
+    open(os.path.join(out_dir, "review_flagged.md"), "w").write("\n".join(lines))
+    return {"generated": len(rows), "accepted": len(acc), "rejected": len(rows) - len(acc), "sample": len(sample),
+            "flagged": len(flagged)}
 
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=("dry-run", "generate"))
-    ap.add_argument("clones")
+    ap.add_argument("mode", choices=("export", "generate"))
+    ap.add_argument("inputs_dir", help="export: the clones directory; generate: export's output directory")
     ap.add_argument("out_dir")
-    ap.add_argument("--model", default="gpt-4o-mini")
+    ap.add_argument("--backend", choices=("ollama", "openai"), default="ollama")
+    ap.add_argument("--model", default="gemma3:27b")
+    ap.add_argument("--host", default="http://127.0.0.1:11434")
     ap.add_argument("--base-url", default="https://api.openai.com/v1")
     ap.add_argument("--only")
-    ap.add_argument("--confirm", action="store_true", help="required for generate: it sends repository code out")
+    ap.add_argument("--confirm", action="store_true", help="required for the openai backend: it sends code out")
     a = ap.parse_args(argv)
-    if a.mode == "dry-run":
-        s = dry_run(a.clones, a.out_dir)
-        print(json.dumps({k: v for k, v in s.items() if k != "flags"}, indent=1))
+    if a.mode == "export":
+        print(json.dumps(export(a.inputs_dir, a.out_dir), indent=1))
         return 0
-    if not a.confirm:
-        print("generate sends repository code to an external API; re-run with --confirm once approved",
+    if a.backend == "openai" and not a.confirm:
+        print("the openai backend sends repository code to an external API; re-run with --confirm once approved",
               file=sys.stderr)
         return 2
-    os.makedirs(a.out_dir, exist_ok=True)
-    print(json.dumps(generate(a.clones, a.out_dir, a.model, a.base_url, a.only)))
+    call = ollama_backend(a.model, a.host) if a.backend == "ollama" else openai_backend(a.model, a.base_url)
+    print(json.dumps(generate(a.inputs_dir, a.out_dir, call, a.model, a.only)))
     return 0
 
 

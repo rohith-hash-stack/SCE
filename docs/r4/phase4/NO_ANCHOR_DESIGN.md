@@ -132,7 +132,8 @@ U gets its own offline verification (replays and unit tests), as R, S and T had,
 - **Runtime:** `fastembed`, or `onnxruntime` with the official ONNX export (`onnx/model.onnx`, `model_fp16.onnx` or
   `model_quantized.onnx`), on CPU. No PyTorch in the run image.
   - Which ONNX variant is chosen in step A1-0 by speed and agreement with fp32: top-10 overlap on 200 queries.
-- **Index build: one Kaggle job.**
+- **Index build: one Kaggle job** (§9), with `onnx/model_fp16.onnx` on CUDA. Queries use `onnx/model.onnx` (fp32)
+  on CPU. The fp16-vs-fp32 cosine and the variants' top-10 overlap are checked and recorded.
   - It embeds every start state's AST chunks.
   - The output is saved as a versioned Kaggle dataset: vectors, chunk spans, encoder sha256 and runtime versions.
   - Chunks are cached by content hash, so the many commits of one repository share most vectors.
@@ -170,16 +171,26 @@ U gets its own offline verification (replays and unit tests), as R, S and T had,
 
 **Script:** `harness/experiments/r4/noanchor/prompts.py`; tests in `tests/test_noanchor_prompts.py`.
 
-**Writer:** an OpenAI-compatible API (OpenAI or Groq).
+**Writer (revised 2026-12-21): a local open model on Kaggle, not an external API.** `gemma3:27b` (Google), served
+by Ollama on GPU T4 x2.
 
-- **What it sees:**
+- **Why this family.** It is neither the Phase B solver's family (devstral, Mistral) nor the summary-card writer's
+  (`qwen2.5-coder:14b`, Qwen). A Qwen writer, including the suggested `qwen3-coder:30b` or the 14B card model
+  itself, could phrase prompts the way the cards do. That would favour PRISM's card search in Phase A2.
+- **Settings:**
+  - Ollama 0.34.0, the cells' pinned version.
+  - JSON-constrained output, temperature 0.3, seed 907, context 12,288 tokens.
+  - Layers pinned from the registry manifest: model `sha256:3eb75691…`, 16.6 GB.
+- **Alternatives:** `qwen3-coder:30b` (18.6 GB) and `gpt-oss:20b` (13.8 GB) also fit, and the cell takes either in
+  one constant. Qwen is the one to avoid, for the reason above.
+- **What the writer sees:**
   - for a refactor, the original instruction and the target's code;
   - for a bug-fix, the fix's source diff and the test diff.
 - **What it never sees:** summary cards, PRISM output, or any engine's ranking.
 
 **Correction to the first draft:** the writer does see the change. It cannot describe a change it has not seen.
 Name-freeness is therefore enforced after writing, by the scrubber, not trusted to the writer. The writer answers
-JSON (`prompt`, `ambiguous`, `ambiguity_reason`) at temperature 0.3, seed 907.
+JSON (`prompt`, `ambiguous`, `ambiguity_reason`).
 
 **Scrubber** (`scrub`). A prompt is rejected if it:
 
@@ -217,21 +228,23 @@ Prices are from my knowledge, not checked against today's price lists; under $1 
 
 | Flag | Tasks | What it means |
 |---|---|---|
-| **Reveals the target** | **14** | 6 hidden renames whose new name is the old name plus `Impl` (`TransformImpl`), and all 8 moves (destinations like `fns_raise_error.py`). They need a neutral new name or destination, then re-gating. **Until then, `tasks_v4` contributes 16 usable tasks** (2 renames, 7 deletes, 7 signatures), and the track has 143 |
+| **Reveals the target** | **14** | 6 hidden renames whose new name is the old name plus `Impl` (`TransformImpl`), and all 8 moves (destinations like `fns_raise_error.py`). Re-derived with neutral names and re-gated (§8) |
 | Signature | 7 | the parameter name stays in the request (a user would say it) |
 | Multi-site fix | 28 | bug-fixes touching more than 3 functions: reviewed for describability |
 | Homonym | 1 | the target's name is defined more than once in the repository |
 | Little to describe | 1 | no docstring and at most 3 body lines |
 
-**Key and run.**
+**Run.** `export` (local, no model) writes everything the writer and the scrubber need to
+`reports/task_general/phase4/noanchor/inputs/`, so the Kaggle job needs no repository clone for Step A:
 
-- `generate` refuses to run without `--confirm`.
-- The key goes in through this environment's secure credential form for `api.openai.com` (or `api.groq.com`); the
-  network proxy injects it. It is never pasted into chat or the repository. `NOANCHOR_API_KEY` is the fallback for a
-  local run.
-- Output: `generated.jsonl` with every attempt and the scrubber's verdict.
-- `review_sample.md`: 25 accepted prompts drawn with seed 907, with their flags, for your spot-check before the
-  freeze (sha256).
+- `writer_inputs.jsonl`: messages, allowed names, copy sources, anchors, gold and flags;
+- `repo_definitions.json`: per repository, the definition names at the tasks' revisions.
+
+The `openai` backend stays in the script for comparison runs only, behind `--confirm`. It is not used for the
+frozen set.
+
+**The 14 revealing tasks are re-derived** (`noanchor/rederive.py`, §8) before the export. The track's refactors are
+`noanchor/tasks_v4_noanchor.json`: the 16 unchanged tasks and the 14 re-derived ones. `tasks_v4.json` is unchanged.
 
 ## 4. Phase A (offline): discovery and expansion
 
@@ -368,11 +381,136 @@ Stratified descriptively by family, repository, and Phase A's per-task discovery
 
 ## 7. Open items, in order
 
-1. **Your approval and key** for the writer run (§3): OpenAI or Groq. Then the review sample, then the freeze.
-2. **Re-derive the 14 revealing tasks** with neutral new names and destinations, and re-gate them. Done locally,
-   before the freeze.
-3. **The Kaggle dense-index job** (§2.3): one CPU-only Kaggle job, or GPU if the ONNX runtime benefits.
-4. **A1 scoring** (zero GPU).
-5. **The Kaggle v2-card job**, then **A2 scoring**.
-6. **Build and verify U** (§1.3) with Phase A's chosen `prism_search`. Then `BASE_CLI` / `BASE_IDE`'s new LSP tools.
-7. **Grow the pool toward ~250** (§5.1), then the Phase B pin.
+1. ~~Writer and key~~: decided. A local `gemma3:27b` runs on Kaggle (§3, §9).
+2. **Re-derive the 14 revealing tasks** (§8), then `export` the writer inputs and build the dense plan.
+3. **The Kaggle batch job** (§9): the prompts, then the dense indexes.
+4. Your spot-check of `review_sample.md` and `review_flagged.md`, then the freeze (sha256).
+5. **A1 scoring** (zero GPU).
+6. **The Kaggle v2-card job** (a separate session, so the writer stays isolated from the cards), then **A2
+   scoring**.
+7. **Build and verify U** (§1.3) with Phase A's chosen `prism_search`. Then `BASE_CLI` / `BASE_IDE`'s new LSP tools.
+8. **Grow the pool toward ~250** (§5.1), then the Phase B pin.
+
+## 8. Re-deriving the 14 revealing tasks (`harness/experiments/r4/noanchor/rederive.py`)
+
+**Each task is rebuilt by the builder that made it,** at the same revision, on the same target, with only the new
+name or destination replaced.
+
+**The neutral name** is the first entry of a fixed list that:
+
+- shares no word and no 4-character substring (case ignored) with the target, its class, its module or its path;
+- does not appear anywhere in the repository (`git grep -w`).
+
+The lists:
+
+- classes: `Conduit`, `Keystone`, `Lattice`, `Beacon`, …;
+- move destinations: `relocated_ops.py`, `shared_ops.py`, … in the same package directory.
+
+**The candidate record:**
+
+- **A move:** the original scout (`derive_scout`) re-run at the task's revision.
+- **A hidden rename:** the task's stored record of the scout's output (target, line, places, files, test files).
+  Re-scouting does not reproduce it, because `hidden_scout` scouts methods by default and these targets are classes.
+
+**The gate is the original one, unchanged:**
+
+- the tests pass at the start, 3 runs;
+- the gold change passes the static check and every scored test, 3 runs;
+- the start fails both, and nothing is flaky;
+- for hidden renames, also jedi agreement and live places.
+
+Then `make_tasks_v4`'s changes are applied (the text-uses rule, `text_places`, p3-hidden-07's pass-to-pass tests).
+
+**Naming:** task ids get the suffix `-na`, and gold patches go to `noanchor/gold/`.
+
+### 8.1 Results (2026-12-21)
+
+**All 14 passed the original gate.** `tasks_v4_noanchor.json` has 30 tasks: 16 unchanged and 14 `-na`
+(sha256 of the task list `63263ef9…`).
+
+| Tasks | Was | Now |
+|---|---|---|
+| p3-hidden-05, -07, -09, -10, -11, -12 | `TransformImpl`, `RuleImpl`, `AbstractAgentImpl`, `DataImpl`, `RouteTableDefImpl`, `ClientPayloadErrorImpl` | `Conduit` (the first free list name in each repository) |
+| bd-move-01, -02 | `fns_raise_error.py`, `cols_is_namedtuple.py` | `src/cattrs/relocated_ops.py` |
+| bd-move-03 | `helpers_week_day.py` | `src/pendulum/relocated_ops.py` |
+| bd-move-04 | `helpers_local_time.py` | `src/pendulum/shared_ops.py` (`relocated_ops` was skipped: it contains "loca", a substring of `local_time`) |
+| bd-move-05, -06 | `color_blend_rgb.py`, `pick_pick_bool.py` | `rich/relocated_ops.py` |
+| bd-move-07, -08 | `helper_name_sequence.py`, `transforms_remove_unique_constraints.py` | `sqlglot/relocated_ops.py` |
+
+**Every re-derived task matches its original** in the number of fail-to-pass and pass-to-pass tests, gold functions,
+gold files, required text places, and visible test files. Only the name or destination differs.
+
+**After the export, no task is flagged "reveals the target"** (it was 14). The remaining flags are for review:
+
+| Flag | Tasks |
+|---|---|
+| multi-site fix | 28 |
+| signature | 7 |
+| homonym | 1 |
+| little to describe | 1 |
+
+**Smoke test (local, CPU).**
+
+- The `ollama` backend ran on Ollama 0.34.0 itself, with a 0.5B model, on 2 tasks.
+- Checked: JSON-constrained replies, the scrubber, one retry, the per-task checkpoint, and both review files.
+- The tiny model copied the original instruction and was rejected twice, as expected. This checks the plumbing only,
+  not prompt quality.
+
+## 9. The Kaggle batch job (`kaggle/noanchor_prompts_index_cell.py`)
+
+**One unattended session, GPU T4 x2, internet on, secret `GITHUB_TOKEN`.** No external API.
+
+**Pinned at launch:** the code commit, the sha256 of the writer inputs and of `dense_plan.json`, and the writer's
+layers.
+
+**Step A: the prompts.**
+
+1. Install Ollama, pull `gemma3:27b` and check its layers.
+2. Time one first call (the model load).
+3. Run `prompts.generate` over the 157 tasks:
+   - the scrubber, one retry, then reject;
+   - each finished task appended to `generated.jsonl` at once;
+   - a push to GitHub every 20 tasks.
+4. Write `review_sample.md` (25 accepted prompts, seed 907) and `review_flagged.md` (every flagged or rejected task).
+5. Write `timing.json`: Ollama install, model pull, first load, per-task median and maximum, total.
+6. Ollama is then stopped, freeing both GPUs.
+
+**Step B: the dense indexes.**
+
+1. Install `onnxruntime-gpu`.
+2. Clone the 15 upstream repositories.
+3. Download the official `jinaai/jina-embeddings-v2-base-code` files, recording the revision and the sha256 of each
+   file.
+4. Embed every start state's chunks (147 start states) with `onnx/model_fp16.onnx` on CUDA.
+   - **Step B stops if CUDA is not active:** about 230k chunks would take hours on CPU.
+5. Check fidelity: 256 stored vectors against the fp32 model re-run on CPU (cosine).
+6. Check CPU query variants (fp16, quantized) against fp32: top-10 overlap on up to 200 of the new prompts, against
+   one repository's vectors. It reads no gold.
+7. Push `manifest.json` and both checks.
+8. **The vectors stay in `/kaggle/working/noanchor_index`.** Save the notebook output as a Kaggle dataset: that is
+   the reusable artifact.
+
+**Expected runtime** (estimates; `timing.json` records the real ones):
+
+| Part | Expected |
+|---|---|
+| Setup, Ollama, 16.6 GB pull | 10–20 min |
+| 157 tasks at about 20–40 s per call, 1.5 calls each | 1.5–2.5 h |
+| Clones | about 10 min |
+| About 230k unique chunks (pydantic-ai alone has 128k, mostly 2,631 YAML test cassettes, indexed as BASELINE's lexical tool indexes them), fp16 on one T4 | 30–60 min |
+| **Total** | **about 2.5–4 h**, inside the 11.5 h budget |
+
+A session stopped by its limit resumes Step A from `generated.jsonl`. A partial Step B is rebuilt in the next
+session, since `/kaggle/working` does not survive.
+
+**Outputs to inspect** (`reports/task_general/phase4/noanchor/kaggle_run/` on the branch):
+
+- `generated.jsonl`
+- `review_sample.md`
+- `review_flagged.md`
+- `timing.json`
+- `dense/manifest.json`
+- `dense/fp16_index_vs_fp32.json`
+- `dense/onnx_variant_agreement.json`
+
+Plus the Kaggle dataset holding the vectors.
