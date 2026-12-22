@@ -19,6 +19,7 @@ import glob
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -50,9 +51,15 @@ def sha256(path):
 
 def kaggle(*args, check=True):
     r = subprocess.run(["kaggle", *args], capture_output=True, text=True)
-    print(f"$ kaggle {' '.join(args)}\n{(r.stdout + r.stderr).strip()[-1500:]}", flush=True)
-    if check and r.returncode:
+    out = (r.stdout + r.stderr).strip()
+    print(f"$ kaggle {' '.join(args)}\n{out[-1500:]}", flush=True)
+    failed = r.returncode != 0 or re.search(r"\b(40[0-9]|50[0-9]) Client Error|\b40[0-9] |error", out, re.I)
+    if "403" in out and "Forbidden" in out:              # never retried: the account or the token is wrong
+        abort(f"Kaggle refused the request (403) for {args[:3]}: check that KAGGLE_USERNAME is your exact "
+              f"username and KAGGLE_KEY its current key (Settings -> API -> Create New Token)")
+    if check and failed:
         abort(f"kaggle {args[0]} {args[1] if len(args) > 1 else ''} failed (exit {r.returncode})")
+    r.failed = bool(failed)
     return r
 
 
@@ -64,9 +71,13 @@ for key in ("KAGGLE_USERNAME", "KAGGLE_KEY"):
             os.environ[key] = UserSecretsClient().get_secret(key)
         except Exception as exc:
             abort(f"secret {key} unavailable: {exc}")
+    os.environ[key] = os.environ[key].strip()           # a pasted secret can carry spaces or a newline
 user = os.environ["KAGGLE_USERNAME"]
-if shutil.which("kaggle") is None:
-    subprocess.run([sys.executable, "-m", "pip", "install", "-q", "kaggle"], check=True)
+if not re.fullmatch(r"[A-Za-z0-9_-]{3,}", user):
+    abort(f"KAGGLE_USERNAME {user!r} does not look like a Kaggle username")
+if not re.fullmatch(r"[0-9a-fA-F]{32}|KGAT_[A-Za-z0-9_-]+", os.environ["KAGGLE_KEY"]):
+    print("[warn] KAGGLE_KEY does not look like a Kaggle API key (32 hex characters)", flush=True)
+subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", "kaggle"], check=True)   # 2.0.2 is outdated
 ref = f"{user}/{DATASET_SLUG}"
 
 # ---------- the index, checked ----------
@@ -110,7 +121,7 @@ json.dump({"title": DATASET_TITLE, "id": ref, "licenses": [{"name": "other"}],
           open(os.path.join(STAGE, "dataset-metadata.json"), "w"), indent=1)
 
 # ---------- the private dataset ----------
-exists = kaggle("datasets", "status", ref, check=False).returncode == 0
+exists = not kaggle("datasets", "status", ref, check=False).failed
 if not exists:
     kaggle("datasets", "create", "-p", STAGE)              # private unless --public is given
 elif NEW_VERSION:
@@ -121,6 +132,8 @@ for _ in range(60):                                       # Kaggle processes the
     r = kaggle("datasets", "status", ref, check=False)
     if "ready" in (r.stdout + r.stderr).lower():
         break
+    if "error" in (r.stdout + r.stderr).lower() and "not found" not in (r.stdout + r.stderr).lower():
+        abort(f"Kaggle reports an error for {ref}; see the output above")
     time.sleep(20)
 else:
     abort(f"{ref} did not become ready in 20 minutes; check it on kaggle.com")
