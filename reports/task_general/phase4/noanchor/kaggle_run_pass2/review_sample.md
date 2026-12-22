@@ -1,40 +1,13 @@
 # No-anchor prompts: review sample
 
-25 of 129 accepted prompts (157 generated, 28 rejected by the scrubber), drawn with seed 907.
+25 of 139 accepted prompts (157 generated, 18 rejected by the scrubber), drawn with seed 907.
 
-## bd-delete-01 (delete)
+## bd-move-05-na (move)
 
-There is a function that creates a string representation of a type, used internally for schema building. This function handles generic types and type aliases, and constructs a unique identifier based on the type's module, name, and memory address. Remove this function. Ensure all existing tests continue to pass after its removal, as other parts of the code likely rely on its functionality or the format it produces.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 1
-
-## bd-delete-03 (delete)
-
-Within a server context, there's a way to access details about the current interaction. Currently, if you try to use this context information when no interaction is actively happening, an error message appears to the user. I need to remove the ability to access this interaction detail entirely, but all server functionality and tests must continue to work as before. The tests might need to be updated to not expect this information to be available.
-
-- attempts: 2
-
-## bd-delete-08 (delete)
-
-The application has a component that figures out how the Python script was initially launched, including the executable and any arguments. This information is then used to recreate the launch conditions for restarting the process. Remove this component. The application should still be able to restart correctly without it, and all existing tests must continue to pass after the removal. It handles cases where the script is run directly, or as a module.
+A function that calculates a blended RGB color is currently defined in the color handling module. I need to move this function to a newly created module for relocated operations. After the move, update all uses of this function throughout the project – including tests, type stubs, and string-based code – to import it from the new module. The original module should no longer define or re-export this function, but may import it from the new module if it still needs to use it.
 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
-
-## bd-move-08-na (move)
-
-When defining a new database table, a specific operation prevents the creation of columns that enforce data distinctness. This operation is currently located with other database schema modification tools. I need to move this operation to a new file intended for operations that have been reorganized. After moving it, update all places where this operation is used – including within tests, other modules, and string literals – to import it from the new file. The original file should no longer contain or re-export this operation, but may import it if it still needs to use it. All tests must continue to pass after this change.
-
-- attempts: 2
-
-## bd-signature-02 (signature)
-
-There is a function that accepts a locale identifier as input. Currently, the identifier can be passed as the first argument. I need to modify this so that the identifier must be passed using its name. This change should be applied to every place where the function is called. The application should continue to function as before, and all existing tests must still pass. The identifier is still a required input.
-
-- flag: signature: the parameter name stays in the request
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 1
 
 ## bd-signature-03 (signature)
 
@@ -57,39 +30,18 @@ When reading data from a stream, the application sometimes stops reading at the 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
-## bf-aiohttp-ced8133e (bugfix)
+## bf-fastmcp-022dcfeb (bugfix)
 
-Currently, when a user sends a request with a multipart form data body part that has a declared content length of zero, the application crashes. The user expects that a zero-length body part should be handled gracefully, similar to other body parts with a known length, and that the request should not result in an application crash. The application should instead return an empty chunk for the zero-length part.
+When the application tries to show available skills, sometimes it fails to connect to the source of the skill information. If the source is an older version, nothing appears in the list. If the source provides skill information in an unexpected format, the application stops working. I need the application to avoid trying to get skills from older sources, and to show as many valid skills as possible, skipping any that are badly formatted, and logging a message when it does so. If the entire response from the source is unreadable, the application should report a general error.
 
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 1
-
-## bf-aiohttp-dea24897 (bugfix)
-
-The application sometimes fails with a cancellation error when writing data to a connection after a timeout or interruption. A user might be in the middle of an operation, like submitting a form or uploading a file, and the application unexpectedly fails. The application should handle these cancellations gracefully, ensuring that subsequent write operations on the same connection do not also fail. It should continue to function normally after recovering from the cancellation.
-
-- flag: multi-site fix: 4 functions
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
 
-## bf-cattrs-30fb43e1 (bugfix)
+## bf-fastmcp-9e5fefdb (bugfix)
 
-When I try to convert a class instance to a dictionary, and the class uses type hints that are strings instead of actual types, the conversion fails. I expect the conversion to work correctly, resolving the string type hints and producing a dictionary with the correct data. The application currently does not handle these stringified type hints properly, leading to incorrect or missing data in the resulting dictionary.
-
-- attempts: 1
-
-## bf-cattrs-f4a73850 (bugfix)
-
-When converting to a typed dictionary, if the input is not a dictionary, the user sees a generic error message saying 'expected a mapping'. Instead, the user should see a more specific error message indicating the invalid type of the input, for example, 'expected a mapping, not int' or 'expected a mapping, not list'. This applies when the input is something other than a dictionary.
-
-- attempts: 1
-
-## bf-fastmcp-ae6f1e5d (bugfix)
-
-Currently, when a background task encounters an error, it's immediately reported to the client as a completed error result, regardless of whether the task has retry logic configured. I need the system to behave differently: if a task declares a retry policy, the task should be retried up to the configured number of attempts before reporting an error to the client. After exhausting all retry attempts, the error should then be reported to the client, masking details according to the server's error policy. If a custom retry handler declines to retry, the error should be reported to the client immediately.
+The system currently rejects resource URIs that contain percent-encoded forward slashes or backslashes in the path segments. A user providing a valid skill with a resource URI containing a percent-encoded forward slash will receive a validation error. The system should accept these URIs, decode the percent-encoded characters, and validate the resulting path segments as before. The user expects to be able to define skills with resource URIs that include percent-encoded characters, and that the system correctly handles them after decoding.
 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 1
+- attempts: 2
 
 ## bf-fastmcp-ddf9f06b (bugfix)
 
@@ -97,18 +49,45 @@ The application unexpectedly stops during shutdown when a user interrupts it wit
 
 - attempts: 1
 
-## bf-instructor-24752a62 (bugfix)
+## bf-fastmcp-e4be5488 (bugfix)
 
-The system attempts to create a unique key for caching requests based on the input arguments. Currently, if a dictionary is used as part of the input, and that dictionary contains keys that are not strings (like integers or booleans), the system fails to generate a cache key and bypasses the cache. This means that requests with the same data but different key types in the context will be treated as unique, even if the stringified versions of the keys would be equivalent. I would like the system to handle dictionaries with non-string keys gracefully, either by converting them to string keys or by rejecting them with a clear error message, so that the cache can be used effectively with a wider range of input data.
+The user is using a feature where the system scans a directory for code and makes it available. When this scanning happens repeatedly (with a setting enabled to do so), the system is not correctly handling changes to the code. Specifically, if a file is modified, the system doesn't always pick up the new version, and old versions of components can linger. Also, modules that were loaded by the application before the scanning started are being re-imported during the scan, which is not the intended behavior. The user expects that when the scanning happens repeatedly, the system will always use the latest version of the code and that existing application imports will remain unchanged.
+
+- flag: multi-site fix: 9 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
+## bf-instructor-9eebba28 (bugfix)
+
+The application makes multiple requests to a remote service, sometimes encountering errors like rate limits or server errors. Currently, the system reports the total number of requests made as a product of the configured retry limits for both the underlying SDK and the Instructor validation process. This is inaccurate. The user expects to see the actual number of HTTP requests made, which is affected by successful responses and SDK retries, not just the maximum possible number of requests based on the retry configuration. The documentation should clarify this distinction and explain how to interpret the different attempt counts.
 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
+
+## bf-instructor-e9d5b84c (bugfix)
+
+When I turn on detailed logging, I see sensitive information like API keys and authorization tokens appearing in the logs. I expect the logs to only include information about how the request is being prepared and the expected response format, without revealing any credentials or authentication details. This occurs when I'm trying to debug requests and responses.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
+## bf-marshmallow-070dde08 (bugfix)
+
+Currently, when a user provides a schema with a field that always has the same value, marked as required, and attempts to load an empty input, an error is raised. The user expects that if a field is defined to always return a specific value, it should do so even if the input is empty or contains a different value, and that marking it as required should not prevent this behavior. The system should allow a field with a fixed value to be marked as required without causing an error during loading with an empty input.
+
+- attempts: 2
 
 ## bf-marshmallow-2b84b56e (bugfix)
 
 Currently, when a user provides an empty or missing value to a field that uses a function to determine its value, and that field also has a length validator, the validation fails. The user expects that if the function returns a special missing value, the length validator will not trigger an error, allowing the deserialization to proceed without issues. This is especially relevant when dealing with optional data where the absence of a value should be handled gracefully.
 
 - attempts: 1
+
+## bf-marshmallow-5761beab (bugfix)
+
+When I define a nested structure where I'm extracting a specific part of a contained object, and that part is identified by an empty identifier, the process of converting a dictionary into a more complex object fails. I expect the system to still be able to find the correct information within the contained object using the name of the part if no identifier is provided. Currently, it seems to ignore that part of the contained object altogether during the conversion.
+
+- attempts: 2
 
 ## bf-marshmallow-902f99c4 (bugfix)
 
@@ -123,6 +102,20 @@ Currently, when a user provides a boolean value to a field that expects a time d
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
+## bf-packaging-491af5d5 (bugfix)
+
+When a user combines multiple environment constraints with 'and' or 'or', the resulting string representation becomes deeply nested with parentheses. For example, a long chain of constraints results in a string with many levels of parentheses. Users expect that combining multiple constraints with the same operator should produce a flat string without unnecessary nesting. This is especially important for long chains as it impacts readability and potentially performance when serializing or comparing the combined constraints.
+
+- flag: multi-site fix: 4 functions
+- attempts: 2
+
+## bf-packaging-4d7875f8 (bugfix)
+
+Currently, when a user provides a marker expression with a very large number of nested parentheses, the system crashes with a recursion error. The user expects the system to handle deeply nested marker expressions gracefully. Specifically, the system should report an error indicating that the marker expression is nested too deeply, rather than crashing. The maximum allowed nesting level is 200 parentheses.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
 ## bf-packaging-8c37b047 (bugfix)
 
 Currently, when processing a string that represents a license expression, the system fails to handle references containing non-ASCII characters. A user providing a license expression with a reference that includes characters outside the ASCII range will encounter an error. I need the system to reject license references that contain non-ASCII characters, and to provide a clear error message when it does so. The user expects that only valid SPDX license references are accepted.
@@ -130,12 +123,17 @@ Currently, when processing a string that represents a license expression, the sy
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
-## bf-pydantic-b0cd9d34 (bugfix)
+## bf-packaging-f1c57155 (bugfix)
 
-When generating a JSON schema from a Pydantic model that includes standard library dataclasses or typed dictionaries, configuration settings from the parent model, like string length restrictions, were not always being applied to the schema for those nested types. A user would see that these nested types did not have the expected validation rules in their schema. I need the schema generation to propagate these configuration settings to the nested dataclasses and typed dictionaries unless those nested types define their own configuration.
+When loading a serialized object representing a direct URL that was created with an older version of this library (specifically versions 26.0 or 26.1), the loading process fails. I expect to be able to load these older serialized objects without errors, as the code is designed to maintain backwards compatibility. The error seems to be related to how the internal state of the object is handled during the loading process. It appears the older serialization format stores the object's internal dictionary, but the current loading code doesn't correctly process this format. I've verified this with example serialized data created using both packaging versions 26.0 and 26.1.
 
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
+
+## bf-pendulum-754ed58a (bugfix)
+
+Currently, when a duration is copied, the copy doesn't always represent the same time span as the original, especially when weeks are involved. For example, a duration of nine days is represented as one week and two days after copying. I expect that a copied duration should be an exact replica of the original, preserving all components like weeks, months, and days without any unexpected conversions or rounding.
+
+- attempts: 1
 
 ## bf-rich-f7aa3fb7 (bugfix)
 
@@ -144,6 +142,13 @@ When rendering text that includes ANSI escape codes for styling, the application
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
+## bf-scrapy-0778a741 (bugfix)
+
+Currently, when a redirect target URL contains only a fragment identifier or a URL-encoded version of a hash symbol, the system incorrectly appends the original request's fragment to the redirected URL. This results in a final URL that includes both fragments, which is not the intended behavior. I need the system to preserve the fragment in the redirect target if it exists, or to correctly handle encoded hash symbols, without adding the original fragment.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
 ## bf-scrapy-63d5ce62 (bugfix)
 
 Currently, when a cookie is set with a domain that doesn't include a dot, and the requested host also doesn't include a dot, the cookie isn't correctly associated with the request. A user expects that if they set a cookie for a domain like 'example-host' and request 'example-host', the cookie should be included in the request headers. It also fails to correctly associate a cookie with a request when the domain is '127.0.0.1'.
@@ -151,18 +156,12 @@ Currently, when a cookie is set with a domain that doesn't include a dot, and th
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
-## bf-sqlglot-c32d7e36 (bugfix)
+## bf-sqlglot-0a27bf8a (bugfix)
 
-Users are encountering an error when trying to use the term 'current_path' in their SQL queries. The system does not recognize it as a valid identifier or function. They expect to be able to select the current path as a column, and to use it in a query without syntax errors. The system should treat 'current_path' as a valid expression, similar to how it handles other built-in functions.
+When creating a view with a definer, the parser sometimes fails to correctly interpret the definer if it's not a simple identifier. Specifically, strings enclosed in quotes or the keyword 'default' are not parsed as the definer. I expect the parser to accept these as valid definer values, similar to how it handles a simple identifier. Currently, it only works when the definer is a single, unquoted identifier.
 
-- scrubber warning: code-like token `current_path` (not a repository name)
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
-
-## bf-werkzeug-eef696b1 (bugfix)
-
-When a user sends data intended as JSON in a request, but doesn't indicate this with the correct information in the request headers, they currently receive a general error message saying something went wrong with the request. Instead, the user should receive a more specific error message explaining that the format of the data sent is not supported. They expect a clear indication that the data needs to be sent in a different format.
-
-- attempts: 2
 
 ## p3-hidden-11-na (rename_hidden)
 

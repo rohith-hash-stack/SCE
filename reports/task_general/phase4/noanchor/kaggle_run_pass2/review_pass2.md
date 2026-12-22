@@ -1,6 +1,6 @@
 # No-anchor prompts: Pass 2
 
-30 of 53 target tasks rewritten (25 accepted), relaxed scrubber (class names banned only as written), at most 3 tries.
+40 of 53 target tasks rewritten (35 accepted), relaxed scrubber (class names banned only as written), at most 3 tries.
 
 ## bd-signature-05 (signature) - REJECTED
 
@@ -78,9 +78,21 @@ When a server sends a response with multiple content encodings (like gzip within
 - flag: multi-site fix: 4 functions
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 
+## bf-aiohttp-6bc84990 (bugfix)
+
+A user might provide some information to a website that's intended to be sent securely. However, if the website address isn't explicitly allowed, that information isn't sent at all. The user expects that information to be sent to the website even when using a regular, non-secure connection, if they've indicated it's okay to do so. I've added a way to tell the system which website addresses are considered safe for this purpose, and now the information is being sent as expected in test cases. I need to understand why a user might have experienced this issue before.
+
+- tries: 3; banned-word hint shown: True; reason: pass 1 rejected
+
 ## bf-aiohttp-9df7b2bc (bugfix)
 
 When a user sends a large amount of data for compression and then stops sending data before the process finishes, the received data is incorrect. The user expects that if they interrupt sending data during compression, the connection will be closed and they will receive an error indicating they can no longer send data. Currently, the connection may hang open, or the user receives a damaged file. This needs to happen regardless of whether the interruption occurs during the first data transmission or a later one.
+
+- tries: 2; banned-word hint shown: True; reason: pass 1 rejected
+
+## bf-cattrs-5c5876e0 (bugfix)
+
+I am using a library to convert between Python objects and dictionaries. When I try to convert something into a special kind of dictionary, and I provide input that is not a dictionary, I receive a generic error message. I expect to receive a more specific error message indicating that a dictionary was expected. This happens when a detailed validation feature is turned on.
 
 - tries: 2; banned-word hint shown: True; reason: pass 1 rejected
 
@@ -102,12 +114,28 @@ When the application tries to show available skills, sometimes it fails to conne
 
 - tries: 2; banned-word hint shown: True; reason: pass 1 rejected
 
+## bf-fastmcp-a0c97643 (bugfix)
+
+The application sends cookie data to a backend service. Currently, if a cookie value is an array or object, all the items are combined into a single string separated by commas. I need the application to support a setting that controls how these complex cookie values are sent. When the setting is enabled or not specified, each item in an array should be sent as a separate cookie with the same name, and each key-value pair in an object should be sent as a separate cookie. When the setting is disabled, the current comma-separated format should be used. Characters within cookie values that could be misinterpreted as separators should be encoded to ensure correct parsing. Users currently see all array and object cookie values mashed together in one string, and they expect a more structured format when the setting is enabled.
+
+- tries: 3; banned-word hint shown: True; reason: pass 1 rejected
+- flag: multi-site fix: 4 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+
 ## bf-fastmcp-cf1aac13 (bugfix)
 
 When a user provides data that is supposed to match a specific, pre-defined object or a limited set of allowed objects, the application sometimes accepts data that includes extra, unexpected information. The user expects the application to only accept data that exactly matches the pre-defined object or one of the allowed objects, rejecting anything with additional fields. Currently, the application appears to be checking the required information *after* potentially adding default values or allowing extra data, which isn't the desired behavior. I need the application to verify the provided data against the allowed options first, before doing anything else.
 
 - tries: 2; banned-word hint shown: True; reason: pass 1 rejected
 - flag: multi-site fix: 6 functions
+
+## bf-instructor-7962b7ae (bugfix)
+
+When creating a batch of requests, if a request fails to serialize to a file, the existing file should not be overwritten or corrupted. Instead, the previous contents of the file should be preserved. Also, when processing requests with an Anthropic provider, if the generated response reaches the maximum token limit, an error should be returned indicating an incomplete output. The error should include the request's identifier and the raw response data. Finally, when submitting requests to the Anthropic provider, if the temperature parameter is not set, it should be omitted from the request, but if a numeric value, including zero, is explicitly provided, it should be included.
+
+- tries: 1; banned-word hint shown: False; reason: pass 1 rejected
+- flag: multi-site fix: 4 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
 
 ## bf-litestar-686d14fc (bugfix)
 
@@ -121,6 +149,12 @@ Users submitting data with text parts are now receiving errors. They expect the 
 
 - tries: 3; banned-word hint shown: True; reason: pass 1 rejected
 - flag: multi-site fix: 9 functions
+
+## bf-marshmallow-19ca8dce (bugfix)
+
+When a user defines a schema with a field that always has a specific value of nothing, providing any input for that field during data loading doesn't result in nothing being returned. Instead, the input is ignored, and the field always returns the predefined value of nothing. Users expect that if they provide nothing as the input for this field, the loaded data should also have nothing in that field. This should also happen when no input is given for the field.
+
+- tries: 2; banned-word hint shown: True; reason: pass 1 rejected
 
 ## bf-marshmallow-5761beab (bugfix)
 
@@ -154,6 +188,19 @@ Currently, the application only accepts pylock files with a lock version between
 - tries: 1; banned-word hint shown: False; reason: pass 1 rejected
 - scrubber warning: code-like token `dev0` (not a repository name)
 
+## bf-packaging-a03bde12 (bugfix)
+
+I am using a tool that processes requirements strings. When I make a copy of a requirement, or load it from a pickled state, the behaviour around pre-release versions of packages is incorrect. Specifically, if a requirement has a specifier that allows pre-releases (like '>=1.0rc1'), the copy or loaded requirement does not always correctly preserve this setting. I expect that copying or loading a requirement should create a new requirement with the same pre-release settings as the original. I have observed that the internal representation of the requirement's specifiers is not being correctly updated during the copy or load process, leading to incorrect filtering of versions.
+
+- tries: 1; banned-word hint shown: False; reason: pass 1 rejected
+
+## bf-pendulum-0a884dd3 (bugfix)
+
+When I create a copy of a date and time object that represents a specific point in time with a timezone, the copy sometimes has an incorrect offset from UTC. I expect the copy to represent the exact same moment in time, including the correct offset, as the original. This happens particularly around timezone transitions.
+
+- tries: 1; banned-word hint shown: False; reason: pass 1 rejected
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+
 ## bf-pendulum-24ff0e58 (bugfix)
 
 A user trying to determine a date within a period – like a month, quarter, or year – that corresponds to a particular day of the week is getting results that vary depending on their system’s calendar configuration. For example, a date calculated as being on a certain weekday in one month might be different when viewed in another month, even if the settings within the application haven't changed. The user expects to consistently get the correct date for a given weekday within a period, independent of their system’s calendar settings, with the week always starting on a Monday.
@@ -167,11 +214,23 @@ Currently, when a duration is copied, the copy doesn't always represent the same
 
 - tries: 1; banned-word hint shown: False; reason: pass 1 rejected
 
+## bf-pendulum-78fdc33f (bugfix)
+
+When a user adds a time duration to a specific date and time, and that addition results in a date that falls within a daylight saving time transition, the calculated date and time is incorrect. For instance, adding a full day sometimes shifts the time by an unexpected amount. The user expects the resulting date and time to be accurate, with daylight saving time changes properly applied during the calculation.
+
+- tries: 3; banned-word hint shown: True; reason: pass 1 rejected
+
 ## bf-pendulum-98268671 (bugfix)
 
 When a user asks to interpret the string "now" as a datetime, the resulting datetime object always appears in UTC, even if the user provides timezone information. I would like the interpretation to respect the user-provided timezone, so the resulting datetime is in the correct timezone. For example, if the user specifies a timezone, the result should be in that timezone.
 
 - tries: 3; banned-word hint shown: True; reason: pass 1 rejected
+
+## bf-pendulum-c811ecd8 (bugfix)
+
+A user observes that the calculated grouping of days, based on a seven-day cycle, is inaccurate for dates towards the end of a calendar period. Specifically, dates near the end of a period sometimes appear to belong to a later grouping than expected. The user expects the grouping to correctly reflect the position of the date within the current period, with the final days of the period assigned to the appropriate grouping. The calculation needs to be adjusted to provide accurate results for all dates.
+
+- tries: 2; banned-word hint shown: True; reason: pass 1 rejected
 
 ## bf-pydantic-ai-26af64a2 (bugfix)
 
@@ -182,6 +241,13 @@ The system provides a description of available capabilities to a user. Sometimes
 ## bf-rich-59b1aca6 (bugfix)
 
 When text containing a mix of single and double width characters is wrapped to fit a specified width, some characters are missing from the output. The application should correctly wrap the text, respecting the cell width of each character, so that all characters are present in the output and the lines do not exceed the specified width.
+
+- tries: 1; banned-word hint shown: False; reason: pass 1 rejected
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+
+## bf-sqlglot-0a27bf8a (bugfix)
+
+When creating a view with a definer, the parser sometimes fails to correctly interpret the definer if it's not a simple identifier. Specifically, strings enclosed in quotes or the keyword 'default' are not parsed as the definer. I expect the parser to accept these as valid definer values, similar to how it handles a simple identifier. Currently, it only works when the definer is a single, unquoted identifier.
 
 - tries: 1; banned-word hint shown: False; reason: pass 1 rejected
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
