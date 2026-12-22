@@ -1,6 +1,6 @@
 # No-anchor prompts: Pass 2
 
-50 of 53 target tasks rewritten (45 accepted), relaxed scrubber (class names banned only as written), at most 3 tries.
+53 of 53 target tasks rewritten (48 accepted), relaxed scrubber (class names banned only as written), at most 3 tries.
 
 ## bd-signature-05 (signature) - REJECTED
 
@@ -83,6 +83,13 @@ When a server sends a response with multiple content encodings (like gzip within
 A user might provide some information to a website that's intended to be sent securely. However, if the website address isn't explicitly allowed, that information isn't sent at all. The user expects that information to be sent to the website even when using a regular, non-secure connection, if they've indicated it's okay to do so. I've added a way to tell the system which website addresses are considered safe for this purpose, and now the information is being sent as expected in test cases. I need to understand why a user might have experienced this issue before.
 
 - tries: 3; banned-word hint shown: True; reason: pass 1 rejected
+
+## bf-aiohttp-9332972c (bugfix)
+
+A website's session information sometimes behaves unexpectedly. A user might set a preference on a domain, like 'example.com', and that preference should not automatically apply to subdomains, such as 'sub.example.com'. However, after a period of inactivity, the website appears to forget this restriction, and the preference unexpectedly becomes available on the subdomains. The user expects that once a preference is limited to a specific domain, it should remain limited to that domain even after some time has passed, and not unexpectedly propagate to subdomains.
+
+- tries: 2; banned-word hint shown: True; reason: pass 1 rejected
+- flag: multi-site fix: 8 functions
 
 ## bf-aiohttp-9df7b2bc (bugfix)
 
@@ -293,6 +300,13 @@ When I create a description of data using a parent structure that's configured t
 - tries: 2; banned-word hint shown: True; reason: pass 1 rejected
 - flag: multi-site fix: 16 functions
 
+## bf-pydantic-ai-0e8f2a83 (bugfix)
+
+Some automated systems categorize issues and pull requests using labels. Currently, when a problem related to agent workflows is opened, the system doesn't always recognize it correctly. The system expects these problems to be marked with a specific label that begins with 'agentic-workflows'. However, the label has been updated to start with 'area:agentic-workflows'. As a result, the system misses these issues, and they aren't processed as expected. Please update the system to correctly identify issues marked with the new label.
+
+- tries: 2; banned-word hint shown: True; reason: pass 1 rejected
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+
 ## bf-pydantic-ai-26af64a2 (bugfix)
 
 The system provides a description of available capabilities to a user. Sometimes, while the system is providing this description, the available capabilities on the server change. Currently, the system caches this description, and if a change happens during the process, the user receives an outdated description. I want the system to ensure that if the available capabilities change while the description is being fetched, the user still gets a consistent view, even if it means receiving the initial, potentially stale, description and then a subsequent updated one. The user should not receive a partially updated or inconsistent description.
@@ -325,6 +339,12 @@ When a user runs a query that asks for a total or average value, but only for ro
 
 - tries: 2; banned-word hint shown: True; reason: pass 1 rejected
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
+
+## bf-sqlglot-b1528534 (bugfix)
+
+When I ask the system to expand an array into rows and also get the index of each row, the resulting query for one particular database includes an extra, unnecessary layer of nesting. This extra nesting causes problems when I try to combine this result with other data. I expect the query to directly produce the expanded rows and their indices without this extra layer.
+
+- tries: 2; banned-word hint shown: True; reason: pass 1 rejected
 
 ## bf-werkzeug-eef696b1 (bugfix)
 

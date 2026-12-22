@@ -1,6 +1,6 @@
 # No-anchor prompts: flagged and rejected
 
-42 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
+40 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
 
 ## bd-signature-05 (signature) - REJECTED
 
@@ -18,17 +18,6 @@ There's a function that identifies collection types. Right now, it accepts the i
 - violation: names the target `is_collection`
 - attempts: 3
 
-## bf-aiohttp-9332972c (bugfix) - REJECTED
-
-The application stores cookies, and a user reports that cookies intended to be limited to the originating host are sometimes being sent to subdomains. These cookies should only be valid for the host they were originally set for, and not leaked to descendant domains. The application needs to correctly identify and restrict cookies to their intended host, using the domain, path, and name as identifiers. The application should ensure these restrictions are maintained even after cookie expiry or reloading.
-
-- flag: multi-site fix: 8 functions
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- violation: names the target `host_only_cookies` (every word of it)
-- violation: names the target `host_only_cookies` (every word of it)
-- violation: names the target `host_only_cookies` (every word of it)
-- attempts: 2
-
 ## bf-litestar-6aa278b5 (bugfix) - REJECTED
 
 When I define routes inside an application that has a base path, OPTIONS requests to those routes sometimes fail with CORS errors. The system seems to be building the allowed paths for these requests incorrectly, repeating the application's base path. For example, if my application is at `/api` and I have a route at `/members`, the server incorrectly thinks requests are only allowed from `/api/api/members` instead of the correct `/api/members`. I expect OPTIONS requests to succeed if the origin matches the application and route.
@@ -36,14 +25,6 @@ When I define routes inside an application that has a base path, OPTIONS request
 - violation: backticks
 - violation: a file path
 - attempts: 3
-
-## bf-pydantic-ai-0e8f2a83 (bugfix) - REJECTED
-
-Some automated systems use labels to categorize issues and pull requests. Currently, a label indicating a specific workflow is identified as `agentic-workflows`. This label has been updated to `area:agentic-workflows`. Consequently, the automated systems are failing to correctly identify these issues, impacting processes like incident management and cleanup. I need the systems to recognize and process issues labeled with `area:agentic-workflows` instead of the previous label.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- violation: backticks
-- attempts: 2
 
 ## bf-pydantic-ai-fc9eb310 (bugfix) - REJECTED
 
@@ -53,14 +34,6 @@ When a conversation history is shortened by a tool, the full original history is
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - violation: names the target `result` (every word of it)
 - attempts: 3
-
-## bf-sqlglot-b1528534 (bugfix) - REJECTED
-
-When I use the unnest operation with the offset option, the generated SQL for one specific database system includes an extra subquery that I don't expect. I want the generated SQL to directly select the unnested value and the calculated offset without wrapping them in an unnecessary subquery. Currently, it looks like the unnested value and offset are being placed inside a subquery, which isn't ideal for compatibility or readability.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- violation: names the target `unnest_sql` (every word of it)
-- attempts: 2
 
 ## p3-hidden-09-na (rename_hidden) - REJECTED
 
@@ -148,6 +121,13 @@ The application currently allows a potentially unlimited number of small, compre
 - scrubber warning: code-like token `WebSocket` (not a repository name)
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
+
+## bf-aiohttp-9332972c (bugfix)
+
+A website's session information sometimes behaves unexpectedly. A user might set a preference on a domain, like 'example.com', and that preference should not automatically apply to subdomains, such as 'sub.example.com'. However, after a period of inactivity, the website appears to forget this restriction, and the preference unexpectedly becomes available on the subdomains. The user expects that once a preference is limited to a specific domain, it should remain limited to that domain even after some time has passed, and not unexpectedly propagate to subdomains.
+
+- flag: multi-site fix: 8 functions
+- attempts: 2
 
 ## bf-aiohttp-dea24897 (bugfix)
 
