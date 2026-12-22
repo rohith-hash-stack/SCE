@@ -1,6 +1,6 @@
 # No-anchor prompts: Pass 2
 
-40 of 53 target tasks rewritten (35 accepted), relaxed scrubber (class names banned only as written), at most 3 tries.
+50 of 53 target tasks rewritten (45 accepted), relaxed scrubber (class names banned only as written), at most 3 tries.
 
 ## bd-signature-05 (signature) - REJECTED
 
@@ -129,6 +129,19 @@ When a user provides data that is supposed to match a specific, pre-defined obje
 - tries: 2; banned-word hint shown: True; reason: pass 1 rejected
 - flag: multi-site fix: 6 functions
 
+## bf-fastmcp-fb06522f (bugfix)
+
+The system stores authentication tokens in a cache to avoid repeatedly requesting them. Currently, if a token is provided with an expiry time in the past, the cache doesn't immediately remove it. This means a user might still be considered authenticated even after their token has expired, leading to unexpected access. I need the system to recognize expired tokens and remove them from the cache immediately upon retrieval, so the user is prompted to re-authenticate.
+
+- tries: 1; banned-word hint shown: False; reason: pass 1 rejected
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+
+## bf-instructor-3a315b82 (bugfix)
+
+Currently, if an invalid audio file is provided, or a file cannot be found, the application doesn't always report an error to the user. Sometimes it continues as if nothing is wrong. I need the application to always clearly inform the user when it encounters an issue with an audio file's format or location, so they understand why the operation failed and can correct the problem. The user expects a descriptive error message in these cases.
+
+- tries: 2; banned-word hint shown: True; reason: pass 1 rejected
+
 ## bf-instructor-7962b7ae (bugfix)
 
 When creating a batch of requests, if a request fails to serialize to a file, the existing file should not be overwritten or corrupted. Instead, the previous contents of the file should be preserved. Also, when processing requests with an Anthropic provider, if the generated response reaches the maximum token limit, an error should be returned indicating an incomplete output. The error should include the request's identifier and the raw response data. Finally, when submitting requests to the Anthropic provider, if the temperature parameter is not set, it should be omitted from the request, but if a numeric value, including zero, is explicitly provided, it should be included.
@@ -137,11 +150,24 @@ When creating a batch of requests, if a request fails to serialize to a file, th
 - flag: multi-site fix: 4 functions
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 
+## bf-litestar-5916c7e8 (bugfix)
+
+The application currently creates a new session and sends a session cookie with every response, even when one isn't needed. A user might see unnecessary cookies being set in their browser. I need the application to only create session data and send a cookie when the user already has a session cookie. Also, if a user has a session cookie but no session data is associated with it, that session should be deleted. The user expects session data and cookies to only be created when they initiate a session, and for unused sessions to be cleaned up.
+
+- tries: 2; banned-word hint shown: True; reason: pass 1 rejected
+
 ## bf-litestar-686d14fc (bugfix)
 
 When a parameter is defined for all routes, and no data type is specified for it, the application doesn't enforce any rules about the parameter's value. A user expects that if they define a rule for a parameter that applies to all routes, the application will check that the rule is valid and raise an error if it isn't. Instead, the application accepts the configuration without complaint, and the rule is never enforced. I want the application to reject configurations where a parameter applying to all routes has no data type defined.
 
 - tries: 3; banned-word hint shown: True; reason: pass 1 rejected
+
+## bf-litestar-90f5e710 (bugfix)
+
+A user’s session data can be lost when connecting through newer network protocols. When a user sends multiple headers containing small pieces of information about their login status, the application only appears to read the first one, and ignores the rest. Similarly, the testing tools are combining multiple instances of the same header into a single, invalid header. A user expects all pieces of information sent in multiple headers to be correctly received, and for their session to be maintained across connections using modern network standards. The testing tools should accurately reflect the headers sent, without modification.
+
+- tries: 2; banned-word hint shown: True; reason: pass 1 rejected
+- flag: multi-site fix: 4 functions
 
 ## bf-litestar-aea23e62 (bugfix)
 
@@ -149,6 +175,13 @@ Users submitting data with text parts are now receiving errors. They expect the 
 
 - tries: 3; banned-word hint shown: True; reason: pass 1 rejected
 - flag: multi-site fix: 9 functions
+
+## bf-litestar-d63becee (bugfix)
+
+When I define an optional input to a route handler or a dependency, meaning it can be left out of the request, and I don't provide a default value, the application fails to start. I expect the application to start successfully and handle the case where the input is missing. Instead, I get an error during startup. This happens when the input is defined as accepting any type or a type that can be absent, and it's marked as not strictly required. It seems like the system now needs a default value for optional inputs even if they aren't mandatory.
+
+- tries: 2; banned-word hint shown: True; reason: pass 1 rejected
+- flag: multi-site fix: 4 functions
 
 ## bf-marshmallow-19ca8dce (bugfix)
 
@@ -194,6 +227,20 @@ I am using a tool that processes requirements strings. When I make a copy of a r
 
 - tries: 1; banned-word hint shown: False; reason: pass 1 rejected
 
+## bf-packaging-b1c439b0 (bugfix)
+
+When a user defines a new type of package metadata by creating a class that builds upon the existing metadata functionality, and then tries to create an instance of this new type from existing package information, the process fails. The user expects to be able to successfully create the new metadata type and then accurately recreate the original package information when converting it to a standard text format. Instead, the creation process encounters an error.
+
+- tries: 2; banned-word hint shown: True; reason: pass 1 rejected
+
+## bf-pendulum-071bf633 (bugfix)
+
+When a date and time object is converted to text, the date and time parts are joined with the letter 'T' instead of a space. This makes the output look incorrect. I need the text output to show a space between the date and time, as is standard.
+
+- tries: 2; banned-word hint shown: True; reason: pass 1 rejected
+- flag: multi-site fix: 4 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+
 ## bf-pendulum-0a884dd3 (bugfix)
 
 When I create a copy of a date and time object that represents a specific point in time with a timezone, the copy sometimes has an incorrect offset from UTC. I expect the copy to represent the exact same moment in time, including the correct offset, as the original. This happens particularly around timezone transitions.
@@ -207,6 +254,13 @@ A user trying to determine a date within a period – like a month, quarter, or 
 
 - tries: 2; banned-word hint shown: True; reason: pass 1 rejected
 - flag: multi-site fix: 4 functions
+
+## bf-pendulum-599b44b1 (bugfix)
+
+When working with dates and times in a timezone that has daylight saving transitions, calculating the start or end of a unit like 'minute', 'hour', 'day', 'month', or 'year' sometimes returns the wrong offset from UTC. Specifically, before a transition, the offset is correct, but after the transition, the offset is incorrect. I need the calculations to consistently return the correct offset, taking into account whether the transition has occurred for the given date.
+
+- tries: 1; banned-word hint shown: False; reason: pass 1 rejected
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
 
 ## bf-pendulum-754ed58a (bugfix)
 
@@ -232,6 +286,13 @@ A user observes that the calculated grouping of days, based on a seven-day cycle
 
 - tries: 2; banned-word hint shown: True; reason: pass 1 rejected
 
+## bf-pydantic-141c1e3d (bugfix)
+
+When I create a description of data using a parent structure that's configured to prioritize strictness in its description, and this structure contains a nested structure without its own strictness setting, the nested structure's description isn't as strict as I expect. Instead, it appears to use a more permissive setting. I want the nested structure to inherit the strictness setting from the parent structure, so the overall description consistently reflects the desired level of validation.
+
+- tries: 2; banned-word hint shown: True; reason: pass 1 rejected
+- flag: multi-site fix: 16 functions
+
 ## bf-pydantic-ai-26af64a2 (bugfix)
 
 The system provides a description of available capabilities to a user. Sometimes, while the system is providing this description, the available capabilities on the server change. Currently, the system caches this description, and if a change happens during the process, the user receives an outdated description. I want the system to ensure that if the available capabilities change while the description is being fetched, the user still gets a consistent view, even if it means receiving the initial, potentially stale, description and then a subsequent updated one. The user should not receive a partially updated or inconsistent description.
@@ -244,6 +305,12 @@ When text containing a mix of single and double width characters is wrapped to f
 
 - tries: 1; banned-word hint shown: False; reason: pass 1 rejected
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
+
+## bf-scrapy-23abf7e1 (bugfix)
+
+When a user views a webpage generated by the application, relative links sometimes resolve incorrectly. This happens when the webpage already defines a base URL, or when the structure of the webpage is non-standard (e.g., missing or misplaced head elements). The user expects all links on the page to resolve correctly, respecting any base URL already defined in the webpage, or having a correct base URL automatically added if one is missing. Incorrect link resolution causes navigation to fail or lead to unexpected content.
+
+- tries: 2; banned-word hint shown: True; reason: pass 1 rejected
 
 ## bf-sqlglot-0a27bf8a (bugfix)
 

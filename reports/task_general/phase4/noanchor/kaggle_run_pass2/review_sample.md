@@ -1,12 +1,18 @@
 # No-anchor prompts: review sample
 
-25 of 139 accepted prompts (157 generated, 18 rejected by the scrubber), drawn with seed 907.
+25 of 149 accepted prompts (157 generated, 8 rejected by the scrubber), drawn with seed 907.
 
 ## bd-move-05-na (move)
 
 A function that calculates a blended RGB color is currently defined in the color handling module. I need to move this function to a newly created module for relocated operations. After the move, update all uses of this function throughout the project – including tests, type stubs, and string-based code – to import it from the new module. The original module should no longer define or re-export this function, but may import it from the new module if it still needs to use it.
 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
+## bd-move-08-na (move)
+
+When defining a new database table, a specific operation prevents the creation of columns that enforce data distinctness. This operation is currently located with other database schema modification tools. I need to move this operation to a new file intended for operations that have been reorganized. After moving it, update all places where this operation is used – including within tests, other modules, and string literals – to import it from the new file. The original file should no longer contain or re-export this operation, but may import it if it still needs to use it. All tests must continue to pass after this change.
+
 - attempts: 2
 
 ## bd-signature-03 (signature)
@@ -23,12 +29,18 @@ The code currently accepts a string message when finalizing an error collection.
 - flag: signature: the parameter name stays in the request
 - attempts: 2
 
-## bf-aiohttp-a6306fc4 (bugfix)
+## bf-cattrs-573915b6 (bugfix)
 
-When reading data from a stream, the application sometimes stops reading at the wrong place when a specific separator appears, split across multiple chunks of data. A user expects to read up to and including the complete separator, and then continue reading from the data after the separator. Instead, the application sometimes includes extra data after the separator in the current read, or fails to find the separator at all. This happens with multi-byte separators when the bytes are delivered in separate chunks.
+Users who configure a custom factory to modify how data is converted, and who also enable a feature to include subclasses during conversion, sometimes encounter an error when processing data with deeply nested class relationships. They expect the conversion to complete successfully, correctly building objects even when inheritance is complex.
 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 1
+- attempts: 2
+
+## bf-cattrs-5c5876e0 (bugfix)
+
+I am using a library to convert between Python objects and dictionaries. When I try to convert something into a special kind of dictionary, and I provide input that is not a dictionary, I receive a generic error message. I expect to receive a more specific error message indicating that a dictionary was expected. This happens when a detailed validation feature is turned on.
+
+- attempts: 2
 
 ## bf-fastmcp-022dcfeb (bugfix)
 
@@ -43,37 +55,31 @@ The system currently rejects resource URIs that contain percent-encoded forward 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
 
-## bf-fastmcp-ddf9f06b (bugfix)
+## bf-fastmcp-c53e9a85 (bugfix)
 
-The application unexpectedly stops during shutdown when a user interrupts it with something like Ctrl+C. Specifically, the interruption causes an error that prevents necessary cleanup tasks, such as closing database connections or saving buffered data, from completing. The user expects the application to shut down gracefully even when interrupted, ensuring all resources are properly released and data is saved.
+Applications registered using a client-controlled document are sometimes granted broader permissions than the server administrator intends. Currently, requested scopes in the document are passed directly to the authorization server, even if those scopes are not permitted by the server’s configuration. The user expects that the server will enforce a list of allowed scopes, and only grant permissions within that list. The component responsible for handling these documents should check requested scopes against a server-defined allowlist, and only forward the overlapping scopes. If no requested scopes are allowed, the authorization process should fail. A new configuration option has been added to control the allowed scopes, and a function added to enforce this restriction.
 
-- attempts: 1
-
-## bf-fastmcp-e4be5488 (bugfix)
-
-The user is using a feature where the system scans a directory for code and makes it available. When this scanning happens repeatedly (with a setting enabled to do so), the system is not correctly handling changes to the code. Specifically, if a file is modified, the system doesn't always pick up the new version, and old versions of components can linger. Also, modules that were loaded by the application before the scanning started are being re-imported during the scan, which is not the intended behavior. The user expects that when the scanning happens repeatedly, the system will always use the latest version of the code and that existing application imports will remain unchanged.
-
-- flag: multi-site fix: 9 functions
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 1
-
-## bf-instructor-9eebba28 (bugfix)
-
-The application makes multiple requests to a remote service, sometimes encountering errors like rate limits or server errors. Currently, the system reports the total number of requests made as a product of the configured retry limits for both the underlying SDK and the Instructor validation process. This is inaccurate. The user expects to see the actual number of HTTP requests made, which is affected by successful responses and SDK retries, not just the maximum possible number of requests based on the retry configuration. The documentation should clarify this distinction and explain how to interpret the different attempt counts.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 1
-
-## bf-instructor-e9d5b84c (bugfix)
-
-When I turn on detailed logging, I see sensitive information like API keys and authorization tokens appearing in the logs. I expect the logs to only include information about how the request is being prepared and the expected response format, without revealing any credentials or authentication details. This occurs when I'm trying to debug requests and responses.
-
+- flag: multi-site fix: 6 functions
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
 
-## bf-marshmallow-070dde08 (bugfix)
+## bf-litestar-90f5e710 (bugfix)
 
-Currently, when a user provides a schema with a field that always has the same value, marked as required, and attempts to load an empty input, an error is raised. The user expects that if a field is defined to always return a specific value, it should do so even if the input is empty or contains a different value, and that marking it as required should not prevent this behavior. The system should allow a field with a fixed value to be marked as required without causing an error during loading with an empty input.
+A user’s session data can be lost when connecting through newer network protocols. When a user sends multiple headers containing small pieces of information about their login status, the application only appears to read the first one, and ignores the rest. Similarly, the testing tools are combining multiple instances of the same header into a single, invalid header. A user expects all pieces of information sent in multiple headers to be correctly received, and for their session to be maintained across connections using modern network standards. The testing tools should accurately reflect the headers sent, without modification.
+
+- flag: multi-site fix: 4 functions
+- attempts: 2
+
+## bf-litestar-b8c14912 (bugfix)
+
+The user sees that when a request body is defined only within a dependency provider, the data is not correctly decoded using the defined DTO. Instead, the raw data is received. The user expects the DTO to always be used for decoding the request body, regardless of where the body is declared.
+
+- flag: multi-site fix: 8 functions
+- attempts: 1
+
+## bf-marshmallow-252090c7 (bugfix)
+
+When loading data into a nested structure with a specified key for data access, and a subset of fields is requested using a partial load, the system incorrectly uses the name of the nested field instead of the specified data access key to determine which fields to include. This causes fields to be included in the result even when they were omitted from the input data and should have been excluded by the partial load. I need the system to correctly use the data access key when applying the partial load to nested structures, ensuring that only the requested fields are loaded.
 
 - attempts: 2
 
@@ -89,19 +95,6 @@ When I define a nested structure where I'm extracting a specific part of a conta
 
 - attempts: 2
 
-## bf-marshmallow-902f99c4 (bugfix)
-
-When a user enters a web address that only includes a domain name followed by a fragment identifier – like an address pointing to a specific section within a page – the system incorrectly flags it as invalid. The user expects that addresses with these section identifiers are acceptable, even if they don’t specify a particular page or file path.
-
-- attempts: 2
-
-## bf-marshmallow-b4bdecd4 (bugfix)
-
-Currently, when a user provides a boolean value to a field that expects a time duration, the system throws a generic error message saying the input is not a valid period of time. Similarly, very large numbers are also flagged with the same generic error. I need the system to provide more specific error messages: a message indicating the input is invalid when a boolean is provided, and a message indicating the number is too large when a very large number is provided. The user should understand the specific reason for the error.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 1
-
 ## bf-packaging-491af5d5 (bugfix)
 
 When a user combines multiple environment constraints with 'and' or 'or', the resulting string representation becomes deeply nested with parentheses. For example, a long chain of constraints results in a string with many levels of parentheses. Users expect that combining multiple constraints with the same operator should produce a flat string without unnecessary nesting. This is especially important for long chains as it impacts readability and potentially performance when serializing or comparing the combined constraints.
@@ -116,18 +109,25 @@ Currently, when a user provides a marker expression with a very large number of 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
-## bf-packaging-8c37b047 (bugfix)
-
-Currently, when processing a string that represents a license expression, the system fails to handle references containing non-ASCII characters. A user providing a license expression with a reference that includes characters outside the ASCII range will encounter an error. I need the system to reject license references that contain non-ASCII characters, and to provide a clear error message when it does so. The user expects that only valid SPDX license references are accepted.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 1
-
 ## bf-packaging-f1c57155 (bugfix)
 
 When loading a serialized object representing a direct URL that was created with an older version of this library (specifically versions 26.0 or 26.1), the loading process fails. I expect to be able to load these older serialized objects without errors, as the code is designed to maintain backwards compatibility. The error seems to be related to how the internal state of the object is handled during the loading process. It appears the older serialization format stores the object's internal dictionary, but the current loading code doesn't correctly process this format. I've verified this with example serialized data created using both packaging versions 26.0 and 26.1.
 
 - attempts: 2
+
+## bf-pendulum-24ff0e58 (bugfix)
+
+A user trying to determine a date within a period – like a month, quarter, or year – that corresponds to a particular day of the week is getting results that vary depending on their system’s calendar configuration. For example, a date calculated as being on a certain weekday in one month might be different when viewed in another month, even if the settings within the application haven't changed. The user expects to consistently get the correct date for a given weekday within a period, independent of their system’s calendar settings, with the week always starting on a Monday.
+
+- flag: multi-site fix: 4 functions
+- attempts: 2
+
+## bf-pendulum-599b44b1 (bugfix)
+
+When working with dates and times in a timezone that has daylight saving transitions, calculating the start or end of a unit like 'minute', 'hour', 'day', 'month', or 'year' sometimes returns the wrong offset from UTC. Specifically, before a transition, the offset is correct, but after the transition, the offset is incorrect. I need the calculations to consistently return the correct offset, taking into account whether the transition has occurred for the given date.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
 
 ## bf-pendulum-754ed58a (bugfix)
 
@@ -135,11 +135,10 @@ Currently, when a duration is copied, the copy doesn't always represent the same
 
 - attempts: 1
 
-## bf-rich-f7aa3fb7 (bugfix)
+## bf-rich-5a999f49 (bugfix)
 
-When rendering text that includes ANSI escape codes for styling, the application sometimes fails to correctly interpret sequences where a style code is immediately followed by another code or no text. For example, a string like "\033[1mBOLD\033[m not bold" renders incorrectly, omitting the styled portion. I expect the styled text to be displayed correctly, with the bold style applied to 'BOLD' and then removed before ' not bold'.
+When rendering text to the terminal, if a user sets a height for the rendering area that, when combined with padding, results in a negative height, the application crashes. The user expects the application to handle this gracefully, either by clamping the height to zero or by adjusting the padding to prevent the negative height, and continue rendering without crashing.
 
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
 ## bf-scrapy-0778a741 (bugfix)
@@ -149,23 +148,20 @@ Currently, when a redirect target URL contains only a fragment identifier or a U
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
 
-## bf-scrapy-63d5ce62 (bugfix)
+## bf-sqlglot-43a4a49b (bugfix)
 
-Currently, when a cookie is set with a domain that doesn't include a dot, and the requested host also doesn't include a dot, the cookie isn't correctly associated with the request. A user expects that if they set a cookie for a domain like 'example-host' and request 'example-host', the cookie should be included in the request headers. It also fails to correctly associate a cookie with a request when the domain is '127.0.0.1'.
+When a user enters a query with the 'EVERY' function, the system incorrectly interprets it as a standard function and attempts to translate it into a dialect-specific equivalent. Instead, the system should recognize 'EVERY' as a logical operator and handle it accordingly, preserving its logical meaning across different database systems. This is especially noticeable when validating the query's structure, where the expected result type differs from what 'EVERY' represents.
 
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
-## bf-sqlglot-0a27bf8a (bugfix)
+## bf-sqlglot-eef45a56 (bugfix)
 
-When creating a view with a definer, the parser sometimes fails to correctly interpret the definer if it's not a simple identifier. Specifically, strings enclosed in quotes or the keyword 'default' are not parsed as the definer. I expect the parser to accept these as valid definer values, similar to how it handles a simple identifier. Currently, it only works when the definer is a single, unquoted identifier.
+The system currently produces an empty array when aggregating a column that contains only null values. Users expect to receive a null value instead of an empty array in this scenario. This happens when using the aggregation function that collects values into an array. The system should return null when attempting to create an array from only nulls.
 
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
-## p3-hidden-11-na (rename_hidden)
+## bf-werkzeug-eef696b1 (bugfix)
 
-There is a class that defines a table of routes for a web application. This class is used throughout the project to register routes using methods like adding routes for different request types. The name of this class needs to be changed to 'Conduit'. Please update all instances where the old name is used – in function calls, variable assignments, and within tests – to reflect the new name. This change should be comprehensive, covering all code, including template files, stub files, and strings. Ensure all tests continue to pass after this refactoring.
+When a user sends data intended as JSON in a request, but doesn't indicate this with the correct information in the request headers, they currently receive a general error message saying something went wrong with the request. Instead, the user should receive a more specific error message explaining that the format of the data sent is not supported. They expect a clear indication that the data needs to be sent in a different format.
 
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2

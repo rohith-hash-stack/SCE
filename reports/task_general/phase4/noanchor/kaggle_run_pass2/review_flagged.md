@@ -1,6 +1,6 @@
 # No-anchor prompts: flagged and rejected
 
-48 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
+42 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
 
 ## bd-signature-05 (signature) - REJECTED
 
@@ -29,34 +29,6 @@ The application stores cookies, and a user reports that cookies intended to be l
 - violation: names the target `host_only_cookies` (every word of it)
 - attempts: 2
 
-## bf-fastmcp-fb06522f (bugfix) - REJECTED
-
-The system stores authentication tokens in a cache to avoid repeatedly requesting them. Currently, if a token is provided with an expiration time in the past, the cache doesn't immediately remove it. A user might still see stale or invalid data for a short period after the token has expired. I need the system to immediately discard tokens that have an expiration time that is in the past, so the user always receives fresh data or is prompted to re-authenticate.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- violation: names the target `TokenCache` (every word of it)
-- attempts: 2
-
-## bf-instructor-3a315b82 (bugfix) - REJECTED
-
-When creating an audio object from a web address or a local file, the code checks if the file exists and has a supported format. Currently, it uses a check that can be disabled by a Python runtime flag, causing failures without any error message. I need the code to instead raise specific errors – a `ValueError` for invalid formats, and a `FileNotFoundError` if the file doesn't exist – so users always get informative feedback, even with runtime optimizations enabled.
-
-- scrubber warning: code-like token `FileNotFoundError` (not a repository name)
-- scrubber warning: code-like token `ValueError` (not a repository name)
-- violation: names the target `from_path`
-- violation: names the target `Audio`
-- violation: names the target `from_url`
-- violation: names the target `Audio`
-- violation: backticks
-- attempts: 2
-
-## bf-litestar-5916c7e8 (bugfix) - REJECTED
-
-Currently, the application creates a new session and sets a session cookie for every request, even when the user doesn't have an existing session. This is not the intended behavior. I'd like the application to only create a session if the user provides a session cookie with their request. Also, if a request includes a session cookie but the session data is empty, the system should delete that session. Users expect sessions to be created only when a cookie is sent, and empty sessions linked to a cookie should be removed.
-
-- violation: copies text from the code: a session cookie for every
-- attempts: 2
-
 ## bf-litestar-6aa278b5 (bugfix) - REJECTED
 
 When I define routes inside an application that has a base path, OPTIONS requests to those routes sometimes fail with CORS errors. The system seems to be building the allowed paths for these requests incorrectly, repeating the application's base path. For example, if my application is at `/api` and I have a route at `/members`, the server incorrectly thinks requests are only allowed from `/api/api/members` instead of the correct `/api/members`. I expect OPTIONS requests to succeed if the origin matches the application and route.
@@ -64,74 +36,6 @@ When I define routes inside an application that has a base path, OPTIONS request
 - violation: backticks
 - violation: a file path
 - attempts: 3
-
-## bf-litestar-90f5e710 (bugfix) - REJECTED
-
-The application does not correctly process cookie information sent in requests. When a user sends multiple headers with the same name, only the cookies from the first header are used, causing others to be lost. This happens with newer versions of the HTTP protocol. Additionally, if a user’s session is stored across several cookies, it is not correctly reconstructed, leading to lost session data. The testing tools also combine repeated headers into a single value, which is invalid. I need the application to parse all headers with the same name, respecting the order they are sent, and to correctly handle sessions split across multiple cookies. The testing tools should send repeated headers as separate values.
-
-- flag: multi-site fix: 4 functions
-- violation: names the target `cookies`
-- violation: names the target `ASGIConnection`
-- violation: names the target `parse_request` (every word of it)
-- attempts: 2
-
-## bf-litestar-d63becee (bugfix) - REJECTED
-
-I'm seeing a problem where optional request parameters, specifically those declared as `Optional` or `Any` and not having a default value, are not handled correctly. Currently, if I don't provide a value for such a parameter in a request, the application doesn't raise an error at startup, but the handler receives a special value. I want to change this behavior so that the application raises an error during startup if an optional parameter without a default value is not provided. This applies to both direct handler parameters and layer parameters.
-
-- flag: multi-site fix: 4 functions
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- violation: backticks
-- attempts: 2
-
-## bf-packaging-b1c439b0 (bugfix) - REJECTED
-
-When a user defines a new class based on the existing metadata class and tries to create an instance by parsing metadata from either a dictionary of raw data or a formatted email string, the process fails. Instead, the system should successfully instantiate the new class and allow the user to convert the resulting object back into the original formatted string without data loss. The current behaviour prevents extending the metadata class and correctly processing custom metadata.
-
-- violation: names the target `_write_metadata`
-- violation: names the target `Metadata`
-- violation: names the target `from_raw`
-- violation: names the target `Metadata`
-- attempts: 2
-
-## bf-pendulum-071bf633 (bugfix) - REJECTED
-
-When a date and time object is converted to a string, the output uses an unexpected character to separate the date and time parts. I expect a space instead. Additionally, creating a copy of a time duration does not produce an independent object with the same values. I expect a copied duration to be a distinct object with identical properties.
-
-- flag: multi-site fix: 4 functions
-- violation: names the target `DateTime` (every word of it)
-- violation: names the target `Duration`
-- attempts: 2
-
-## bf-pendulum-599b44b1 (bugfix) - REJECTED
-
-When working with dates and times in a timezone that has daylight saving transitions, calculating the start or end of a unit like 'minute', 'hour', 'day', 'month', or 'year' sometimes returns the wrong offset from UTC. Specifically, before a daylight saving transition, the calculated time should reflect the earlier time, and after the transition, it should reflect the later time. Currently, the offset is not always correct around these transitions.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- violation: names the target `DateTime` (every word of it)
-- attempts: 2
-
-## bf-pydantic-141c1e3d (bugfix) - REJECTED
-
-When creating a JSON representation of a nested data structure, the schema for a child structure is sometimes generated with the incorrect mode. If a parent structure is configured to generate schemas for validation, the child structure's schema should also be created for validation. Currently, it appears the child schema is sometimes generated as if it were for serialization instead. This causes problems when validating data against the combined schema, as the child's structure doesn't match expectations. The user expects the child structure's schema to reflect the mode set on the parent structure.
-
-- flag: multi-site fix: 16 functions
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- violation: names the target `GenerateJsonSchema` (every word of it)
-- violation: names the target `GenerateJsonSchema` (every word of it)
-- violation: names the target `GenerateJsonSchema` (every word of it)
-- violation: names the target `GenerateJsonSchema` (every word of it)
-- violation: names the target `GenerateJsonSchema` (every word of it)
-- violation: names the target `GenerateJsonSchema` (every word of it)
-- violation: names the target `GenerateJsonSchema` (every word of it)
-- violation: names the target `GenerateJsonSchema` (every word of it)
-- violation: names the target `GenerateJsonSchema` (every word of it)
-- violation: names the target `GenerateJsonSchema` (every word of it)
-- violation: names the target `GenerateJsonSchema` (every word of it)
-- violation: names the target `GenerateJsonSchema` (every word of it)
-- violation: names the target `GenerateJsonSchema` (every word of it)
-- violation: names the target `GenerateJsonSchema` (every word of it)
-- attempts: 2
 
 ## bf-pydantic-ai-0e8f2a83 (bugfix) - REJECTED
 
@@ -149,14 +53,6 @@ When a conversation history is shortened by a tool, the full original history is
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - violation: names the target `result` (every word of it)
 - attempts: 3
-
-## bf-scrapy-23abf7e1 (bugfix) - REJECTED
-
-When a user asks the application to open a webpage in a browser, the base URL is not always handled correctly. If the webpage already has a base tag, even if commented out, it is replaced. If there is no head tag on the page, a base tag is not added at all. The user expects the application to either keep any existing base tag, or to add a new one inside the head tag if one exists, or before the content of the head if there is no head tag.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- violation: names the target `open_in_browser` (every word of it)
-- attempts: 2
 
 ## bf-sqlglot-b1528534 (bugfix) - REJECTED
 
@@ -323,6 +219,13 @@ A middleware component that protects against cross-site request forgery currentl
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
 
+## bf-litestar-90f5e710 (bugfix)
+
+A user’s session data can be lost when connecting through newer network protocols. When a user sends multiple headers containing small pieces of information about their login status, the application only appears to read the first one, and ignores the rest. Similarly, the testing tools are combining multiple instances of the same header into a single, invalid header. A user expects all pieces of information sent in multiple headers to be correctly received, and for their session to be maintained across connections using modern network standards. The testing tools should accurately reflect the headers sent, without modification.
+
+- flag: multi-site fix: 4 functions
+- attempts: 2
+
 ## bf-litestar-aea23e62 (bugfix)
 
 Users submitting data with text parts are now receiving errors. They expect the application to handle text encoded in different ways, but now it rejects submissions if the encoding isn't one of a limited set. Specifically, the application returns a 400 error for encodings beyond a default list including UTF-, ASCII and ISO. I need to investigate why the application is now restricting the accepted text encodings in these submissions, and how to broaden the range of supported encodings.
@@ -336,6 +239,13 @@ The user sees that when a request body is defined only within a dependency provi
 
 - flag: multi-site fix: 8 functions
 - attempts: 1
+
+## bf-litestar-d63becee (bugfix)
+
+When I define an optional input to a route handler or a dependency, meaning it can be left out of the request, and I don't provide a default value, the application fails to start. I expect the application to start successfully and handle the case where the input is missing. Instead, I get an error during startup. This happens when the input is defined as accepting any type or a type that can be absent, and it's marked as not strictly required. It seems like the system now needs a default value for optional inputs even if they aren't mandatory.
+
+- flag: multi-site fix: 4 functions
+- attempts: 2
 
 ## bf-packaging-0efe21aa (bugfix)
 
@@ -351,11 +261,26 @@ When a user combines multiple environment constraints with 'and' or 'or', the re
 - flag: multi-site fix: 4 functions
 - attempts: 2
 
+## bf-pendulum-071bf633 (bugfix)
+
+When a date and time object is converted to text, the date and time parts are joined with the letter 'T' instead of a space. This makes the output look incorrect. I need the text output to show a space between the date and time, as is standard.
+
+- flag: multi-site fix: 4 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
 ## bf-pendulum-24ff0e58 (bugfix)
 
 A user trying to determine a date within a period – like a month, quarter, or year – that corresponds to a particular day of the week is getting results that vary depending on their system’s calendar configuration. For example, a date calculated as being on a certain weekday in one month might be different when viewed in another month, even if the settings within the application haven't changed. The user expects to consistently get the correct date for a given weekday within a period, independent of their system’s calendar settings, with the week always starting on a Monday.
 
 - flag: multi-site fix: 4 functions
+- attempts: 2
+
+## bf-pydantic-141c1e3d (bugfix)
+
+When I create a description of data using a parent structure that's configured to prioritize strictness in its description, and this structure contains a nested structure without its own strictness setting, the nested structure's description isn't as strict as I expect. Instead, it appears to use a more permissive setting. I want the nested structure to inherit the strictness setting from the parent structure, so the overall description consistently reflects the desired level of validation.
+
+- flag: multi-site fix: 16 functions
 - attempts: 2
 
 ## bf-pydantic-ai-0a6aca75 (bugfix)
