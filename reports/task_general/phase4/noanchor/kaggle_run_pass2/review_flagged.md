@@ -1,6 +1,6 @@
 # No-anchor prompts: flagged and rejected
 
-61 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
+56 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
 
 ## bd-signature-05 (signature) - REJECTED
 
@@ -17,15 +17,6 @@ There's a function that identifies collection types. Right now, it accepts the i
 - flag: signature: the parameter name stays in the request
 - violation: names the target `is_collection`
 - attempts: 3
-
-## bf-aiohttp-0373445e (bugfix) - REJECTED
-
-When sending a multipart form with a file part using a specific content transfer encoding, the received data is corrupted. The line endings are incorrect, and the encoded data differs from a single-pass serialization. It appears the encoding process doesn't handle chunked data correctly. Additionally, providing encoding details to the method that produces the byte stream results in a warning and has no effect. I expect the byte stream to be identical regardless of how the data is split for transmission.
-
-- flag: multi-site fix: 12 functions
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- violation: names the target `as_bytes` (every word of it)
-- attempts: 2
 
 ## bf-aiohttp-6bc84990 (bugfix) - REJECTED
 
@@ -54,24 +45,6 @@ I am using a tool that converts between Python objects and dictionaries. When I 
 - violation: backticks
 - attempts: 2
 
-## bf-cattrs-64f6305f (bugfix) - REJECTED
-
-When using a strategy to include subclasses with a tagged union, the system previously did not correctly handle generic parent classes. A user defining a tagged union with a generic parent class and subclasses would find that the system could not convert between the tagged union and the subclasses. Now, the system should correctly handle these generic parent classes, allowing conversion to work as expected.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- violation: names the target `_include_subclasses_with_union_strategy` (every word of it)
-- attempts: 2
-
-## bf-fastmcp-00fd0af9 (bugfix) - REJECTED
-
-When a tool is created from a function that returns `None`, the resulting tool incorrectly inherits the output schema from its parent tool. I expect that if a function returns `None`, the tool should have no output schema. This happens when using postponed annotations (like `from __future__ import annotations`). It also happens when the return type is explicitly annotated as `None`. I've verified this with a test case that defines a function returning `None` and then creates a tool from it.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- violation: names the target `from_function` (every word of it)
-- violation: names the target `from_tool` (every word of it)
-- violation: backticks
-- attempts: 2
-
 ## bf-fastmcp-a0c97643 (bugfix) - REJECTED
 
 The application sends cookie parameters to a backend service. Array cookie values are currently always sent as a single string with comma separation, and object cookie values are sent as alternating key/value pairs, also comma separated. I need the application to support the OpenAPI `explode` property for cookie parameters. When `explode` is true or omitted, array cookie values should repeat the parameter name for each element, and object cookie values should repeat the key/value pairs. When `explode` is false, arrays and objects should be serialized as comma separated values as they are now. Special characters within cookie values should be encoded so item boundaries stay clear. Nested arrays and objects should not be allowed.
@@ -82,14 +55,6 @@ The application sends cookie parameters to a backend service. Array cookie value
 - violation: backticks
 - violation: a file path
 - violation: copies text from the code: encoded so item boundaries stay
-- attempts: 2
-
-## bf-fastmcp-cf1aac13 (bugfix) - REJECTED
-
-The application currently accepts objects that match a root-level JSON schema `const` or `enum` constraint, even if they don't fully conform to other schema rules like `properties` or `required`. I need to ensure that objects are validated against *all* schema constraints – including `const` and `enum` – *before* default values are applied or additional properties are considered. If an object doesn't match the `const` or isn't in the `enum`, a validation error should occur immediately, halting further processing. This applies to both simple objects and those defined recursively within the schema.
-
-- flag: multi-site fix: 6 functions
-- violation: backticks
 - attempts: 2
 
 ## bf-fastmcp-fb06522f (bugfix) - REJECTED
@@ -131,12 +96,11 @@ Currently, the application creates a new session and sets a session cookie for e
 
 ## bf-litestar-6aa278b5 (bugfix) - REJECTED
 
-When a route is defined inside an application with a base path, the automatically generated handler for HTTP OPTIONS requests shows an incorrect path. The path includes the application’s base path multiple times, instead of just once. For instance, with an application path of `/api` and a route of `/members`, the OPTIONS handler incorrectly reports the path as `/api/api/members` when it should be `/api/members`. This affects tools that use the OPTIONS handler to determine available routes.
+When I define routes inside an application that has a base path, OPTIONS requests to those routes sometimes fail with CORS errors. The system seems to be building the allowed paths for these requests incorrectly, repeating the application's base path. For example, if my application is at `/api` and I have a route at `/members`, the server incorrectly thinks requests are only allowed from `/api/api/members` instead of the correct `/api/members`. I expect OPTIONS requests to succeed if the origin matches the application and route.
 
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - violation: backticks
 - violation: a file path
-- attempts: 2
+- attempts: 3
 
 ## bf-litestar-90f5e710 (bugfix) - REJECTED
 
@@ -146,15 +110,6 @@ The application does not correctly process cookie information sent in requests. 
 - violation: names the target `cookies`
 - violation: names the target `ASGIConnection`
 - violation: names the target `parse_request` (every word of it)
-- attempts: 2
-
-## bf-litestar-aea23e62 (bugfix) - REJECTED
-
-The application now restricts the character encodings accepted for text data within multipart form submissions. Previously, any encoding name specified in the field’s header was used, which could cause performance problems or security issues with certain encodings. Now, only encodings explicitly configured in the application are allowed. Unsupported encodings result in a 400 error. If no encoding is specified, the text will be interpreted as UTF-8. Users submitting data with previously accepted, but now unsupported, encodings will need to adjust their requests.
-
-- flag: multi-site fix: 9 functions
-- violation: names the target `form`
-- violation: names the target `Request`
 - attempts: 2
 
 ## bf-litestar-d63becee (bugfix) - REJECTED
@@ -171,22 +126,6 @@ I'm seeing a problem where optional request parameters, specifically those decla
 Currently, when a user provides input to a schema that includes a field with a fixed value of `None`, the deserialization process does not accept `None` as a valid input. The user expects to be able to provide `None` as input, or no input at all, and have the field correctly deserialize to `None`. The current implementation forces the fixed value regardless of the input, even if it's `None`.
 
 - violation: backticks
-- attempts: 2
-
-## bf-marshmallow-f07eadc8 (bugfix) - REJECTED
-
-The application previously did not accept web addresses or email addresses that contained characters from languages other than English. A user entering such an address would receive a validation error, even if the address was technically valid. Now, the application should accept these internationalized domain names. Additionally, email addresses with hyphens at the beginning or end of the domain part should be considered invalid.
-
-- violation: names the target `Email`
-- attempts: 2
-
-## bf-packaging-71de7cb3 (bugfix) - REJECTED
-
-Currently, the application rejects any pylock file with a lock version of 2 or greater. Users expect to be able to use pylock files up to, but not including, version 2. Specifically, prerelease versions of 2, like those including 'dev0', should also be rejected. The application should support files with lock versions less than 2, but raise an error for versions 2 and above, including any prerelease versions.
-
-- scrubber warning: code-like token `dev0` (not a repository name)
-- violation: names the target `_from_dict`
-- violation: names the target `Pylock`
 - attempts: 2
 
 ## bf-packaging-a03bde12 (bugfix) - REJECTED
@@ -242,13 +181,6 @@ When adding a time period to a date and time, the result is incorrect when the t
 - violation: names the target `DateTime` (every word of it)
 - attempts: 2
 
-## bf-pendulum-98268671 (bugfix) - REJECTED
-
-When a user asks to parse the string "now", the resulting datetime object does not respect any timezone that is specified in the parsing options. It always returns a datetime in UTC, even if a timezone is provided. I would like the parsing logic to correctly apply the timezone from the options when parsing "now", so that the returned datetime is in the desired timezone.
-
-- violation: names the target `_parse`
-- attempts: 2
-
 ## bf-pendulum-c811ecd8 (bugfix) - REJECTED
 
 Currently, the application incorrectly calculates the week number within a month for certain dates, particularly towards the month's end. A user expects the week number to accurately reflect the calendar week the date falls into, with the first day of the month always belonging to week one. The calculated value is off for some dates, leading to inaccurate reporting and display of monthly week information.
@@ -289,12 +221,12 @@ Some automated systems use labels to categorize issues and pull requests. Curren
 
 ## bf-pydantic-ai-fc9eb310 (bugfix) - REJECTED
 
-The application stores conversation history, and a capability can trim or rewrite it. Currently, when a capability modifies the history, the storage keeps all messages, including the original ones and any summaries or rewrites added by the capability. I want to change this so that when a capability modifies the history, the storage only keeps the final, modified version of the history. This means that if a capability summarizes a portion of the conversation, the summary should replace the original messages in the stored history, and the storage should not retain the original messages. I want to ensure that the storage accurately reflects the current state of the conversation as seen by the model, and that subsequent runs operate on the trimmed or rewritten history.
+When a conversation history is shortened by a tool, the full original history is saved, and the changes are applied on top. I've noticed that if a tool summarizes some of the conversation, the summary appears at the end of the stored history, instead of replacing the original messages it summarized. This results in the stored conversation containing both the original, longer messages and the summary. I would expect the summary to appear in place of the messages it replaced, so the stored history accurately reflects the shortened version.
 
 - flag: multi-site fix: 4 functions
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- violation: names the target `ConversationStore` (every word of it)
-- attempts: 2
+- violation: names the target `result` (every word of it)
+- attempts: 3
 
 ## bf-scrapy-23abf7e1 (bugfix) - REJECTED
 
@@ -382,6 +314,14 @@ The code currently accepts a string message when finalizing an error collection.
 - flag: signature: the parameter name stays in the request
 - attempts: 2
 
+## bf-aiohttp-0373445e (bugfix)
+
+When submitting a form with files using a specific encoding method, the data sent over the network is not formatted as expected, causing issues with processing it on the receiving end. I expect the data sent to be identical, regardless of whether it's sent immediately or collected in memory first. The problem appears when the file content is provided as a stream, and the encoding process handles long lines of data. The submitted form fails to be processed correctly.
+
+- flag: multi-site fix: 12 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 3
+
 ## bf-aiohttp-5d49a2be (bugfix)
 
 When a server sends a response with multiple content encodings (like gzip within deflate), the application currently only processes up to two layers of compression. Users sometimes experience errors when receiving responses with more than two encodings, but the error message doesn't clearly explain why. Specifically, if one compression layer doesn't produce enough output for the next layer to proceed, the decompression process can stall indefinitely, and no data is delivered to the user. The documentation also doesn't explain this limitation or the potential for stalled decompression. I need the documentation updated to explain that multiple layers of compression are supported up to a limit, and that each layer must produce output for the next to work. The error message should also be improved to indicate that a stalled decompression process is a possible cause of the error.
@@ -422,6 +362,13 @@ Applications registered using a client-controlled document are sometimes granted
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
 
+## bf-fastmcp-cf1aac13 (bugfix)
+
+When a user provides data that is supposed to match a specific, pre-defined object or a limited set of allowed objects, the application sometimes accepts data that includes extra, unexpected information. The user expects the application to only accept data that exactly matches the pre-defined object or one of the allowed objects, rejecting anything with additional fields. Currently, the application appears to be checking the required information *after* potentially adding default values or allowing extra data, which isn't the desired behavior. I need the application to verify the provided data against the allowed options first, before doing anything else.
+
+- flag: multi-site fix: 6 functions
+- attempts: 2
+
 ## bf-fastmcp-e4be5488 (bugfix)
 
 The user is using a feature where the system scans a directory for code and makes it available. When this scanning happens repeatedly (with a setting enabled to do so), the system is not correctly handling changes to the code. Specifically, if a file is modified, the system doesn't always pick up the new version, and old versions of components can linger. Also, modules that were loaded by the application before the scanning started are being re-imported during the scan, which is not the intended behavior. The user expects that when the scanning happens repeatedly, the system will always use the latest version of the code and that existing application imports will remain unchanged.
@@ -445,6 +392,13 @@ A middleware component that protects against cross-site request forgery currentl
 - flag: multi-site fix: 4 functions
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
+
+## bf-litestar-aea23e62 (bugfix)
+
+Users submitting data with text parts are now receiving errors. They expect the application to handle text encoded in different ways, but now it rejects submissions if the encoding isn't one of a limited set. Specifically, the application returns a 400 error for encodings beyond a default list including UTF-, ASCII and ISO. I need to investigate why the application is now restricting the accepted text encodings in these submissions, and how to broaden the range of supported encodings.
+
+- flag: multi-site fix: 9 functions
+- attempts: 3
 
 ## bf-litestar-b8c14912 (bugfix)
 

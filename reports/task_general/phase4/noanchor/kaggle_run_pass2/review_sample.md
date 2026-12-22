@@ -1,6 +1,6 @@
 # No-anchor prompts: review sample
 
-25 of 121 accepted prompts (157 generated, 36 rejected by the scrubber), drawn with seed 907.
+25 of 129 accepted prompts (157 generated, 28 rejected by the scrubber), drawn with seed 907.
 
 ## bd-delete-01 (delete)
 
@@ -18,13 +18,6 @@ Within a server context, there's a way to access details about the current inter
 ## bd-delete-08 (delete)
 
 The application has a component that figures out how the Python script was initially launched, including the executable and any arguments. This information is then used to recreate the launch conditions for restarting the process. Remove this component. The application should still be able to restart correctly without it, and all existing tests must continue to pass after the removal. It handles cases where the script is run directly, or as a module.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 2
-
-## bd-move-05-na (move)
-
-A function that calculates a blended RGB color is currently defined in the color handling module. I need to move this function to a newly created module for relocated operations. After the move, update all uses of this function throughout the project – including tests, type stubs, and string-based code – to import it from the new module. The original module should no longer define or re-export this function, but may import it from the new module if it still needs to use it.
 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
@@ -50,6 +43,27 @@ A function that converts a datetime-like object to a different timezone currentl
 - flag: signature: the parameter name stays in the request
 - attempts: 2
 
+## bd-signature-08 (signature)
+
+The code currently accepts a string message when finalizing an error collection. This message is used when raising an exception group. I need to modify the code so that this message must be passed by name, using the syntax message=... in every call. The message is a required parameter, so it must still be provided. Update all places where this message is passed to reflect this change, including any tests, ensuring all tests continue to pass after the modification.
+
+- flag: signature: the parameter name stays in the request
+- attempts: 2
+
+## bf-aiohttp-a6306fc4 (bugfix)
+
+When reading data from a stream, the application sometimes stops reading at the wrong place when a specific separator appears, split across multiple chunks of data. A user expects to read up to and including the complete separator, and then continue reading from the data after the separator. Instead, the application sometimes includes extra data after the separator in the current read, or fails to find the separator at all. This happens with multi-byte separators when the bytes are delivered in separate chunks.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
+## bf-aiohttp-ced8133e (bugfix)
+
+Currently, when a user sends a request with a multipart form data body part that has a declared content length of zero, the application crashes. The user expects that a zero-length body part should be handled gracefully, similar to other body parts with a known length, and that the request should not result in an application crash. The application should instead return an empty chunk for the zero-length part.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
 ## bf-aiohttp-dea24897 (bugfix)
 
 The application sometimes fails with a cancellation error when writing data to a connection after a timeout or interruption. A user might be in the middle of an operation, like submitting a form or uploading a file, and the application unexpectedly fails. The application should handle these cancellations gracefully, ensuring that subsequent write operations on the same connection do not also fail. It should continue to function normally after recovering from the cancellation.
@@ -58,17 +72,16 @@ The application sometimes fails with a cancellation error when writing data to a
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
 
-## bf-cattrs-2ec13dd4 (bugfix)
+## bf-cattrs-30fb43e1 (bugfix)
 
-When I provide a nested data structure with string-based type hints, the system fails to correctly convert it into a structured object and back. I expect the system to accurately roundtrip the data, preserving the nested structure and values. Currently, the conversion process seems to be failing when encountering these stringified type hints, resulting in data loss or incorrect object creation.
+When I try to convert a class instance to a dictionary, and the class uses type hints that are strings instead of actual types, the conversion fails. I expect the conversion to work correctly, resolving the string type hints and producing a dictionary with the correct data. The application currently does not handle these stringified type hints properly, leading to incorrect or missing data in the resulting dictionary.
 
 - attempts: 1
 
-## bf-cattrs-64cb825c (bugfix)
+## bf-cattrs-f4a73850 (bugfix)
 
-Currently, when I define custom structure or unstructure overrides for a class using a dictionary, the unstructure function doesn't seem to pick up the overrides that I've defined. I expect both the structure and unstructure functions to reflect the same overrides that I've set in the dictionary. For example, if I rename an attribute for structuring, I want that rename to also apply when unstructuring.
+When converting to a typed dictionary, if the input is not a dictionary, the user sees a generic error message saying 'expected a mapping'. Instead, the user should see a more specific error message indicating the invalid type of the input, for example, 'expected a mapping, not int' or 'expected a mapping, not list'. This applies when the input is something other than a dictionary.
 
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
 ## bf-fastmcp-ae6f1e5d (bugfix)
@@ -78,39 +91,24 @@ Currently, when a background task encounters an error, it's immediately reported
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
-## bf-fastmcp-c53e9a85 (bugfix)
-
-Applications registered using a client-controlled document are sometimes granted broader permissions than the server administrator intends. Currently, requested scopes in the document are passed directly to the authorization server, even if those scopes are not permitted by the server’s configuration. The user expects that the server will enforce a list of allowed scopes, and only grant permissions within that list. The component responsible for handling these documents should check requested scopes against a server-defined allowlist, and only forward the overlapping scopes. If no requested scopes are allowed, the authorization process should fail. A new configuration option has been added to control the allowed scopes, and a function added to enforce this restriction.
-
-- flag: multi-site fix: 6 functions
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 2
-
 ## bf-fastmcp-ddf9f06b (bugfix)
 
 The application unexpectedly stops during shutdown when a user interrupts it with something like Ctrl+C. Specifically, the interruption causes an error that prevents necessary cleanup tasks, such as closing database connections or saving buffered data, from completing. The user expects the application to shut down gracefully even when interrupted, ensuring all resources are properly released and data is saved.
 
 - attempts: 1
 
-## bf-instructor-87d36cc7 (bugfix)
+## bf-instructor-24752a62 (bugfix)
 
-When using the Bedrock integration in tools mode, a user can specify which tool to use. Previously, the system was ignoring the user’s tool choice and always forcing the use of a specific tool. Now, a user expects to be able to explicitly set the tool they want to use, and have that choice respected by the system. If the user does not specify a tool choice, the system should still default to the previously forced tool.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 1
-
-## bf-litestar-c5133fbd (bugfix)
-
-When a Pydantic model is used as a dependency, and that model has fields without default values, the application fails to start, reporting missing declarations for those fields. Users expect the application to start successfully, even if those fields are not provided at runtime, and to handle missing values as appropriate when the endpoint is called. The issue occurs because the dependency injection mechanism wasn't correctly identifying required fields in the Pydantic model.
+The system attempts to create a unique key for caching requests based on the input arguments. Currently, if a dictionary is used as part of the input, and that dictionary contains keys that are not strings (like integers or booleans), the system fails to generate a cache key and bypasses the cache. This means that requests with the same data but different key types in the context will be treated as unique, even if the stringified versions of the keys would be equivalent. I would like the system to handle dictionaries with non-string keys gracefully, either by converting them to string keys or by rejecting them with a clear error message, so that the cache can be used effectively with a wider range of input data.
 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
-## bf-marshmallow-070dde08 (bugfix)
+## bf-marshmallow-2b84b56e (bugfix)
 
-Currently, when a user provides a schema with a field that always has the same value, marked as required, and attempts to load an empty input, an error is raised. The user expects that if a field is defined to always return a specific value, it should do so even if the input is empty or contains a different value, and that marking it as required should not prevent this behavior. The system should allow a field with a fixed value to be marked as required without causing an error during loading with an empty input.
+Currently, when a user provides an empty or missing value to a field that uses a function to determine its value, and that field also has a length validator, the validation fails. The user expects that if the function returns a special missing value, the length validator will not trigger an error, allowing the deserialization to proceed without issues. This is especially relevant when dealing with optional data where the absence of a value should be handled gracefully.
 
-- attempts: 2
+- attempts: 1
 
 ## bf-marshmallow-902f99c4 (bugfix)
 
@@ -125,13 +123,26 @@ Currently, when a user provides a boolean value to a field that expects a time d
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
-## bf-scrapy-54da6c88 (bugfix)
+## bf-packaging-8c37b047 (bugfix)
 
-The documentation states that a response status code of 999 indicates throttling, and suggests adjusting the download speed or using download slots to resolve it. However, the documentation also describes an older way to control how many requests happen at once, which is now discouraged in favor of a different setting. When a spider uses the older setting, a warning message appears, but it's still used instead of the new setting. I've noticed that the documentation for download slots now refers to a specific configuration setting directly, rather than relying on a value defined within the spider itself. I'm seeing that a value defined within the spider to control download speed is no longer respected when using the configuration setting for download slots. I expect the documentation to accurately reflect the current behaviour, and that the spider's speed setting is not used when the configuration setting is active.
+Currently, when processing a string that represents a license expression, the system fails to handle references containing non-ASCII characters. A user providing a license expression with a reference that includes characters outside the ASCII range will encounter an error. I need the system to reject license references that contain non-ASCII characters, and to provide a clear error message when it does so. The user expects that only valid SPDX license references are accepted.
 
-- flag: multi-site fix: 11 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
+## bf-pydantic-b0cd9d34 (bugfix)
+
+When generating a JSON schema from a Pydantic model that includes standard library dataclasses or typed dictionaries, configuration settings from the parent model, like string length restrictions, were not always being applied to the schema for those nested types. A user would see that these nested types did not have the expected validation rules in their schema. I need the schema generation to propagate these configuration settings to the nested dataclasses and typed dictionaries unless those nested types define their own configuration.
+
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
+
+## bf-rich-f7aa3fb7 (bugfix)
+
+When rendering text that includes ANSI escape codes for styling, the application sometimes fails to correctly interpret sequences where a style code is immediately followed by another code or no text. For example, a string like "\033[1mBOLD\033[m not bold" renders incorrectly, omitting the styled portion. I expect the styled text to be displayed correctly, with the bold style applied to 'BOLD' and then removed before ' not bold'.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
 
 ## bf-scrapy-63d5ce62 (bugfix)
 
@@ -140,18 +151,12 @@ Currently, when a cookie is set with a domain that doesn't include a dot, and th
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
-## bf-sqlglot-ab03a263 (bugfix)
+## bf-sqlglot-c32d7e36 (bugfix)
 
-The system currently cannot select nested JSON objects using the dot-caret notation. When a user tries to query a nested JSON structure like a field within a field in a database type that doesn't support it, they receive an error. I'd like the system to allow this notation in one specific database system, but to still disallow it in others, raising an error in those cases.
+Users are encountering an error when trying to use the term 'current_path' in their SQL queries. The system does not recognize it as a valid identifier or function. They expect to be able to select the current path as a column, and to use it in a query without syntax errors. The system should treat 'current_path' as a valid expression, similar to how it handles other built-in functions.
 
-- attempts: 2
-
-## bf-sqlglot-b1896fd0 (bugfix)
-
-When a query includes a feature to expand an array into rows and retrieve the position of each row (an offset), the generated SQL is sometimes incorrect. A user expects the position to start at zero, but the system produces a different value. This happens when expanding a single array and requesting the offset. This impacts queries that rely on the correct row position after the array is expanded.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 2
+- scrubber warning: code-like token `current_path` (not a repository name)
+- attempts: 1
 
 ## bf-werkzeug-eef696b1 (bugfix)
 
@@ -162,13 +167,6 @@ When a user sends data intended as JSON in a request, but doesn't indicate this 
 ## p3-hidden-11-na (rename_hidden)
 
 There is a class that defines a table of routes for a web application. This class is used throughout the project to register routes using methods like adding routes for different request types. The name of this class needs to be changed to 'Conduit'. Please update all instances where the old name is used – in function calls, variable assignments, and within tests – to reflect the new name. This change should be comprehensive, covering all code, including template files, stub files, and strings. Ensure all tests continue to pass after this refactoring.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 2
-
-## p3-hidden-14 (rename_hidden)
-
-There is a function that converts Python objects into XML strings. This function is used in several places throughout the project, including in code, tests, and potentially within string literals or template files. I need to rename this function to render_as_xml and update all instances where the original name was used to reflect the change. Ensure that all calls, references, and test cases are updated to use the new name. The goal is to completely replace the old name with the new one, without leaving any aliases behind.
 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2

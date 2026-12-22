@@ -1,6 +1,6 @@
 # No-anchor prompts: Pass 2
 
-20 of 53 target tasks rewritten (17 accepted), relaxed scrubber (class names banned only as written), at most 3 tries.
+30 of 53 target tasks rewritten (25 accepted), relaxed scrubber (class names banned only as written), at most 3 tries.
 
 ## bd-signature-05 (signature) - REJECTED
 
@@ -17,6 +17,23 @@ There's a function that identifies collection types. Right now, it accepts the i
 - tries: 3; banned-word hint shown: True; reason: pass 1 rejected
 - flag: signature: the parameter name stays in the request
 - violation: names the target `is_collection`
+
+## bf-litestar-6aa278b5 (bugfix) - REJECTED
+
+When I define routes inside an application that has a base path, OPTIONS requests to those routes sometimes fail with CORS errors. The system seems to be building the allowed paths for these requests incorrectly, repeating the application's base path. For example, if my application is at `/api` and I have a route at `/members`, the server incorrectly thinks requests are only allowed from `/api/api/members` instead of the correct `/api/members`. I expect OPTIONS requests to succeed if the origin matches the application and route.
+
+- tries: 3; banned-word hint shown: True; reason: pass 1 rejected
+- violation: backticks
+- violation: a file path
+
+## bf-pydantic-ai-fc9eb310 (bugfix) - REJECTED
+
+When a conversation history is shortened by a tool, the full original history is saved, and the changes are applied on top. I've noticed that if a tool summarizes some of the conversation, the summary appears at the end of the stored history, instead of replacing the original messages it summarized. This results in the stored conversation containing both the original, longer messages and the summary. I would expect the summary to appear in place of the messages it replaced, so the stored history accurately reflects the shortened version.
+
+- tries: 3; banned-word hint shown: True; reason: pass 1 rejected
+- flag: multi-site fix: 4 functions
+- violation: names the target `result` (every word of it)
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
 
 ## p3-hidden-09-na (rename_hidden) - REJECTED
 
@@ -45,6 +62,14 @@ When defining a new database table, a specific operation prevents the creation o
 
 - tries: 2; banned-word hint shown: True; reason: pass 1 rejected
 
+## bf-aiohttp-0373445e (bugfix)
+
+When submitting a form with files using a specific encoding method, the data sent over the network is not formatted as expected, causing issues with processing it on the receiving end. I expect the data sent to be identical, regardless of whether it's sent immediately or collected in memory first. The problem appears when the file content is provided as a stream, and the encoding process handles long lines of data. The submitted form fails to be processed correctly.
+
+- tries: 3; banned-word hint shown: True; reason: pass 1 rejected
+- flag: multi-site fix: 12 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+
 ## bf-aiohttp-5d49a2be (bugfix)
 
 When a server sends a response with multiple content encodings (like gzip within deflate), the application currently only processes up to two layers of compression. Users sometimes experience errors when receiving responses with more than two encodings, but the error message doesn't clearly explain why. Specifically, if one compression layer doesn't produce enough output for the next layer to proceed, the decompression process can stall indefinitely, and no data is delivered to the user. The documentation also doesn't explain this limitation or the potential for stalled decompression. I need the documentation updated to explain that multiple layers of compression are supported up to a limit, and that each layer must produce output for the next to work. The error message should also be improved to indicate that a stalled decompression process is a possible cause of the error.
@@ -59,17 +84,43 @@ When a user sends a large amount of data for compression and then stops sending 
 
 - tries: 2; banned-word hint shown: True; reason: pass 1 rejected
 
+## bf-cattrs-64f6305f (bugfix)
+
+A user working with complex data structures that inherit from other structures, and are represented as a combination of different possible types, was experiencing issues. The system would fail to correctly convert data between its original form and a dictionary-like representation when the parent structure used type hints. The user expects the system to accurately translate data regardless of whether the parent structure defines generic types, allowing data to be both created from and converted to dictionaries without errors.
+
+- tries: 2; banned-word hint shown: True; reason: pass 1 rejected
+
+## bf-fastmcp-00fd0af9 (bugfix)
+
+When creating a new operation from an existing one that produces no data, the new operation unexpectedly shows a data structure definition. I would expect an operation that produces no data to have no defined data structure. This issue occurs when the original operation is defined using a modern type hinting style. A user creating a chain of operations will see an incorrect data structure for the final operation when it should be absent.
+
+- tries: 2; banned-word hint shown: True; reason: pass 1 rejected
+
 ## bf-fastmcp-022dcfeb (bugfix)
 
 When the application tries to show available skills, sometimes it fails to connect to the source of the skill information. If the source is an older version, nothing appears in the list. If the source provides skill information in an unexpected format, the application stops working. I need the application to avoid trying to get skills from older sources, and to show as many valid skills as possible, skipping any that are badly formatted, and logging a message when it does so. If the entire response from the source is unreadable, the application should report a general error.
 
 - tries: 2; banned-word hint shown: True; reason: pass 1 rejected
 
+## bf-fastmcp-cf1aac13 (bugfix)
+
+When a user provides data that is supposed to match a specific, pre-defined object or a limited set of allowed objects, the application sometimes accepts data that includes extra, unexpected information. The user expects the application to only accept data that exactly matches the pre-defined object or one of the allowed objects, rejecting anything with additional fields. Currently, the application appears to be checking the required information *after* potentially adding default values or allowing extra data, which isn't the desired behavior. I need the application to verify the provided data against the allowed options first, before doing anything else.
+
+- tries: 2; banned-word hint shown: True; reason: pass 1 rejected
+- flag: multi-site fix: 6 functions
+
 ## bf-litestar-686d14fc (bugfix)
 
 When a parameter is defined for all routes, and no data type is specified for it, the application doesn't enforce any rules about the parameter's value. A user expects that if they define a rule for a parameter that applies to all routes, the application will check that the rule is valid and raise an error if it isn't. Instead, the application accepts the configuration without complaint, and the rule is never enforced. I want the application to reject configurations where a parameter applying to all routes has no data type defined.
 
 - tries: 3; banned-word hint shown: True; reason: pass 1 rejected
+
+## bf-litestar-aea23e62 (bugfix)
+
+Users submitting data with text parts are now receiving errors. They expect the application to handle text encoded in different ways, but now it rejects submissions if the encoding isn't one of a limited set. Specifically, the application returns a 400 error for encodings beyond a default list including UTF-, ASCII and ISO. I need to investigate why the application is now restricting the accepted text encodings in these submissions, and how to broaden the range of supported encodings.
+
+- tries: 3; banned-word hint shown: True; reason: pass 1 rejected
+- flag: multi-site fix: 9 functions
 
 ## bf-marshmallow-5761beab (bugfix)
 
@@ -83,12 +134,25 @@ When a user enters a web address that only includes a domain name followed by a 
 
 - tries: 2; banned-word hint shown: True; reason: pass 1 rejected
 
+## bf-marshmallow-f07eadc8 (bugfix)
+
+The application previously rejected addresses containing non-English characters in the domain part. A user trying to submit an email address or web address with such characters would receive a validation error. Now, the application should accept these addresses as valid, as long as they follow standard domain name rules. For email addresses specifically, domains with hyphens at the beginning or end of the non-English domain part should still be flagged as invalid.
+
+- tries: 2; banned-word hint shown: True; reason: pass 1 rejected
+
 ## bf-packaging-0efe21aa (bugfix)
 
 When a user provides an incorrectly formatted marker or requirement, the error message doesn't pinpoint the exact location of the problem within the input. Currently, the user only receives a general error message. I want the system to provide more precise feedback, indicating the specific part of the input string that caused the error. This includes the original input string, and the starting and stopping positions of the problematic section within that string. This detailed error information should also remain consistent when the error is saved and loaded later.
 
 - tries: 2; banned-word hint shown: True; reason: pass 1 rejected
 - flag: multi-site fix: 4 functions
+
+## bf-packaging-71de7cb3 (bugfix)
+
+Currently, the application only accepts pylock files with a lock version between 1.0 and 2.0, exclusive of 2.0. Users expect to be able to use pylock files with lock versions up to, but not including, the first release candidate of version 2.  Specifically, versions like 2.0.dev0, 2.0a1, and 2.0rc1 should be considered unsupported, and an error should be raised when attempting to load them. The application should allow pylock files with lock version 1.999 but reject 2.0.0.
+
+- tries: 1; banned-word hint shown: False; reason: pass 1 rejected
+- scrubber warning: code-like token `dev0` (not a repository name)
 
 ## bf-pendulum-24ff0e58 (bugfix)
 
@@ -102,6 +166,12 @@ A user trying to determine a date within a period – like a month, quarter, or 
 Currently, when a duration is copied, the copy doesn't always represent the same time span as the original, especially when weeks are involved. For example, a duration of nine days is represented as one week and two days after copying. I expect that a copied duration should be an exact replica of the original, preserving all components like weeks, months, and days without any unexpected conversions or rounding.
 
 - tries: 1; banned-word hint shown: False; reason: pass 1 rejected
+
+## bf-pendulum-98268671 (bugfix)
+
+When a user asks to interpret the string "now" as a datetime, the resulting datetime object always appears in UTC, even if the user provides timezone information. I would like the interpretation to respect the user-provided timezone, so the resulting datetime is in the correct timezone. For example, if the user specifies a timezone, the result should be in that timezone.
+
+- tries: 3; banned-word hint shown: True; reason: pass 1 rejected
 
 ## bf-pydantic-ai-26af64a2 (bugfix)
 
