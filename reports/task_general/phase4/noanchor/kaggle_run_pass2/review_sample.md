@@ -1,6 +1,6 @@
 # No-anchor prompts: review sample
 
-25 of 111 accepted prompts (157 generated, 46 rejected by the scrubber), drawn with seed 907.
+25 of 121 accepted prompts (157 generated, 36 rejected by the scrubber), drawn with seed 907.
 
 ## bd-delete-01 (delete)
 
@@ -58,18 +58,33 @@ The application sometimes fails with a cancellation error when writing data to a
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
 
-## bf-cattrs-30fb43e1 (bugfix)
+## bf-cattrs-2ec13dd4 (bugfix)
 
-When I try to convert a class instance to a dictionary, and the class uses type hints that are strings instead of actual types, the conversion fails. I expect the conversion to work correctly, resolving the string type hints and producing a dictionary with the correct data. The application currently does not handle these stringified type hints properly, leading to incorrect or missing data in the resulting dictionary.
+When I provide a nested data structure with string-based type hints, the system fails to correctly convert it into a structured object and back. I expect the system to accurately roundtrip the data, preserving the nested structure and values. Currently, the conversion process seems to be failing when encountering these stringified type hints, resulting in data loss or incorrect object creation.
 
 - attempts: 1
 
-## bf-fastmcp-d21010ed (bugfix)
+## bf-cattrs-64cb825c (bugfix)
 
-The system currently accepts URLs with invalid port numbers, like those that are out of range or not numeric. When a user provides a URL with such a port, the system fails to correctly identify it as a security risk. Instead of raising a clear error, the system sometimes produces a generic server error. I need the system to explicitly reject URLs with invalid or zero ports, raising a specific error so the user understands the input is not allowed.
+Currently, when I define custom structure or unstructure overrides for a class using a dictionary, the unstructure function doesn't seem to pick up the overrides that I've defined. I expect both the structure and unstructure functions to reflect the same overrides that I've set in the dictionary. For example, if I rename an attribute for structuring, I want that rename to also apply when unstructuring.
 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
+
+## bf-fastmcp-ae6f1e5d (bugfix)
+
+Currently, when a background task encounters an error, it's immediately reported to the client as a completed error result, regardless of whether the task has retry logic configured. I need the system to behave differently: if a task declares a retry policy, the task should be retried up to the configured number of attempts before reporting an error to the client. After exhausting all retry attempts, the error should then be reported to the client, masking details according to the server's error policy. If a custom retry handler declines to retry, the error should be reported to the client immediately.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
+## bf-fastmcp-c53e9a85 (bugfix)
+
+Applications registered using a client-controlled document are sometimes granted broader permissions than the server administrator intends. Currently, requested scopes in the document are passed directly to the authorization server, even if those scopes are not permitted by the server’s configuration. The user expects that the server will enforce a list of allowed scopes, and only grant permissions within that list. The component responsible for handling these documents should check requested scopes against a server-defined allowlist, and only forward the overlapping scopes. If no requested scopes are allowed, the authorization process should fail. A new configuration option has been added to control the allowed scopes, and a function added to enforce this restriction.
+
+- flag: multi-site fix: 6 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
 
 ## bf-fastmcp-ddf9f06b (bugfix)
 
@@ -77,12 +92,12 @@ The application unexpectedly stops during shutdown when a user interrupts it wit
 
 - attempts: 1
 
-## bf-instructor-65fea6ec (bugfix)
+## bf-instructor-87d36cc7 (bugfix)
 
-I am using a tool that processes responses from large language models. Previously, detailed raw responses from the provider were logged at the debug level. I've added functionality to control this logging with an environment variable. However, I'm observing that even when the environment variable is not set, or set to something other than '1', the raw responses are still being logged at the debug level. I expect that raw responses should only be logged when a specific environment variable is explicitly set to '1', and debug logging is enabled. The code includes a function that handles this logging, and it appears to be bypassing the environment variable check.
+When using the Bedrock integration in tools mode, a user can specify which tool to use. Previously, the system was ignoring the user’s tool choice and always forcing the use of a specific tool. Now, a user expects to be able to explicitly set the tool they want to use, and have that choice respected by the system. If the user does not specify a tool choice, the system should still default to the previously forced tool.
 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 2
+- attempts: 1
 
 ## bf-litestar-c5133fbd (bugfix)
 
@@ -91,11 +106,17 @@ When a Pydantic model is used as a dependency, and that model has fields without
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
-## bf-marshmallow-024b5d09 (bugfix)
+## bf-marshmallow-070dde08 (bugfix)
 
-Currently, when a user provides a value to a field that represents an enumeration, the system attempts to look up the value as a member of the enumeration. However, it incorrectly accepts attributes of the enumeration class itself, such as internal methods or members used for implementation. The user expects that only valid enumeration members are accepted, and that attempting to use an invalid attribute results in a clear error message indicating that the provided value is not a valid choice.
+Currently, when a user provides a schema with a field that always has the same value, marked as required, and attempts to load an empty input, an error is raised. The user expects that if a field is defined to always return a specific value, it should do so even if the input is empty or contains a different value, and that marking it as required should not prevent this behavior. The system should allow a field with a fixed value to be marked as required without causing an error during loading with an empty input.
 
-- attempts: 1
+- attempts: 2
+
+## bf-marshmallow-902f99c4 (bugfix)
+
+When a user enters a web address that only includes a domain name followed by a fragment identifier – like an address pointing to a specific section within a page – the system incorrectly flags it as invalid. The user expects that addresses with these section identifiers are acceptable, even if they don’t specify a particular page or file path.
+
+- attempts: 2
 
 ## bf-marshmallow-b4bdecd4 (bugfix)
 
@@ -103,26 +124,6 @@ Currently, when a user provides a boolean value to a field that expects a time d
 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
-
-## bf-packaging-5a7d3386 (bugfix)
-
-Currently, when a requirement string contains a version specifier that includes an equals sign, the parser incorrectly includes extra characters in the resulting specifier. For example, a requirement like 'foo===bar===' results in the specifier '===bar===' instead of just '===bar==='. The user expects the parser to correctly extract the version specifier, stopping at the first delimiter like a comma or semicolon, or at the end of the string if no delimiter is present. It should also strip any surrounding whitespace or parentheses.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 1
-
-## bf-pendulum-c8068a79 (bugfix)
-
-Currently, when a time period is copied using a standard copy mechanism, the copy and the original share the same internal start and end points. This means modifying the start or end of the copy also changes the original, which is unexpected. I need the copy operation to create a completely independent time period, so changes to the copy do not affect the original, and vice versa.
-
-- attempts: 1
-
-## bf-pydantic-b0cd9d34 (bugfix)
-
-When generating a JSON schema from a Pydantic model that includes standard library dataclasses or typed dictionaries, configuration settings from the parent model, like string length restrictions, were not always being applied to the schema for those nested types. A user would see that these nested types did not have the expected validation rules in their schema. I need the schema generation to propagate these configuration settings to the nested dataclasses and typed dictionaries unless those nested types define their own configuration.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 2
 
 ## bf-scrapy-54da6c88 (bugfix)
 
@@ -132,23 +133,22 @@ The documentation states that a response status code of 999 indicates throttling
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
 
-## bf-sqlglot-0c79658d (bugfix)
+## bf-scrapy-63d5ce62 (bugfix)
 
-Users attempting to create an array from a query are receiving an error message. Specifically, when a query is used as the sole argument to an array constructor, the system incorrectly flags this as unsupported. Users expect to be able to construct an array containing the result of a single query, similar to how it works in other dialects. The system should allow array construction from a query without raising an error.
+Currently, when a cookie is set with a domain that doesn't include a dot, and the requested host also doesn't include a dot, the cookie isn't correctly associated with the request. A user expects that if they set a cookie for a domain like 'example-host' and request 'example-host', the cookie should be included in the request headers. It also fails to correctly associate a cookie with a request when the domain is '127.0.0.1'.
 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
-## bf-sqlglot-ebe4585a (bugfix)
+## bf-sqlglot-ab03a263 (bugfix)
 
-When a query includes a sequence of operations that expands an array into rows and calculates an index for each row, the resulting Trino SQL sometimes produces incorrect index values, or fails to generate valid SQL. A user expects the index to accurately reflect the position of each element within the original array, starting from zero. This issue appears when the array expansion is combined with other operations, like joining the result with another table, and when filtering based on the calculated index. The generated SQL doesn't consistently produce the expected zero-based index.
+The system currently cannot select nested JSON objects using the dot-caret notation. When a user tries to query a nested JSON structure like a field within a field in a database type that doesn't support it, they receive an error. I'd like the system to allow this notation in one specific database system, but to still disallow it in others, raising an error in those cases.
 
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
 
-## bf-sqlglot-fb46cd78 (bugfix)
+## bf-sqlglot-b1896fd0 (bugfix)
 
-The system currently struggles to correctly translate date part extractions, like year, month, and day, from a query into equivalent SQLite. When a user requests these parts, the system produces incorrect SQL that doesn't return the expected integer or floating-point values. I need the system to accurately generate SQLite code for extracting date parts, ensuring the results match those from other database systems, and that the data types are handled correctly, especially when dividing to calculate things like the quarter.
+When a query includes a feature to expand an array into rows and retrieve the position of each row (an offset), the generated SQL is sometimes incorrect. A user expects the position to start at zero, but the system produces a different value. This happens when expanding a single array and requesting the offset. This impacts queries that rely on the correct row position after the array is expanded.
 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2

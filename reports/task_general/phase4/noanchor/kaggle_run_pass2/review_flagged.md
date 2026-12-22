@@ -1,6 +1,6 @@
 # No-anchor prompts: flagged and rejected
 
-69 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
+61 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
 
 ## bd-signature-05 (signature) - REJECTED
 
@@ -27,16 +27,6 @@ When sending a multipart form with a file part using a specific content transfer
 - violation: names the target `as_bytes` (every word of it)
 - attempts: 2
 
-## bf-aiohttp-5d49a2be (bugfix) - REJECTED
-
-The application currently limits the number of nested content encodings it will decode to two, to prevent denial-of-service attacks from deeply nested compression. This limit is too restrictive. The application should allow more nested encodings, but prevent unbounded decompression amplification. A decoder receiving data from another decoder must produce at least as much output as input, up to a maximum of 256 KiB of outstanding input. If a decoder cannot keep up, it should signal an error. I'm seeing test failures where a compressed stream ends prematurely and is incorrectly processed, and where chained decoders don't enforce input/output limits. I need the application to correctly handle and limit nested content encodings to prevent potential vulnerabilities.
-
-- flag: multi-site fix: 4 functions
-- scrubber warning: code-like token `KiB` (not a repository name)
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- violation: a file path
-- attempts: 2
-
 ## bf-aiohttp-6bc84990 (bugfix) - REJECTED
 
 A user provides a cookie marked as 'Secure' with a request. If the connection isn't using encryption, the cookie should only be sent if the destination server is considered a trusted origin. Currently, even when a trusted origin is specified, these cookies are not being sent over non-encrypted connections. I need the application to correctly send these cookies to trusted origins, regardless of encryption.
@@ -54,14 +44,6 @@ The application stores cookies, and a user reports that cookies intended to be l
 - violation: names the target `host_only_cookies` (every word of it)
 - violation: names the target `host_only_cookies` (every word of it)
 - violation: names the target `host_only_cookies` (every word of it)
-- attempts: 2
-
-## bf-aiohttp-9df7b2bc (bugfix) - REJECTED
-
-Currently, if a compressed response write is cancelled before completion, the server continues attempting to write to the connection, resulting in a corrupted response. I need the server to detect when a compressed write is cancelled and immediately close the connection, preventing further writes. The user should see a connection reset error instead of a corrupted response. This should happen even if the connection is lost during the cancellation.
-
-- violation: names the target `write`
-- violation: names the target `StreamWriter`
 - attempts: 2
 
 ## bf-cattrs-5c5876e0 (bugfix) - REJECTED
@@ -88,14 +70,6 @@ When a tool is created from a function that returns `None`, the resulting tool i
 - violation: names the target `from_function` (every word of it)
 - violation: names the target `from_tool` (every word of it)
 - violation: backticks
-- attempts: 2
-
-## bf-fastmcp-022dcfeb (bugfix) - REJECTED
-
-The application lists skills from a backend server. Currently, if the backend server returns a list of skills, the application attempts to validate each skill individually. However, if the backend server is older, it might not support the modern protocol needed for listing skills, and the application still attempts to query it, leading to unnecessary requests. Also, if the backend returns a page of skills that is not correctly formatted, the entire request fails. I need the application to avoid querying older backend servers for skills, and to handle invalid pages from the backend gracefully, logging a warning and continuing with the valid entries.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- violation: names the target `_list_backend` (every word of it)
 - attempts: 2
 
 ## bf-fastmcp-a0c97643 (bugfix) - REJECTED
@@ -199,37 +173,11 @@ Currently, when a user provides input to a schema that includes a field with a f
 - violation: backticks
 - attempts: 2
 
-## bf-marshmallow-5761beab (bugfix) - REJECTED
-
-When I define a nested field that extracts data from a child schema, and the child schema's field has no specified data key, the deserialization fails. I expect the extraction to work correctly even when the data key is missing from the child schema, falling back to using the field name. Currently, it seems like a missing data key causes an error during deserialization.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- violation: names the target `_field_data_key` (every word of it)
-- attempts: 2
-
-## bf-marshmallow-902f99c4 (bugfix) - REJECTED
-
-Currently, when a user provides a web address with only a fragment identifier, like one starting with `#`, the system incorrectly flags it as invalid. The user expects that web addresses with fragments are considered valid, even if they don't have a path component before the fragment. The system should accept URLs containing only a fragment after a domain name as valid input.
-
-- violation: backticks
-- attempts: 2
-
 ## bf-marshmallow-f07eadc8 (bugfix) - REJECTED
 
 The application previously did not accept web addresses or email addresses that contained characters from languages other than English. A user entering such an address would receive a validation error, even if the address was technically valid. Now, the application should accept these internationalized domain names. Additionally, email addresses with hyphens at the beginning or end of the domain part should be considered invalid.
 
 - violation: names the target `Email`
-- attempts: 2
-
-## bf-packaging-0efe21aa (bugfix) - REJECTED
-
-When parsing a string that represents a requirement or a marker, if the string is invalid, the error message raised lacks specific information about the location of the error within the input. I need the error message to include details like the exact part of the string that caused the issue, the error message itself, and the starting and ending positions of the problematic section within the original string. This information should be accessible as attributes of the error object.
-
-- flag: multi-site fix: 4 functions
-- violation: names the target `InvalidMarker` (every word of it)
-- violation: names the target `Marker`
-- violation: names the target `InvalidRequirement` (every word of it)
-- violation: names the target `Requirement`
 - attempts: 2
 
 ## bf-packaging-71de7cb3 (bugfix) - REJECTED
@@ -286,13 +234,6 @@ When working with dates and times in a timezone that has daylight saving transit
 - violation: names the target `DateTime` (every word of it)
 - attempts: 2
 
-## bf-pendulum-754ed58a (bugfix) - REJECTED
-
-Currently, when a duration is copied, the copy does not always accurately represent the original duration's components, especially when weeks are involved. For example, a duration of nine days is represented as one week and two days after copying. I expect that a copied duration should have the same values for all its components as the original duration, including weeks, months, days, etc. This applies to durations with any combination of these components.
-
-- violation: names the target `Duration`
-- attempts: 2
-
 ## bf-pendulum-78fdc33f (bugfix) - REJECTED
 
 When adding a time period to a date and time, the result is incorrect when the time period spans a daylight saving time transition. For example, adding 24 hours to a date and time in a US Pacific timezone sometimes results in the wrong time. I expect the calculation to correctly account for the time change and produce the accurate resulting date and time.
@@ -346,14 +287,6 @@ Some automated systems use labels to categorize issues and pull requests. Curren
 - violation: backticks
 - attempts: 2
 
-## bf-pydantic-ai-26af64a2 (bugfix) - REJECTED
-
-The system provides a list of available tools to a user. Sometimes, while the system is retrieving this list, the available tools on the server change. Currently, the system caches the tool list, and if a change happens during retrieval, the user receives an outdated list. I need the system to ensure that if the tool list changes while it's being fetched, the user still gets a consistent view – either the old list or the new one – but not a mix of both. The system should not cache a stale list of tools after a change notification.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- violation: names the target `list_tools` (every word of it)
-- attempts: 2
-
 ## bf-pydantic-ai-fc9eb310 (bugfix) - REJECTED
 
 The application stores conversation history, and a capability can trim or rewrite it. Currently, when a capability modifies the history, the storage keeps all messages, including the original ones and any summaries or rewrites added by the capability. I want to change this so that when a capability modifies the history, the storage only keeps the final, modified version of the history. This means that if a capability summarizes a portion of the conversation, the summary should replace the original messages in the stored history, and the storage should not retain the original messages. I want to ensure that the storage accurately reflects the current state of the conversation as seen by the model, and that subsequent runs operate on the trimmed or rewritten history.
@@ -361,13 +294,6 @@ The application stores conversation history, and a capability can trim or rewrit
 - flag: multi-site fix: 4 functions
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - violation: names the target `ConversationStore` (every word of it)
-- attempts: 2
-
-## bf-rich-59b1aca6 (bugfix) - REJECTED
-
-I am seeing that when text containing a mix of single and double width characters is wrapped to fit a certain width, some characters are missing from the output. For example, Japanese text combined with numbers and English letters doesn't wrap correctly, and characters disappear. I expect the text to be wrapped so that it fits within the specified width without losing any characters, even if it means breaking words at character boundaries. The process of splitting the text into lines should handle double-width characters correctly, ensuring they are fully displayed and don't cause characters to be cut off or omitted.
-
-- violation: names the target `words`
 - attempts: 2
 
 ## bf-scrapy-23abf7e1 (bugfix) - REJECTED
@@ -384,14 +310,6 @@ When creating a view with the `DEFINER` clause, the parser sometimes fails to co
 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - violation: backticks
-- attempts: 2
-
-## bf-sqlglot-70a5027e (bugfix) - REJECTED
-
-The system currently struggles to translate certain aggregate functions with filters into valid Doris SQL. Specifically, when a query includes an aggregate function like COUNT, SUM, or AVG combined with a filter condition, the generated SQL is incorrect or raises an error. Users expect the system to correctly rewrite these queries to be compatible with Doris syntax, or to indicate that the feature is unsupported. The issue appears when the filter is applied to a simple aggregate like COUNT(*). The system attempts to handle these filters but fails in certain cases, leading to invalid SQL or errors.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- violation: names the target `filter_sql` (every word of it)
 - attempts: 2
 
 ## bf-sqlglot-b1528534 (bugfix) - REJECTED
@@ -464,6 +382,14 @@ The code currently accepts a string message when finalizing an error collection.
 - flag: signature: the parameter name stays in the request
 - attempts: 2
 
+## bf-aiohttp-5d49a2be (bugfix)
+
+When a server sends a response with multiple content encodings (like gzip within deflate), the application currently only processes up to two layers of compression. Users sometimes experience errors when receiving responses with more than two encodings, but the error message doesn't clearly explain why. Specifically, if one compression layer doesn't produce enough output for the next layer to proceed, the decompression process can stall indefinitely, and no data is delivered to the user. The documentation also doesn't explain this limitation or the potential for stalled decompression. I need the documentation updated to explain that multiple layers of compression are supported up to a limit, and that each layer must produce output for the next to work. The error message should also be improved to indicate that a stalled decompression process is a possible cause of the error.
+
+- flag: multi-site fix: 4 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
 ## bf-aiohttp-79128334 (bugfix)
 
 The application currently allows a potentially unlimited number of small, compressed data segments within a stream, such as a WebSocket message or HTTP chunk. This can lead to excessive memory usage and potential denial-of-service vulnerabilities. Users expect a limit on the number of these segments to prevent resource exhaustion. The application should enforce a maximum number of compressed members that can be processed within a single stream, raising an error if this limit is exceeded. The limit should apply to the entire stream, not just individual chunks or messages.
@@ -526,6 +452,13 @@ The user sees that when a request body is defined only within a dependency provi
 
 - flag: multi-site fix: 8 functions
 - attempts: 1
+
+## bf-packaging-0efe21aa (bugfix)
+
+When a user provides an incorrectly formatted marker or requirement, the error message doesn't pinpoint the exact location of the problem within the input. Currently, the user only receives a general error message. I want the system to provide more precise feedback, indicating the specific part of the input string that caused the error. This includes the original input string, and the starting and stopping positions of the problematic section within that string. This detailed error information should also remain consistent when the error is saved and loaded later.
+
+- flag: multi-site fix: 4 functions
+- attempts: 2
 
 ## bf-packaging-491af5d5 (bugfix)
 

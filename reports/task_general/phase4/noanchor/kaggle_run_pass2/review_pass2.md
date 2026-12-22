@@ -1,6 +1,6 @@
 # No-anchor prompts: Pass 2
 
-10 of 53 target tasks rewritten (7 accepted), relaxed scrubber (class names banned only as written), at most 3 tries.
+20 of 53 target tasks rewritten (17 accepted), relaxed scrubber (class names banned only as written), at most 3 tries.
 
 ## bd-signature-05 (signature) - REJECTED
 
@@ -45,11 +45,50 @@ When defining a new database table, a specific operation prevents the creation o
 
 - tries: 2; banned-word hint shown: True; reason: pass 1 rejected
 
+## bf-aiohttp-5d49a2be (bugfix)
+
+When a server sends a response with multiple content encodings (like gzip within deflate), the application currently only processes up to two layers of compression. Users sometimes experience errors when receiving responses with more than two encodings, but the error message doesn't clearly explain why. Specifically, if one compression layer doesn't produce enough output for the next layer to proceed, the decompression process can stall indefinitely, and no data is delivered to the user. The documentation also doesn't explain this limitation or the potential for stalled decompression. I need the documentation updated to explain that multiple layers of compression are supported up to a limit, and that each layer must produce output for the next to work. The error message should also be improved to indicate that a stalled decompression process is a possible cause of the error.
+
+- tries: 2; banned-word hint shown: True; reason: pass 1 rejected
+- flag: multi-site fix: 4 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+
+## bf-aiohttp-9df7b2bc (bugfix)
+
+When a user sends a large amount of data for compression and then stops sending data before the process finishes, the received data is incorrect. The user expects that if they interrupt sending data during compression, the connection will be closed and they will receive an error indicating they can no longer send data. Currently, the connection may hang open, or the user receives a damaged file. This needs to happen regardless of whether the interruption occurs during the first data transmission or a later one.
+
+- tries: 2; banned-word hint shown: True; reason: pass 1 rejected
+
+## bf-fastmcp-022dcfeb (bugfix)
+
+When the application tries to show available skills, sometimes it fails to connect to the source of the skill information. If the source is an older version, nothing appears in the list. If the source provides skill information in an unexpected format, the application stops working. I need the application to avoid trying to get skills from older sources, and to show as many valid skills as possible, skipping any that are badly formatted, and logging a message when it does so. If the entire response from the source is unreadable, the application should report a general error.
+
+- tries: 2; banned-word hint shown: True; reason: pass 1 rejected
+
 ## bf-litestar-686d14fc (bugfix)
 
 When a parameter is defined for all routes, and no data type is specified for it, the application doesn't enforce any rules about the parameter's value. A user expects that if they define a rule for a parameter that applies to all routes, the application will check that the rule is valid and raise an error if it isn't. Instead, the application accepts the configuration without complaint, and the rule is never enforced. I want the application to reject configurations where a parameter applying to all routes has no data type defined.
 
 - tries: 3; banned-word hint shown: True; reason: pass 1 rejected
+
+## bf-marshmallow-5761beab (bugfix)
+
+When I define a nested structure where I'm extracting a specific part of a contained object, and that part is identified by an empty identifier, the process of converting a dictionary into a more complex object fails. I expect the system to still be able to find the correct information within the contained object using the name of the part if no identifier is provided. Currently, it seems to ignore that part of the contained object altogether during the conversion.
+
+- tries: 2; banned-word hint shown: True; reason: pass 1 rejected
+
+## bf-marshmallow-902f99c4 (bugfix)
+
+When a user enters a web address that only includes a domain name followed by a fragment identifier – like an address pointing to a specific section within a page – the system incorrectly flags it as invalid. The user expects that addresses with these section identifiers are acceptable, even if they don’t specify a particular page or file path.
+
+- tries: 2; banned-word hint shown: True; reason: pass 1 rejected
+
+## bf-packaging-0efe21aa (bugfix)
+
+When a user provides an incorrectly formatted marker or requirement, the error message doesn't pinpoint the exact location of the problem within the input. Currently, the user only receives a general error message. I want the system to provide more precise feedback, indicating the specific part of the input string that caused the error. This includes the original input string, and the starting and stopping positions of the problematic section within that string. This detailed error information should also remain consistent when the error is saved and loaded later.
+
+- tries: 2; banned-word hint shown: True; reason: pass 1 rejected
+- flag: multi-site fix: 4 functions
 
 ## bf-pendulum-24ff0e58 (bugfix)
 
@@ -57,6 +96,32 @@ A user trying to determine a date within a period – like a month, quarter, or 
 
 - tries: 2; banned-word hint shown: True; reason: pass 1 rejected
 - flag: multi-site fix: 4 functions
+
+## bf-pendulum-754ed58a (bugfix)
+
+Currently, when a duration is copied, the copy doesn't always represent the same time span as the original, especially when weeks are involved. For example, a duration of nine days is represented as one week and two days after copying. I expect that a copied duration should be an exact replica of the original, preserving all components like weeks, months, and days without any unexpected conversions or rounding.
+
+- tries: 1; banned-word hint shown: False; reason: pass 1 rejected
+
+## bf-pydantic-ai-26af64a2 (bugfix)
+
+The system provides a description of available capabilities to a user. Sometimes, while the system is providing this description, the available capabilities on the server change. Currently, the system caches this description, and if a change happens during the process, the user receives an outdated description. I want the system to ensure that if the available capabilities change while the description is being fetched, the user still gets a consistent view, even if it means receiving the initial, potentially stale, description and then a subsequent updated one. The user should not receive a partially updated or inconsistent description.
+
+- tries: 2; banned-word hint shown: True; reason: pass 1 rejected
+
+## bf-rich-59b1aca6 (bugfix)
+
+When text containing a mix of single and double width characters is wrapped to fit a specified width, some characters are missing from the output. The application should correctly wrap the text, respecting the cell width of each character, so that all characters are present in the output and the lines do not exceed the specified width.
+
+- tries: 1; banned-word hint shown: False; reason: pass 1 rejected
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+
+## bf-sqlglot-70a5027e (bugfix)
+
+When a user runs a query that asks for a total or average value, but only for rows that meet a certain condition, the system produces an error or incorrect output in Doris. Users expect the system to either correctly process these queries in Doris or clearly indicate that this type of query is not supported. Currently, these queries are not handled as expected, causing issues for users trying to perform conditional aggregations.
+
+- tries: 2; banned-word hint shown: True; reason: pass 1 rejected
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
 
 ## bf-werkzeug-eef696b1 (bugfix)
 
