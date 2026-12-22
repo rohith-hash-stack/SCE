@@ -642,13 +642,17 @@ override), and Pass 1's prompt.
 - Of the 53 Pass 1 rejections, 15 already have an answer that passes the relaxed rule. Try 1 resends Pass 1's
   request with the same seed, so most of these should come back on the first try.
 
-**The index backup** (`kaggle/backup_index_release_cell.py`) runs on CPU only.
+**The index backup** (`kaggle/index_to_dataset_cell.py`) runs on CPU only, and nothing goes to GitHub. The large files
+stay on Kaggle. The first version uploaded to a GitHub Release. It stopped before uploading, because the
+repository is public, and it was replaced.
 
 1. It finds the first run's `noanchor_index` in the attached notebook output.
 2. It checks the folder against its manifest: complete, 147 states, 281,819 vectors, encoder revision `516f4baf`.
 3. It packs one uncompressed tar of about 660 MB.
-4. It uploads the tar, its `.sha256` and the manifest as assets of the pre-release `noanchor-index-v1` (target
-   `5d00c229`), via the Releases API.
-5. It downloads the asset back and checks its SHA-256.
+4. It creates a **private Kaggle dataset** `<user>/noanchor-index-jina-v2` with the Kaggle API, holding the tar, its
+   `.sha256` and the manifest. It needs the secrets `KAGGLE_USERNAME` and `KAGGLE_KEY`.
+5. It waits until the dataset is ready, downloads the tar back and checks its SHA-256.
 
-It stops if the repository is public, because a public repository's releases are public.
+Later Kaggle notebooks attach the dataset and extract the tar once.
+
+**Phase A1 scoring therefore runs on Kaggle (CPU) against that dataset.** This environment cannot reach kaggle.com.
