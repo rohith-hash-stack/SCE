@@ -707,3 +707,102 @@ for `DateTime`. The same prompt goes to every engine and arm. Phase A and B repo
 
 **Reading.** The prompts that needed a hint still read as symptom reports. In the sample, no prompt names code or a
 file.
+
+## 11. The frozen prompt set and Phase A1
+
+### 11.1 Frozen: `harness/experiments/r4/noanchor/frozen_prompts_v1.json` (2026-12-23)
+
+**152 prompts.**
+
+- File sha256 `49bdd6146f49c9db…`; prompt list sha256 `1b4a1c725468e41d…`.
+- Source: Pass 2's merged `generated.jsonl`, sha256 `9b85c5bed528500a…`.
+- Decision, 2026-12-23: no Pass 3, no change to the scrubber after the fact, no hand-written prompts.
+
+**Composition:**
+
+| Split | Tasks |
+|---|---|
+| `prompt_pass` 1 / 2 | 104 / 48 |
+| `banned_hint_shown` true / false | 38 / 114 |
+| Class-word subset (the 12 Pass 2 prompts labelled `exact_symbol`) / the rest | 12 / 140 |
+| Family: bug-fix | 125 |
+| Family: move | 8 |
+| Family: hidden rename | 7 |
+| Family: delete | 7 |
+| Family: signature | 5 |
+
+The class-word subset uses a class's domain words, such as "date and time" for `DateTime`.
+
+**Excluded by the scrubber: 5 tasks.** No prompt was accepted after Pass 1 and Pass 2. Their last violations are
+recorded in the file.
+
+| Task | Last violation |
+|---|---|
+| `bd-signature-05` | names `is_generic` |
+| `bd-signature-06` | names `is_collection` |
+| `p3-hidden-09-na` | the name `name`; backticks |
+| `bf-pydantic-ai-fc9eb310` | every word of `result` |
+| `bf-litestar-6aa278b5` | backticks; a path |
+
+**Not scorable in Phase A1: 2 bug-fixes,** `bf-arrow-016fb9eb` and `bf-sqlglot-43a4a49b`. Their fixes change no
+function (module-level code only), so there is no definition to find. They are reported as not scored, not dropped.
+
+### 11.2 Phase A1 (`harness/experiments/r4/noanchor/phase_a1.py`; `kaggle/noanchor_phase_a1_cell.py`, CPU only)
+
+**Engines,** all over the same chunks (BASELINE's lexical tool's chunks, which are also the dense index's):
+
+| Engine | What it is |
+|---|---|
+| `grep` | prompt content words; distinct-word count, then total count |
+| `bm25` | BASELINE's `semantic_search` |
+| `dense` | the stored index; queries with the official fp32 `onnx/model.onnx` on CPU |
+| `hybrid` | `bm25` + `dense`, RRF k = 60 |
+| `prism_t` | arm T's task packet, `ToolLayer._packet` |
+
+PRISM as-is: arm R has no search beyond `grep`, so its row is `grep`.
+
+**Ranking:** best chunk per file (primary), and by chunk.
+
+**Gold:** each task's anchors at its revision.
+
+**Finding rule:** a chunk finds a definition when it holds the definition's first line, or starts inside it. A class
+header chunk does not count for a method of the class.
+
+**Metrics:** top-1, top-5, MRR, and recall within 4,000 tokens (chunks cut to 60 lines; 4 characters per token).
+
+**Expansion from each engine's own top-1** (never an oracle seed), scored against the all-affected set (every gold
+function present at the revision): recall, precision and size.
+
+| Expansion | Hop 1 | Hop 2 |
+|---|---|---|
+| `plain` | definitions using the seed's name as an identifier | the same from at most 50 hop-1 names |
+| `prism` | `reference_places` resolved rows | the same from at most 50 enclosing definitions |
+| `prism_possible` | resolved rows plus PRISM's `possible` calls | the same |
+
+`prism_possible` is what arm R shows the agent, with the possible calls labelled. The test repository shows why both
+are needed: `clock.shift(...)` on an untyped receiver is only `possible`.
+
+If an engine's top-1 is not a Python definition (a docs or test file, module code), it gets no expansion. It is
+counted as not seeded.
+
+**Paired comparisons:**
+
+- by the rank of the first anchor: better / worse / ties, with an exact sign test;
+- the top-5 difference, with a 95% bootstrap CI resampled within repository.
+
+The pairs: dense vs bm25, hybrid vs bm25, hybrid vs dense, bm25 vs grep, prism_t vs bm25, hybrid vs prism_t.
+
+**Splits:** `prompt_pass`, `banned_hint_shown`, the class-word subset, family.
+
+**Integrity check per start state:** 200 chunk texts are rebuilt from the checkout, and their sha256 compared with
+the index's.
+
+**Not in A1:** the v2 cards (Phase A2), arm `PRISM_GW_U`, the frozen R4 records.
+
+**Expected runtime:**
+
+- about 3 h of PRISM indexing over the start states (median 18.5 s each, 963 s for the slowest pydantic-ai state);
+- plus clones (about 3 min);
+- plus chunk tokenising, heaviest for pydantic-ai: 6 states of about 128k chunks, cached across its states.
+
+**Total: about 4–6 h,** inside one 11.5 h session. The run resumes after a stop.
