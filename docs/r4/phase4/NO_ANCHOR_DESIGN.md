@@ -919,3 +919,133 @@ lead holds.
    U's completeness case, but on 17–22 tasks only.
 6. **`BASE_IDE` (dense) is the strong baseline.** U must at least match it on discovery for Phase B to test
    completeness rather than search.
+
+## 12. Phase A2 preparation (CPU only; `harness/experiments/r4/noanchor/a2_prep.py`; `reports/task_general/phase4/noanchor/a2_prep/`)
+
+### 12.1 The locked A2 baseline: non-test Python source
+
+This is computed from A1's stored top-50 per-file lists, so cards cannot win merely by skipping docs and tests.
+
+- An anchor past the 50th listed file counts as a miss. The number of tasks whose top-5 could not be decided is shown
+  in brackets: at most 2.
+- `hybrid_src` is BM25_src and Dense_src fused by RRF (k = 60).
+- Recall@4K uses the listed chunks' texts at the revision.
+
+**Discovery, 142 tasks:**
+
+| Engine | Top-1 | Top-5 | MRR | Recall@4K |
+|---|---|---|---|---|
+| BM25_src | 0.099 | 0.204 (1) | 0.145 | 0.192 |
+| Dense_src | 0.232 | 0.345 (2) | 0.283 | 0.335 |
+| **BM25_src + Dense_src** | 0.148 | **0.366** | 0.237 | **0.391** |
+| PRISM as-is (arm T) | 0.085 | 0.218 | 0.143 | 0.214 |
+
+Unfiltered A1, for reference: BM25 0.141, dense 0.289, hybrid 0.338.
+
+**Paired, by the rank of the first anchor:**
+
+| Comparison | Better / worse | Sign p | Top-5 difference [95% CI] |
+|---|---|---|---|
+| hybrid_src vs bm25_src | 49 / 15 | < 0.001 | +0.162 [0.09, 0.23] |
+| dense_src vs bm25_src | 49 / 18 | < 0.001 | +0.141 [0.06, 0.23] |
+| hybrid_src vs dense_src | 22 / 36 | 0.087 | +0.021 [−0.04, 0.08] |
+| hybrid_src vs prism_t | 47 / 25 | 0.013 | +0.148 |
+| bm25_src vs prism_t | 21 / 28 | 0.39 | −0.014 |
+
+Fusion puts more anchors in the top 5 than dense alone, but ranks the first anchor lower more often than higher.
+
+**Splits (top-5):**
+
+| Split | BM25_src | Dense_src | hybrid_src | prism_t |
+|---|---|---|---|---|
+| Pass 1 (95) | 0.253 | 0.411 | 0.432 | 0.263 |
+| Pass 2 (47) | 0.106 | 0.213 | 0.234 | 0.128 |
+| Hint shown (37) | 0.081 | 0.189 | 0.216 | 0.108 |
+| Class-word subset (12) | 0.167 | 0.25 | 0.333 | 0.167 |
+| delete (7) | 0.286 | 0.714 | 0.571 | 0.286 |
+| move (8) | 0.125 | 0.625 | 0.75 | 0 |
+| hidden rename (7) | 0 | 0.429 | 0.429 | 0 |
+| signature (5) | 0.2 | 0.4 | 0.4 | 0.2 |
+| bug-fix (115) | 0.217 | 0.296 | 0.322 | 0.243 |
+
+### 12.2 The 10 tasks A1 could not score, tagged for a later class- or file-level score (`unscored_tags.json`)
+
+Every class and file named exists at its revision.
+
+| Level | Tasks | Anchor |
+|---|---|---|
+| Class | `bf-pendulum-21caf68d`, `bf-pendulum-c8068a79` | `Interval` |
+| Class | `bf-sqlglot-eef45a56`, `-0c79658d`, `-70a5027e` | `DorisGenerator` |
+| Class | `bf-sqlglot-fb46cd78` | `SQLiteGenerator` |
+| Class | `bf-marshmallow-2b84b56e` | `_Missing` |
+| File | `bf-arrow-016fb9eb` | `arrow/locales.py` |
+| File | `bf-packaging-f1c57155` | three files |
+| File | `bf-sqlglot-43a4a49b` | three parser files |
+
+### 12.3 The size of a v2 card build (`scope.json`, `card_plan.jsonl.gz`)
+
+**What is counted:** every function and method, nested ones included, in non-test Python source at the frozen tasks'
+revisions.
+
+| Deduplication | Functions |
+|---|---|
+| By (repository, body hash) | **51,000** |
+| By (repository, path, qualified name, body hash) | 56,838 |
+
+The median function count per state: pydantic-ai 19,849, fastmcp 3,953, sqlglot 3,704.
+
+**pydantic-ai alone is 22,650 unique bodies (44%).** It ships several packages: `pydantic_ai_slim` 11.5k,
+`pydantic_ai_harness` 5.2k, `pydantic_ai_pax` 4.1k, `pydantic_clai2` 3.8k.
+
+**Throughput:** the only measured v2 build on Kaggle T4 x2 summarized 555 functions in 615 s, model load and repair
+pass included (`reports/prism_summarize_live`, hono). That is 0.90 functions per second.
+
+**GPU time for the full build: about 15.7 h** (17.5 h by the second count), plus model pull, PRISM indexing for the
+card context, and checkpoints.
+
+- That is **2 Kaggle sessions and more than half a week's 30 GPU-hour quota.**
+- **It is a lower bound.** A v2 card holds context (callers and callees), so its key changes when the context changes,
+  even with an unchanged body. Reusing a summary by body hash is an approximation the build would have to adopt
+  explicitly. The throughput comes from one TypeScript repository.
+
+**A task-stratified pilot does not save much.** The cards must cover every function in each state, so cost follows
+the repositories and states included, not the number of tasks. 53 tasks (all 27 refactors plus 2 bug-fixes per
+repository) would still be 27,464 functions, about 8.5 GPU-h.
+
+**A repository-stratified pilot does:**
+
+| Pilot | Tasks | Functions | GPU-h | Families | Pass 2 / hint / class-word |
+|---|---|---|---|---|---|
+| **P9**: arrow, cattrs, marshmallow, packaging, pendulum, rich, aiohttp, scrapy, sqlglot | **91** of 142 | 12,706 | **about 3.9** (one session) | bug-fix 72, move 8, signature 5, delete 3, hidden rename 3 | 29 / 22 / 9 |
+| P6: the first six only | 59 | 4,166 | about 1.3 | no hidden rename | — |
+
+### 12.4 Recommendation, and the A2 design
+
+**Build the P9 pilot first, as a kill switch, before the full build.**
+
+The pilot needs one GPU session for v2 summaries only. It is the same locked pipeline (`qwen2.5-coder:14b`, v2
+prompts and lint), with the writer of the prompts kept separate.
+
+**Evaluation on the pilot's 91 tasks, each in the same source-only frame as §12.1, against the same chunks:**
+
+| Index | What it ranks |
+|---|---|
+| `BM25(cards)` | the v2 summary of each function |
+| `Dense(cards)` | the v2 summary of each function, with the same jina encoder |
+| **Zero-LLM control** | signature plus docstring of each function, `BM25` and `Dense` (no model, CPU only). It separates "a short natural-language line per function helps" from "the LLM's summary helps" |
+| `hybrid_src + cards` | RRF of BM25_src, Dense_src and Dense(cards), against `hybrid_src` alone |
+| `hybrid_src + docstrings` | the control fused the same way |
+
+All are paired by the rank of the first anchor, with a sign test, a repository-stratified CI, and the Pass 1 / Pass 2
+/ hint / class-word / family splits.
+
+**Kill-switch rule, fixed now, before any card exists:** build the remaining six repositories only if both hold on
+the pilot.
+
+1. `hybrid_src + cards` beats `hybrid_src`: more tasks better than worse, sign p < 0.10, top-5 difference > 0.
+2. It also beats `hybrid_src + docstrings` in the same sense.
+
+Otherwise the cards are not worth about 12 more GPU-hours, and arm U's `prism_search` is BM25 + dense over source.
+
+**The card index plan is kept** (`card_plan.jsonl.gz`: one row per unique function, with the states that hold it).
+A pilot or full build summarizes from it once per body, and the result is reusable in Phase B if the cards pass.
