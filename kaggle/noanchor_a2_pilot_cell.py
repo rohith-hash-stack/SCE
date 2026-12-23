@@ -1,0 +1,309 @@
+# ============================================================
+# NO-ANCHOR TRACK, PHASE A2 PILOT: v2 SUMMARY CARDS ON 9 REPOSITORIES (docs/r4/phase4/NO_ANCHOR_DESIGN.md §13).
+#
+# Step 1 (GPU): the locked v2 pipeline (prism.summaries.pipeline.build_index: v2 cards, qwen2.5-coder:14b-instruct-q8_0,
+#   the v2 prompt, lint and repair), per pilot start state (83 states of arrow, cattrs, marshmallow, packaging,
+#   pendulum, rich, aiohttp, scrapy, sqlglot), non-test source functions only, each card summarized once (an earlier
+#   state's summary for the same card key is imported). ONE Ollama server across both T4s: the 14B q8_0 model is
+#   15.7 GB and does not fit one 15 GB T4, so two independent workers are not possible with the locked model; 2
+#   requests in parallel (as the hono run measured at 0.90 summaries per second).
+# Step 2 (CPU, Ollama stopped): the 91 pilot tasks ranked by bm25_src, dense_src, cards (BM25 and dense), the no-LLM
+#   control (signature + docstring, BM25 and dense; jina-embeddings-v2-base-code fp32 on CPU), and the fusions; Top-1/5/
+#   10/20/50, MRR, recall within 4K tokens; the pre-registered kill switch (combined_cards must beat dense_src,
+#   combined and combined_doc: Top-5 sign test p < 0.10, Top-1 and MRR guardrails).
+# Inputs: the private dataset noanchor-index-jina-v2 (attach it). Outputs (compact) pushed to
+# reports/task_general/phase4/noanchor/a2_pilot/: summaries.jsonl, cards_meta.jsonl.gz, state_functions.jsonl.gz,
+# eval.jsonl, phase_a2_pilot.json, PHASE_A2_PILOT.md, timing.json. Cards stay in /kaggle/working too. A session
+# stopped early continues when the cell is run again (finished states are not summarized again).
+# The 10 tasks Phase A1 could not score are not in the pilot (appendix: a2_prep/unscored_tags.json).
+# Settings: Accelerator GPU T4 x2, Internet ON, secret GITHUB_TOKEN, input dataset noanchor-index-jina-v2.
+# Paste this whole file into ONE cell.
+# ============================================================
+
+import glob
+import gzip
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
+
+# ---------- Config (pinned) ----------
+BRANCH = "feature/option3-contract-axis"
+CODE_COMMIT = "SET_AT_PIN"
+REPO_URL = "https://github.com/rohith-hash-stack/SCE.git"
+EXPECTED_GITHUB_USER = "rohith-hash-stack"
+FROZEN = "harness/experiments/r4/noanchor/frozen_prompts_v1.json"
+FROZEN_SHA = "49bdd6146f49c9dba1055926120c7a32c4e5e7079131051898cf7bb3556a12a2"
+SUMMARIZER = "qwen2.5-coder:14b-instruct-q8_0"
+SUMMARIZER_LAYERS = {"model": "sha256:a77bf7065ecb150e9275d050fc27e5781caea978009e8f0b011f6b40c4ccce40",
+                     "system": "sha256:66b9ea09bd5b7099cbb4fc820f31b575c0366fa439b08245566692c6784e281e",
+                     "template": "sha256:1e65450c30670713aa47fe23e8b9662bdf4065e81cc8e3cbfaa98924fcc0d320"}
+OLLAMA_VERSION = "0.34.0"
+PORT = 11434
+PARALLEL = 2
+MODEL_REPO = "jinaai/jina-embeddings-v2-base-code"
+MODEL_REV = "516f4baf13dec4ddddda8631e019b5737c8bc250"
+EXPECT_STATES, EXPECT_VECTORS = 147, 281819
+PILOT_REPOS = {"arrow": "https://github.com/arrow-py/arrow.git", "cattrs": "https://github.com/python-attrs/cattrs.git",
+               "marshmallow": "https://github.com/marshmallow-code/marshmallow.git",
+               "packaging": "https://github.com/pypa/packaging.git",
+               "pendulum": "https://github.com/sdispater/pendulum.git", "rich": "https://github.com/Textualize/rich.git",
+               "aiohttp": "https://github.com/aio-libs/aiohttp.git", "scrapy": "https://github.com/scrapy/scrapy.git",
+               "sqlglot": "https://github.com/tobymao/sqlglot.git"}
+SESSION_HOURS = 11.5
+STOP_MARGIN_MIN = 45          # leaves time for Step 2 (CPU) in the same session when Step 1 ends late
+CHECKPOINT_STATES = 6
+WORK = "/kaggle/working"
+SCE_DIR = f"{WORK}/SCE"
+PUSH_WT = f"{WORK}/SCE_results"
+RESULTS_PATH = "reports/task_general/phase4/noanchor/a2_pilot"
+CARDS_DIR = f"{WORK}/a2_cards"            # the working copy (kept in the notebook output)
+CLONES = "/tmp/a2/clones"
+MODEL_DIR = "/tmp/a2/model"
+CELL_START = time.time()
+DEADLINE = CELL_START + SESSION_HOURS * 3600 - STOP_MARGIN_MIN * 60
+GIT_ENV = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+OLLAMA_ENV = {"OLLAMA_NUM_PARALLEL": str(PARALLEL), "OLLAMA_FLASH_ATTENTION": "1", "OLLAMA_KV_CACHE_TYPE": "q8_0",
+              "OLLAMA_MAX_LOADED_MODELS": "1"}
+BIG = ("state_functions.jsonl", "cards_meta.jsonl")      # pushed gzipped
+timing = {"cell_start": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(CELL_START))}
+
+
+def mask(text):
+    tok = os.environ.get("GITHUB_TOKEN")
+    return text.replace(tok, "***") if tok else text
+
+
+def run(cmd, cwd=None, check=True, env=None, capture=False):
+    print(f"$ {mask(cmd if isinstance(cmd, str) else ' '.join(cmd))}", flush=True)
+    return subprocess.run(cmd, cwd=cwd, check=check, env=env, shell=isinstance(cmd, str), capture_output=capture,
+                          text=True)
+
+
+def abort(msg):
+    print(f"[ABORT] {msg}", file=sys.stderr, flush=True)
+    raise SystemExit(1)
+
+
+def mark(key, t0):
+    timing[key] = round(time.time() - t0, 1)
+    print(f"[time] {key}: {timing[key]} s", flush=True)
+
+
+def sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for b in iter(lambda: fh.read(1 << 22), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+if CODE_COMMIT == "SET_AT_PIN":
+    abort("this cell is not pinned yet (CODE_COMMIT); it is for review only")
+OUT = os.path.join(SCE_DIR, RESULTS_PATH)
+
+
+def sync_out():
+    """The compact copy for GitHub: small files as they are, the two large ones gzipped."""
+    os.makedirs(OUT, exist_ok=True)
+    for f in os.listdir(CARDS_DIR):
+        src = os.path.join(CARDS_DIR, f)
+        if f in BIG:
+            with open(src, "rb") as a, gzip.open(os.path.join(OUT, f + ".gz"), "wb") as b:
+                shutil.copyfileobj(a, b)
+        elif os.path.isfile(src):
+            shutil.copy(src, os.path.join(OUT, f))
+
+
+def push_results(message, max_attempts=8):
+    sync_out()
+    json.dump(timing, open(os.path.join(OUT, "timing.json"), "w"), indent=1)
+    for attempt in range(max_attempts):
+        run(["git", "fetch", "origin", BRANCH], cwd=SCE_DIR, check=False, env=GIT_ENV)
+        run(["git", "checkout", "-q", "--detach", f"origin/{BRANCH}"], cwd=PUSH_WT, check=True)
+        dst = os.path.join(PUSH_WT, RESULTS_PATH)
+        shutil.rmtree(dst, ignore_errors=True)
+        shutil.copytree(OUT, dst)
+        run(["git", "add", "-f", RESULTS_PATH], cwd=PUSH_WT)
+        if run(["git", "diff", "--cached", "--quiet"], cwd=PUSH_WT, check=False).returncode == 0:
+            return True
+        run(["git", "-c", "user.email=kaggle@local", "-c", "user.name=Kaggle", "commit", "-q", "-m", message],
+            cwd=PUSH_WT, check=True)
+        r = run(["git", "push", "origin", f"HEAD:{BRANCH}"], cwd=PUSH_WT, check=False, capture=True, env=GIT_ENV)
+        if r.returncode == 0:
+            print("[push] ok", flush=True)
+            return True
+        print(f"[push] exit {r.returncode}: {mask((r.stderr or '') + (r.stdout or ''))[-600:]}", flush=True)
+        time.sleep(min(2 ** (attempt + 1), 60))
+    print(f"[push] FAILED - results are still in {CARDS_DIR}", flush=True)
+    return False
+
+
+# ---------- Setup: token, code, resume ----------
+github_token = os.environ.get("GITHUB_TOKEN")
+if not github_token:
+    try:
+        from kaggle_secrets import UserSecretsClient
+        github_token = UserSecretsClient().get_secret("GITHUB_TOKEN")
+    except Exception as exc:
+        abort(f"GITHUB_TOKEN unavailable: {exc}")
+os.environ["GITHUB_TOKEN"] = github_token = github_token.strip()
+who = json.loads(run(["curl", "-s", "-H", f"Authorization: token {github_token}", "https://api.github.com/user"],
+                     capture=True).stdout or "{}")
+if who.get("login") != EXPECTED_GITHUB_USER:
+    abort(f"token is {who.get('login')!r}")
+clone_url = REPO_URL.replace("https://", f"https://x-access-token:{github_token}@")
+shutil.rmtree(SCE_DIR, ignore_errors=True)
+shutil.rmtree(PUSH_WT, ignore_errors=True)
+run(["git", "clone", "-q", "--branch", BRANCH, clone_url, SCE_DIR], check=True, env=GIT_ENV)
+run(["git", "checkout", "-q", "-f", "--detach", CODE_COMMIT], cwd=SCE_DIR, check=True)
+if sha256(os.path.join(SCE_DIR, FROZEN)) != FROZEN_SHA:
+    abort("frozen_prompts_v1.json differs from the pinned file")
+run(["git", "worktree", "add", "-f", "--detach", PUSH_WT, f"origin/{BRANCH}"], cwd=SCE_DIR, check=True)
+os.makedirs(CARDS_DIR, exist_ok=True)
+if not os.path.exists(os.path.join(CARDS_DIR, "summaries.jsonl")) and run(
+        ["git", "cat-file", "-e", f"origin/{BRANCH}:{RESULTS_PATH}/summaries.jsonl"], cwd=SCE_DIR,
+        check=False).returncode == 0:              # a new session: resume from the pushed checkpoint
+    run(f"git archive origin/{BRANCH} {RESULTS_PATH} | tar -x -C {SCE_DIR}", cwd=SCE_DIR, check=True)
+    for f in os.listdir(OUT):
+        src = os.path.join(OUT, f)
+        if f.endswith(".gz") and f[:-3] in BIG:
+            with gzip.open(src, "rb") as a, open(os.path.join(CARDS_DIR, f[:-3]), "wb") as b:
+                shutil.copyfileobj(a, b)
+        elif f in ("summaries.jsonl",):
+            shutil.copy(src, os.path.join(CARDS_DIR, f))
+        elif f == "timing.json":
+            timing["previous_sessions"] = json.load(open(src))
+    print(f"[resume] {sum(1 for _ in open(os.path.join(CARDS_DIR, 'state_functions.jsonl')))} states done", flush=True)
+t0 = time.time()
+run([sys.executable, "-m", "pip", "install", "-q", "-e", ".", "onnxruntime", "tokenizers", "huggingface_hub", "numpy"],
+    cwd=SCE_DIR, check=True)
+sys.path[:0] = [SCE_DIR, os.path.join(SCE_DIR, "src")]
+mark("install_seconds", t0)
+t0 = time.time()
+os.makedirs(CLONES, exist_ok=True)
+for repo, url in PILOT_REPOS.items():
+    if not os.path.isdir(os.path.join(CLONES, repo, ".git")):
+        run(["git", "clone", "-q", url, os.path.join(CLONES, repo)], check=True, env=GIT_ENV)
+mark("clone_seconds", t0)
+
+from harness.experiments.r4.noanchor import phase_a2 as P   # noqa: E402
+
+states_total = sum(len(v) for v in P.pilot_states().values())
+done_states = sum(1 for _ in open(os.path.join(CARDS_DIR, "state_functions.jsonl"))) \
+    if os.path.exists(os.path.join(CARDS_DIR, "state_functions.jsonl")) else 0
+
+# ---------- Step 1: the cards (GPU) ----------
+if done_states < states_total:
+    t0 = time.time()
+    run("apt-get update -qq && apt-get install -y -qq zstd curl", check=False)
+    if shutil.which("zstd") is None:
+        abort("zstd is not installed; it is needed to unpack Ollama")
+    if subprocess.run(["which", "ollama"], capture_output=True).returncode != 0:
+        url = f"https://github.com/ollama/ollama/releases/download/v{OLLAMA_VERSION}/ollama-linux-amd64.tar.zst"
+        tgz = "/tmp/ollama.tar.zst"
+        for attempt in range(6):
+            r = run(["curl", "-fL", "--retry", "3", "--retry-delay", "10", "--connect-timeout", "30", "-C", "-",
+                     "-o", tgz, url], check=False, capture=True)
+            listed = r.returncode == 0 and run(f"zstd -dc {tgz} | tar -t > /dev/null", check=False).returncode == 0
+            print(f"[ollama download] attempt {attempt + 1}: curl exit {r.returncode}; "
+                  f"{'complete' if listed else 'incomplete'}", flush=True)
+            if listed:
+                break
+            if r.returncode in (22, 33, 36) or (r.returncode == 0 and not listed):
+                os.remove(tgz) if os.path.exists(tgz) else None
+            time.sleep(min(20 * 2 ** attempt, 240))
+        else:
+            abort(f"could not download Ollama {OLLAMA_VERSION}")
+        run(f"tar -I zstd -xf {tgz} -C /usr/local", check=True)
+    env = dict(os.environ, OLLAMA_HOST=f"127.0.0.1:{PORT}", CUDA_VISIBLE_DEVICES="0,1", OLLAMA_KEEP_ALIVE="4h",
+               **OLLAMA_ENV)
+    server = subprocess.Popen(["ollama", "serve"], env=env, stdout=open(f"{WORK}/ollama.log", "a"),
+                              stderr=subprocess.STDOUT)
+    for _ in range(60):
+        try:
+            with urllib.request.urlopen(f"http://127.0.0.1:{PORT}/api/version", timeout=2) as r:
+                timing["ollama_server"] = json.loads(r.read()).get("version")
+            break
+        except Exception:
+            time.sleep(2)
+    else:
+        abort("ollama not responding")
+    if timing["ollama_server"] != OLLAMA_VERSION:
+        abort(f"Ollama {timing['ollama_server']!r}, pinned {OLLAMA_VERSION}")
+    first = dict(os.environ, OLLAMA_HOST=f"127.0.0.1:{PORT}")
+    for attempt in range(8):
+        if run(["ollama", "pull", SUMMARIZER], check=False, env=first).returncode == 0:
+            break
+        time.sleep(min(15 * 2 ** attempt, 240))
+    else:
+        abort(f"could not pull {SUMMARIZER}")
+    name, tag = SUMMARIZER.split(":")
+    man = glob.glob(os.path.join(os.path.expanduser("~/.ollama/models"), "manifests", "*", "library", name, tag))
+    layers = {l["mediaType"].rsplit(".", 1)[-1]: l["digest"] for l in json.load(open(man[0]))["layers"]} if man else {}
+    if any(layers.get(k) != v for k, v in SUMMARIZER_LAYERS.items()):
+        abort(f"the pulled {SUMMARIZER} differs from the pinned layers: {layers}")
+    req = urllib.request.Request(f"http://127.0.0.1:{PORT}/api/chat", data=json.dumps(
+        {"model": SUMMARIZER, "messages": [{"role": "user", "content": "Say ok."}], "stream": False}).encode(),
+        headers={"Content-Type": "application/json"})
+    urllib.request.urlopen(req, timeout=900).read()                      # load the model onto both GPUs
+    mark("ollama_and_model_seconds", t0)
+    timing["summarizer"] = {"model": SUMMARIZER, "layers": layers, "parallel": PARALLEL, "gpus": "0,1 (one server)"}
+    t_sum = time.time()
+    while True:
+        r = P.summarize_states(CLONES, CARDS_DIR, [f"http://127.0.0.1:{PORT}"], PARALLEL, deadline=DEADLINE,
+                               max_states=CHECKPOINT_STATES)
+        n_sum = sum(1 for _ in open(os.path.join(CARDS_DIR, "summaries.jsonl")))
+        timing["step1_seconds_this_session"] = round(time.time() - t_sum, 1)
+        timing["summaries"] = n_sum
+        done_states = sum(1 for _ in open(os.path.join(CARDS_DIR, "state_functions.jsonl")))
+        push_results(f"noanchor A2 pilot: cards {done_states}/{states_total} states, {n_sum} summaries "
+                     f"@ {CODE_COMMIT[:8]}")
+        if done_states >= states_total or time.time() > DEADLINE or r.get("states", 0) == 0:
+            break
+    rows = [json.loads(x) for x in open(os.path.join(CARDS_DIR, "state_functions.jsonl"))]
+    timing["summarize_counts"] = {k: sum((x["counts"].get(k) or 0) for x in rows)
+                                  for k in ("functions", "cards", "imported", "summarized", "repaired", "failed")}
+    timing["summaries_per_second"] = round(timing["summarize_counts"]["summarized"] /
+                                           max(timing["step1_seconds_this_session"], 1), 3)
+    server.terminate()
+    if done_states < states_total:
+        push_results(f"noanchor A2 pilot: stopped at {done_states}/{states_total} states @ {CODE_COMMIT[:8]}")
+        abort(f"Step 1 stopped at {done_states}/{states_total} states: run the cell again to continue")
+
+# ---------- Step 2: evaluation (CPU) ----------
+t0 = time.time()
+dirs = sorted({os.path.dirname(m) for m in glob.glob("/kaggle/input/**/manifest.json", recursive=True)
+               if glob.glob(os.path.join(os.path.dirname(m), "*", "vectors.f16.npy"))})
+if len(dirs) != 1:
+    abort(f"attach the dataset noanchor-index-jina-v2 (Add Input -> Datasets); found {dirs}")
+INDEX_DIR = dirs[0]
+man = json.load(open(os.path.join(INDEX_DIR, "manifest.json")))
+n_states = len(glob.glob(os.path.join(INDEX_DIR, "*", "chunks_*.jsonl")))
+n_vec = sum(sum(1 for _ in open(p)) for p in glob.glob(os.path.join(INDEX_DIR, "*", "texts.jsonl")))
+if not man.get("complete") or man["model"]["revision"] != MODEL_REV or (n_states, n_vec) != (EXPECT_STATES,
+                                                                                              EXPECT_VECTORS):
+    abort(f"unexpected index: {n_states} states, {n_vec} vectors, revision {man['model']['revision']}")
+from huggingface_hub import hf_hub_download   # noqa: E402
+
+for fname in ("onnx/model.onnx", "tokenizer.json"):
+    pth = hf_hub_download(MODEL_REPO, fname, revision=MODEL_REV, cache_dir="/tmp/a2/hf")
+    if sha256(pth) != man["model"]["sha256"][fname]:
+        abort(f"{fname} differs from the file the index was built with")
+    os.makedirs(os.path.dirname(os.path.join(MODEL_DIR, fname)), exist_ok=True)
+    shutil.copy(pth, os.path.join(MODEL_DIR, fname))
+from harness.experiments.r4.noanchor.dense_index import Encoder   # noqa: E402
+
+enc = Encoder(os.path.join(MODEL_DIR, "onnx", "model.onnx"), os.path.join(MODEL_DIR, "tokenizer.json"),
+              ["CPUExecutionProvider"], model_file="onnx/model.onnx")
+res = P.evaluate(CLONES, INDEX_DIR, CARDS_DIR, lambda q: enc.encode([q])[0], enc.encode)
+mark("step2_seconds", t0)
+timing["total_seconds"] = round(time.time() - CELL_START, 1)
+ks = res["kill_switch"]
+push_results(f"noanchor A2 pilot: evaluated {res['tasks']} tasks, kill switch {'PASS' if ks['pass'] else 'FAIL'} "
+             f"@ {CODE_COMMIT[:8]}")
+print(open(os.path.join(CARDS_DIR, "PHASE_A2_PILOT.md")).read()[:5000], flush=True)

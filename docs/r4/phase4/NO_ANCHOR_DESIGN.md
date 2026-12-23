@@ -1049,3 +1049,102 @@ Otherwise the cards are not worth about 12 more GPU-hours, and arm U's `prism_se
 
 **The card index plan is kept** (`card_plan.jsonl.gz`: one row per unique function, with the states that hold it).
 A pilot or full build summarizes from it once per body, and the result is reusable in Phase B if the cards pass.
+
+## 13. Phase A2 pilot (`harness/experiments/r4/noanchor/phase_a2.py`; `kaggle/noanchor_a2_pilot_cell.py`)
+
+### 13.1 Top-10, Top-20, Top-50 from A1's stored lists (source only)
+
+**These are lower bounds past Top-10.** A1 kept the first 50 files of each ranking, and after filtering to non-test
+source a median of only 16–18 entries remain. The pilot recomputes them from full rankings.
+
+**142 scored tasks (Top-10 / Top-20 / Top-50):**
+
+| Split | BM25_src | Dense_src | BM25_src + Dense_src | PRISM as-is |
+|---|---|---|---|---|
+| All (142) | 0.246 / 0.268 / 0.275 | 0.387 / 0.423 / 0.423 | 0.444 / 0.486 / 0.514 | 0.268 / 0.303 / 0.359 |
+| Pass 1 (95) | 0.305 / 0.326 / 0.337 | 0.442 / 0.474 / 0.474 | 0.526 / 0.558 / 0.589 | 0.305 / 0.358 / 0.411 |
+| Pass 2 (47) | 0.128 / 0.149 / 0.149 | 0.277 / 0.319 / 0.319 | 0.277 / 0.340 / 0.362 | 0.191 / 0.191 / 0.255 |
+| Hinted (37) | 0.108 / 0.135 / 0.135 | 0.243 / 0.270 / 0.270 | 0.243 / 0.324 / 0.324 | 0.162 / 0.162 / 0.243 |
+| bug-fix (115) | 0.252 / 0.261 / 0.261 | 0.330 / 0.365 / 0.365 | 0.400 / 0.452 / 0.478 | 0.304 / 0.330 / 0.365 |
+| delete (7) | 0.286 / 0.286 / 0.429 | 0.857 / 0.857 / 0.857 | 0.857 / 0.857 / 0.857 | 0.286 / 0.286 / 0.429 |
+| move (8) | 0.375 / 0.500 / 0.500 | 0.750 / 0.750 / 0.750 | 0.750 / 0.750 / 0.750 | 0 / 0.250 / 0.375 |
+| hidden rename (7) | 0 / 0.143 / 0.143 | 0.429 / 0.571 / 0.571 | 0.429 / 0.429 / 0.571 | 0 / 0 / 0.286 |
+| signature (5) | 0.2 / 0.2 / 0.2 | 0.4 / 0.4 / 0.4 | 0.4 / 0.4 / 0.4 | 0.2 / 0.2 / 0.2 |
+
+**91 pilot tasks:**
+
+| Split | BM25_src | Dense_src | BM25_src + Dense_src | PRISM as-is |
+|---|---|---|---|---|
+| All (91) | 0.231 / 0.253 / 0.253 | 0.407 / 0.429 / 0.429 | 0.440 / 0.484 / 0.495 | 0.253 / 0.297 / 0.341 |
+| Pass 1 (62) | 0.274 / 0.290 / 0.290 | 0.452 / 0.468 / 0.468 | 0.500 / 0.532 / 0.548 | 0.258 / 0.323 / 0.355 |
+| Pass 2 (29) | 0.138 / 0.172 / 0.172 | 0.310 / 0.345 / 0.345 | 0.310 / 0.379 / 0.379 | 0.241 / 0.241 / 0.310 |
+| Hinted (22) | 0.136 / 0.182 / 0.182 | 0.273 / 0.318 / 0.318 | 0.273 / 0.364 / 0.364 | 0.227 / 0.227 / 0.318 |
+| bug-fix (72) | 0.222 / 0.236 / 0.236 | 0.347 / 0.375 / 0.375 | 0.389 / 0.444 / 0.458 | 0.292 / 0.319 / 0.361 |
+| delete (3) | 0.333 / 0.333 / 0.333 | 1 / 1 / 1 | 1 / 1 / 1 | 0.333 / 0.333 / 0.333 |
+| move (8) | 0.375 / 0.5 / 0.5 | 0.75 / 0.75 / 0.75 | 0.75 / 0.75 / 0.75 | 0 / 0.25 / 0.375 |
+| hidden rename (3) | 0 / 0 / 0 | 0.333 / 0.333 / 0.333 | 0.333 / 0.333 / 0.333 | 0 / 0 / 0 |
+| signature (5) | 0.2 / 0.2 / 0.2 | 0.4 / 0.4 / 0.4 | 0.4 / 0.4 / 0.4 | 0.2 / 0.2 / 0.2 |
+
+### 13.2 The pilot
+
+**Tasks:** the 91 scored tasks in arrow, cattrs, marshmallow, packaging, pendulum, rich, aiohttp, scrapy and sqlglot,
+on **83 start states**. The 10 tasks A1 could not score are not in it; their class- and file-level tags are an appendix
+(`a2_prep/unscored_tags.json`).
+
+**Cards.** The locked v2 pipeline, unchanged (`build_index`):
+
+- per state, the non-test source functions (`only`);
+- every card key an earlier state already summarized is imported (`from_cache`), so each card is summarized once;
+- the next state is indexed (CPU) while the current one is summarized (GPU).
+
+A v2 card is the function's qualified name, scope, decorators, signature, direct callees and callers, raises and
+docstring. It contains no body. Its key is a hash of that text, so a function whose callers changed gets a new key.
+Card keys are identical with and without the tagging stage (checked on cattrs), so states are indexed with `tag=False`.
+
+**GPUs.** One Ollama server across both T4s, with 2 requests in parallel:
+
+- `qwen2.5-coder:14b-instruct-q8_0` is 15.7 GB and does not fit one 15 GB T4, so two independent workers (one per GPU)
+  are not possible with the locked model.
+- The earlier hono run used this setup, 1 server on GPUs 0 and 1 with 2 requests in parallel. That is where its 0.90
+  summaries per second come from.
+
+**Rankings** (best chunk per file, source only, on the dense index's chunks):
+
+| Engine | What it ranks |
+|---|---|
+| `bm25_src`, `dense_src` | the code, as §12.1 |
+| `bm25_cards`, `dense_cards` | each function's v2 summary |
+| `bm25_doc`, `dense_doc` | **no-LLM control**: each function's signature and docstring (the card's own lines), with the same jina encoder (fp32, CPU) |
+
+A function ranking becomes a chunk ranking: each chunk takes the best score of the functions it holds.
+
+**Fusions** (RRF, k = 60):
+
+| Fusion | Lists fused |
+|---|---|
+| `combined` | `bm25_src` + `dense_src` |
+| `combined_doc` | + `bm25_doc` + `dense_doc` |
+| `dense_cards_fused` ("Dense_src + cards") | `dense_src` + `bm25_cards` + `dense_cards` |
+| `combined_cards` | `bm25_src` + `dense_src` + `bm25_cards` + `dense_cards` |
+
+Cards and the control enter the fusions in the same way. **Metrics:** Top-1/5/10/20/50, MRR and recall@4K, with the
+same splits as before.
+
+### 13.3 Pre-registered kill switch (fixed 2026-12-23, before any card exists; `phase_a2.KILL_SWITCH`)
+
+On the 91 pilot tasks, `combined_cards` is compared separately with each of **`dense_src`, `combined` and
+`combined_doc`**.
+
+- **Primary, Top-5.** Per task: a hit in the top 5 or not. `combined_cards` must have more tasks where only it hits
+  than where only the comparator hits, with a two-sided exact sign test p < 0.10.
+- **Guardrails.** Its Top-1 rate and its MRR must not be lower than the comparator's by more than 0.02.
+
+**Decision:**
+
+- Pass against all three: summarize the other 6 repositories.
+- Fail against any: stop. Arm U's `prism_search` is BM25 + dense over source.
+
+`dense_cards_fused` and the standalone card and control rankings are reported but decide nothing.
+
+**Why Top-5 and not recall@4K:** Top-5 was the primary in A1 and §12. Recall@4K depends on chunk sizes, so it would
+reward short functions.
