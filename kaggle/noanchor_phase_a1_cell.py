@@ -31,11 +31,11 @@ import time
 
 # ---------- Config (pinned) ----------
 BRANCH = "feature/option3-contract-axis"
-CODE_COMMIT = "SET_AT_PIN"
+CODE_COMMIT = "63028d62859088ded0ff24f46206463a7d330056"
 REPO_URL = "https://github.com/rohith-hash-stack/SCE.git"
 EXPECTED_GITHUB_USER = "rohith-hash-stack"
 FROZEN = "harness/experiments/r4/noanchor/frozen_prompts_v1.json"
-FROZEN_SHA = "SET_AT_PIN"
+FROZEN_SHA = "49bdd6146f49c9dba1055926120c7a32c4e5e7079131051898cf7bb3556a12a2"
 INDEX_TAR = "noanchor_index_516f4baf.tar"
 INDEX_TAR_SHA = "f30c77a3826000954f0fc65dec06ecb9c3924679496c4fdb3dcde5c481071b24"
 MODEL_REPO = "jinaai/jina-embeddings-v2-base-code"
