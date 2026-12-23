@@ -33,7 +33,7 @@ import urllib.request
 
 # ---------- Config (pinned) ----------
 BRANCH = "feature/option3-contract-axis"
-CODE_COMMIT = "SET_AT_PIN"
+CODE_COMMIT = "b25bacf60b8d074549ce3c13f3cc1f636ff0d416"
 REPO_URL = "https://github.com/rohith-hash-stack/SCE.git"
 EXPECTED_GITHUB_USER = "rohith-hash-stack"
 FROZEN = "harness/experiments/r4/noanchor/frozen_prompts_v1.json"
