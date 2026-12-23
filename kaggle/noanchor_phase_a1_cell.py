@@ -161,18 +161,46 @@ mark("install_seconds", t0)
 
 # ---------- The index (the private dataset), checked ----------
 t0 = time.time()
+EXPECT_STATES, EXPECT_VECTORS = 147, 281819
 tars = glob.glob(f"/kaggle/input/**/{INDEX_TAR}", recursive=True)
-if len(tars) != 1:
-    abort(f"attach the dataset noanchor-index-jina-v2 (Add Input -> Datasets); found {tars}")
-if sha256(tars[0]) != INDEX_TAR_SHA:
-    abort(f"{INDEX_TAR} differs from the uploaded archive (sha256)")
-if not os.path.exists(os.path.join(INDEX_DIR, "manifest.json")):
-    os.makedirs(os.path.dirname(INDEX_DIR), exist_ok=True)
-    with tarfile.open(tars[0]) as tf:
-        tf.extractall(os.path.dirname(INDEX_DIR))
+# Kaggle unpacks an uploaded .tar into a folder: the index is then the folder holding manifest.json and the
+# per-repository vectors (used in place, read-only)
+dirs = sorted({os.path.dirname(m) for m in glob.glob("/kaggle/input/**/manifest.json", recursive=True)
+               if glob.glob(os.path.join(os.path.dirname(m), "*", "vectors.f16.npy"))})
+if tars:
+    if sha256(tars[0]) != INDEX_TAR_SHA:
+        abort(f"{INDEX_TAR} differs from the uploaded archive (sha256)")
+    if not os.path.exists(os.path.join(INDEX_DIR, "manifest.json")):
+        os.makedirs(os.path.dirname(INDEX_DIR), exist_ok=True)
+        with tarfile.open(tars[0]) as tf:
+            tf.extractall(os.path.dirname(INDEX_DIR))
+    timing["index_source"] = {"tar": tars[0], "sha256_checked": True}
+elif len(dirs) == 1:
+    INDEX_DIR = dirs[0]
+    timing["index_source"] = {"folder": INDEX_DIR, "sha256_checked": False,
+                              "why": "Kaggle unpacked the uploaded tar; checked by manifest and counts instead"}
+else:
+    abort(f"attach the dataset noanchor-index-jina-v2 (Add Input -> Datasets); found tars {tars}, folders {dirs}")
 man = json.load(open(os.path.join(INDEX_DIR, "manifest.json")))
 if not man.get("complete") or man["model"]["revision"] != MODEL_REV:
     abort(f"unexpected index manifest: complete {man.get('complete')}, revision {man['model']['revision']}")
+n_states = len(glob.glob(os.path.join(INDEX_DIR, "*", "chunks_*.jsonl")))
+n_vectors = 0
+for d in sorted(glob.glob(os.path.join(INDEX_DIR, "*", "texts.jsonl"))):
+    with open(d) as fh:
+        rows = sum(1 for _ in fh)
+    vec = os.path.join(os.path.dirname(d), "vectors.f16.npy")
+    import numpy as np                                  # noqa: E402
+    if np.load(vec, mmap_mode="r").shape != (rows, 768):
+        abort(f"{vec} does not match its texts.jsonl ({rows} rows)")
+    n_vectors += rows
+top = [m for m in glob.glob("/kaggle/input/**/manifest.json", recursive=True)
+       if os.path.dirname(m) != INDEX_DIR and not glob.glob(os.path.join(os.path.dirname(m), "*", "vectors.f16.npy"))]
+same_top = all(json.load(open(m)) == man for m in top)
+timing["index_check"] = {"states": n_states, "vectors": n_vectors, "dataset_manifest_matches": same_top}
+print(f"[index] {INDEX_DIR}: {timing['index_check']}", flush=True)
+if n_states != EXPECT_STATES or n_vectors != EXPECT_VECTORS or not same_top:
+    abort(f"the attached index differs from the one built: {timing['index_check']}")
 mark("index_extract_seconds", t0)
 
 # ---------- The query encoder: the official fp32 ONNX file at the index's revision ----------
