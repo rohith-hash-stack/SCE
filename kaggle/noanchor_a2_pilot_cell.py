@@ -18,6 +18,7 @@
 # stays in /kaggle/working/a2_cards. A session stopped early continues when the cell is run again.
 # The 10 tasks Phase A1 could not score are not in the pilot (appendix: a2_prep/unscored_tags.json).
 # Settings: Accelerator GPU T4 x2, Internet ON, secret GITHUB_TOKEN, input dataset noanchor-index-jina-v2.
+# Expected: 13,888 cards / 0.90 per second = about 4.3 h of GPU, about 5 h in all (§13.4); one session.
 # Paste this whole file into ONE cell.
 # ============================================================
 
@@ -34,7 +35,7 @@ import urllib.request
 
 # ---------- Config (pinned) ----------
 BRANCH = "feature/option3-contract-axis"
-CODE_COMMIT = "b25bacf60b8d074549ce3c13f3cc1f636ff0d416"
+CODE_COMMIT = "a8f16aa62c20d713e7605398b401445b48053b69"
 REPO_URL = "https://github.com/rohith-hash-stack/SCE.git"
 EXPECTED_GITHUB_USER = "rohith-hash-stack"
 FROZEN = "harness/experiments/r4/noanchor/frozen_prompts_v1.json"
@@ -63,7 +64,10 @@ SCE_DIR = f"{WORK}/SCE"
 PUSH_WT = f"{WORK}/SCE_results"
 RESULTS_PATH = "reports/task_general/phase4/noanchor/a2_pilot/run"
 TABLE_PATH = "reports/task_general/phase4/noanchor/a2_pilot/table"
-TABLE_SHA = "SET_AT_PIN"                  # {file: sha256} of the committed card table
+TABLE_SHA = {                             # sha256 of the committed card table (13,888 unique v2 card keys)
+    "cards.jsonl.gz": "05f415f8a691a49a4c2265c88d095d5f69d557a38b5fa532a77a9ec0b49f2f41",
+    "cards_meta.jsonl.gz": "2be9dd23308a1888c5caf812d42467592352f1944f539bb1e5c6d0a3c1acf480",
+    "state_functions.jsonl.gz": "e806d7e948c64c926165ac82ad1702ff3e18c875dba99d7ce1fb55933dff4ccd"}
 CARDS_DIR = f"{WORK}/a2_cards"            # the working copy (kept in the notebook output)
 CLONES = "/tmp/a2/clones"
 MODEL_DIR = "/tmp/a2/model"
