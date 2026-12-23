@@ -806,3 +806,116 @@ the index's.
 - plus chunk tokenising, heaviest for pydantic-ai: 6 states of about 128k chunks, cached across its states.
 
 **Total: about 4–6 h,** inside one 11.5 h session. The run resumes after a stop.
+
+### 11.3 Phase A1 results (2026-12-23, code `63028d62`; `reports/task_general/phase4/noanchor/phase_a1/`)
+
+**Run.** One CPU session, 3 h 40 min; PRISM indexing took 3.25 h of it.
+
+- The index came from Kaggle's unpacked dataset folder. It checked out: 147 states, 281,819 vectors, the dataset
+  manifest identical.
+- Chunk-text check: 0 mismatches in any of the 152 states.
+
+**Scored: 142 of 152.** 10 have no anchor at their revision:
+
+- 2 change only module-level code.
+- 8 have only gold functions that the fix itself added: sqlglot `DorisGenerator` methods and
+  `SQLiteGenerator.extract_sql`, pendulum `Interval.__ne__` / `__deepcopy__`, marshmallow `_Missing.__len__`,
+  packaging pickle helpers.
+- Pre-registration did not anticipate those 8. A class- or file-level anchor would be a possible later secondary,
+  not run here.
+
+**Discovery (best chunk per file, 142 tasks):**
+
+| Engine | Top-1 | Top-5 | MRR | Recall@4K |
+|---|---|---|---|---|
+| grep (= arm R) | 0.014 | 0.070 | 0.049 | 0.054 |
+| bm25 | 0.063 | 0.141 | 0.097 | 0.142 |
+| dense | 0.155 | 0.289 | 0.214 | 0.305 |
+| **hybrid** | 0.127 | **0.338** | 0.210 | **0.317** |
+| prism_t (arm T) | 0.085 | 0.218 | 0.144 | 0.215 |
+
+**Paired, by the rank of the first anchor:**
+
+| Comparison | Better / worse | Sign p | Top-5 difference [95% CI] |
+|---|---|---|---|
+| dense vs bm25 | 52 / 28 | 0.0097 | +0.148 [0.07, 0.23] |
+| hybrid vs bm25 | 56 / 14 | < 0.001 | +0.197 [0.14, 0.26] |
+| hybrid vs dense | 36 / 27 | 0.31 | +0.049 [−0.02, 0.12] |
+| prism_t vs bm25 | 43 / 19 | 0.003 | +0.077 |
+| hybrid vs prism_t | 43 / 28 | 0.10 | +0.120 [0.05, 0.19] |
+
+**Why the lexical engines miss: they rank docs and tests first.**
+
+- BM25's top-1 is a docs file (`.md` or `.rst`) in 70 of 142 tasks; grep's in 76.
+- Dense's top-1 is a test file in 76 of 142.
+- Plain-English prompts match prose and tests. Arm T's packet leaves test files out, and BASELINE's `semantic_search`
+  does not.
+
+**Exploratory, post hoc** (decides nothing): the same rankings filtered to non-test Python source, from the stored
+top-50 lists.
+
+| Engine | Top-1 | Top-5 |
+|---|---|---|
+| grep | 0.035 | 0.162 |
+| bm25 | 0.099 | 0.204 |
+| dense | 0.232 | 0.345 |
+| hybrid | 0.246 | 0.373 |
+| prism_t | 0.085 | 0.218 |
+
+So T's lead over BM25 is mostly its test and docs filter: at equal filtering, BM25 0.204 against T 0.218. Dense's
+lead holds.
+
+**Splits (top-5):**
+
+| Split | grep | bm25 | dense | hybrid | prism_t |
+|---|---|---|---|---|---|
+| Pass 1 (95) | 0.095 | 0.179 | 0.337 | 0.411 | 0.263 |
+| Pass 2 (47) | 0.021 | 0.064 | 0.191 | 0.191 | 0.128 |
+| Hint shown (37) | 0.027 | 0.027 | 0.162 | 0.162 | 0.108 |
+| No hint shown (105) | 0.086 | 0.181 | 0.333 | 0.400 | 0.257 |
+| Class-word subset (12) | 0 | 0.083 | 0.250 | 0.250 | 0.167 |
+| The rest (130) | 0.077 | 0.146 | 0.292 | 0.346 | 0.223 |
+
+- **Pass 2 and hinted prompts are harder for every engine.** Lexical engines collapse on them (bm25 0.027 when the
+  hint was shown). Dense degrades least.
+- This is partly selection: these are the tasks whose natural description used the code's names.
+- **The class-word subset shows no lexical inflation:** bm25 0.083 there, against 0.146 on the rest.
+
+**By family (top-5; small n outside bug-fix):**
+
+| Family | Best engines |
+|---|---|
+| bug-fix (115) | hybrid 0.313, prism_t 0.243, dense 0.235, bm25 0.148 |
+| delete (7) | dense 0.571, hybrid 0.571, bm25 0.286, prism_t 0.286 |
+| move (8) | dense 0.625, hybrid 0.5; bm25 0.125; grep and prism_t 0 |
+| hidden rename (7) | dense 0.429, hybrid 0.286; bm25 and prism_t 0 |
+| signature (5) | dense 0.4, hybrid 0.4, prism_t 0.2, bm25 0 |
+
+**Expansion from each engine's own top-1.**
+
+- **Recall over all tasks is low** (0.04–0.26), because the seed is rarely an anchor: grep 2, bm25 9, dense 22,
+  hybrid 17 and prism_t 12 of 142.
+- **Where the seed is an anchor** (small n):
+
+  | Seed engine (n) | plain recall / precision | PRISM resolved recall / precision | PRISM + possible recall / precision |
+  |---|---|---|---|
+  | dense (22) | 0.77 / 0.11 | 0.71 / 0.28 | 0.71 / 0.26 |
+  | hybrid (17) | 0.83 / 0.11 | 0.75 / 0.29 | 0.79 / 0.22 |
+
+  The name-based graph reaches slightly more of the affected set. PRISM's references are about 2.5 times as precise.
+  PRISM's `possible` calls add little.
+
+**Reading (against §4's rule).**
+
+1. **Discovery, not propagation, is the bottleneck.** No engine puts an anchor in the top 5 for more than about a
+   third of the tasks.
+2. **Dense embeddings beat lexical search** (p = 0.01). BM25 + dense is best overall, but not significantly better
+   than dense alone.
+3. **PRISM as-is does not discover from plain English.** R is grep, the worst engine. T beats raw BM25 mainly through
+   its source-only filter.
+4. **The components that beat `CLI-bm25` are dense and hybrid,** so a `prism_search` for arm U would start from
+   BM25 + dense over non-test source. A2 will show whether the v2 cards add anything on top.
+5. **Once the anchor is found, PRISM's expansion trades a little recall for much higher precision.** That supports
+   U's completeness case, but on 17–22 tasks only.
+6. **`BASE_IDE` (dense) is the strong baseline.** U must at least match it on discovery for Phase B to test
+   completeness rather than search.
