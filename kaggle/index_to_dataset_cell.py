@@ -11,8 +11,9 @@
 # unless NEW_VERSION is set.
 # Later notebooks: Add Input -> Datasets -> DATASET_SLUG; extract once with
 #   tar -xf /kaggle/input/<slug>/noanchor_index_516f4baf.tar -C /kaggle/working
-# Settings: Accelerator None (CPU), Internet ON, secrets KAGGLE_USERNAME and KAGGLE_KEY (Kaggle -> Settings ->
-# API -> Create New Token gives both), the first run's output attached as an input. Paste this file into ONE cell.
+# Settings: Accelerator None (CPU), Internet ON, the first run's output attached as an input, and secrets
+# KAGGLE_USERNAME plus either KAGGLE_API_TOKEN (a new KGAT_ token from Settings -> API -> Create New Token) or
+# KAGGLE_KEY (a legacy 32-character key). Paste this file into ONE cell.
 # ============================================================
 
 import glob
@@ -53,31 +54,54 @@ def kaggle(*args, check=True):
     r = subprocess.run(["kaggle", *args], capture_output=True, text=True)
     out = (r.stdout + r.stderr).strip()
     print(f"$ kaggle {' '.join(args)}\n{out[-1500:]}", flush=True)
-    failed = r.returncode != 0 or re.search(r"\b(40[0-9]|50[0-9]) Client Error|\b40[0-9] |error", out, re.I)
-    if "403" in out and "Forbidden" in out:              # never retried: the account or the token is wrong
-        abort(f"Kaggle refused the request (403) for {args[:3]}: check that KAGGLE_USERNAME is your exact "
-              f"username and KAGGLE_KEY its current key (Settings -> API -> Create New Token)")
-    if check and failed:
-        abort(f"kaggle {args[0]} {args[1] if len(args) > 1 else ''} failed (exit {r.returncode})")
-    r.failed = bool(failed)
+    r.out = out
+    r.failed = r.returncode != 0 or bool(re.search(r"\b[45][0-9][0-9] Client Error|\b[45][0-9][0-9] Server Error|"
+                                                   r"^error|\berror:", out, re.I | re.M))
+    if check and r.failed:
+        abort(f"kaggle {' '.join(args[:2])} failed (exit {r.returncode}); see the output above")
     return r
 
 
 # ---------- credentials ----------
-for key in ("KAGGLE_USERNAME", "KAGGLE_KEY"):
-    if not os.environ.get(key):
-        try:
-            from kaggle_secrets import UserSecretsClient
-            os.environ[key] = UserSecretsClient().get_secret(key)
-        except Exception as exc:
-            abort(f"secret {key} unavailable: {exc}")
-    os.environ[key] = os.environ[key].strip()           # a pasted secret can carry spaces or a newline
-user = os.environ["KAGGLE_USERNAME"]
-if not re.fullmatch(r"[A-Za-z0-9_-]{3,}", user):
+# Two kinds of Kaggle credentials (Settings -> API): a new API token (starts with KGAT_; the CLI reads it from
+# KAGGLE_API_TOKEN) or a legacy key (32 hex characters, with KAGGLE_USERNAME and KAGGLE_KEY, as in kaggle.json).
+# The token may be saved as a secret named KAGGLE_API_TOKEN or KAGGLE_KEY; both are accepted.
+def secret(key):
+    if os.environ.get(key):
+        return os.environ[key].strip()
+    try:
+        from kaggle_secrets import UserSecretsClient
+        return (UserSecretsClient().get_secret(key) or "").strip()
+    except Exception:
+        return ""
+
+
+user = secret("KAGGLE_USERNAME")
+token = secret("KAGGLE_API_TOKEN") or secret("KAGGLE_KEY")
+if not re.fullmatch(r"[A-Za-z0-9_-]{3,}", user or ""):
     abort(f"KAGGLE_USERNAME {user!r} does not look like a Kaggle username")
-if not re.fullmatch(r"[0-9a-fA-F]{32}|KGAT_[A-Za-z0-9_-]+", os.environ["KAGGLE_KEY"]):
-    print("[warn] KAGGLE_KEY does not look like a Kaggle API key (32 hex characters)", flush=True)
+if not token:
+    abort("no Kaggle credential: add a secret KAGGLE_API_TOKEN (a KGAT_ token) or KAGGLE_KEY (a legacy key)")
+for k in ("KAGGLE_KEY", "KAGGLE_API_TOKEN"):
+    os.environ.pop(k, None)
+os.environ["KAGGLE_USERNAME"] = user
+if token.startswith("KGAT_"):
+    os.environ["KAGGLE_API_TOKEN"] = token
+    kind = "API token (KGAT_)"
+elif re.fullmatch(r"[0-9a-fA-F]{32}", token):
+    os.environ["KAGGLE_KEY"] = token
+    kind = "legacy key"
+else:
+    abort("the Kaggle credential is neither a KGAT_ API token nor a 32-character legacy key")
+for f in glob.glob(os.path.expanduser("~/.kaggle/*.json")) + glob.glob(os.path.expanduser("~/.config/kaggle/*.json")):
+    print(f"[warn] a credentials file {f} exists and may take precedence; it is moved aside", flush=True)
+    os.replace(f, f + ".unused")
 subprocess.run([sys.executable, "-m", "pip", "install", "-q", "-U", "kaggle"], check=True)   # 2.0.2 is outdated
+print(f"[credentials] user {user}, {kind}", flush=True)
+mine = kaggle("datasets", "list", "--mine", "--csv", "-s", DATASET_SLUG, check=False)
+if mine.failed:
+    abort(f"Kaggle refused an authenticated listing of your own datasets with this {kind}: the credential is "
+          f"wrong, expired or for another account (create a new one under Settings -> API and save it as a secret)")
 ref = f"{user}/{DATASET_SLUG}"
 
 # ---------- the index, checked ----------
@@ -121,22 +145,20 @@ json.dump({"title": DATASET_TITLE, "id": ref, "licenses": [{"name": "other"}],
           open(os.path.join(STAGE, "dataset-metadata.json"), "w"), indent=1)
 
 # ---------- the private dataset ----------
-exists = not kaggle("datasets", "status", ref, check=False).failed
+exists = any(line.split(",")[0].strip().lower() == ref.lower() for line in mine.out.splitlines())
 if not exists:
     kaggle("datasets", "create", "-p", STAGE)              # private unless --public is given
 elif NEW_VERSION:
     kaggle("datasets", "version", "-p", STAGE, "-m", f"{name} sha256 {digest}")
 else:
     print(f"[dataset] {ref} exists; checking it (set NEW_VERSION = True to replace it)", flush=True)
-for _ in range(60):                                       # Kaggle processes the upload before it can be read
-    r = kaggle("datasets", "status", ref, check=False)
-    if "ready" in (r.stdout + r.stderr).lower():
+for _ in range(60):                                       # Kaggle processes the upload before it can be read;
+    r = kaggle("datasets", "status", ref, check=False)    # 403/404 until then mean "not visible yet"
+    if "ready" in r.out.lower():
         break
-    if "error" in (r.stdout + r.stderr).lower() and "not found" not in (r.stdout + r.stderr).lower():
-        abort(f"Kaggle reports an error for {ref}; see the output above")
     time.sleep(20)
 else:
-    abort(f"{ref} did not become ready in 20 minutes; check it on kaggle.com")
+    abort(f"{ref} did not become ready in 20 minutes; check Your Work -> Datasets on kaggle.com")
 
 # ---------- verify: download the tar back ----------
 back = "/tmp/dataset_check"

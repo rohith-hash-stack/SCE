@@ -656,3 +656,54 @@ repository is public, and it was replaced.
 Later Kaggle notebooks attach the dataset and extract the tar once.
 
 **Phase A1 scoring therefore runs on Kaggle (CPU) against that dataset.** This environment cannot reach kaggle.com.
+
+### 10.1 Pass 2 results (2026-12-22, code `dcef324f`)
+
+**Session.** 32 min in total: Ollama 54 s, pull 149 s, first load 123 s, the 53 tasks 26.5 min (median 28.3 s per
+task).
+
+**Accepted: 48 / 53**, so **152 / 157 in total**.
+
+| Accepted on | Tasks |
+|---|---|
+| Try 1 (Pass 1's request, under the relaxed rule) | 10 |
+| Try 2, with the banned-word hint | 31 |
+| Try 3, with the banned-word hint | 7 |
+
+38 of the 48 accepted prompts saw the hint.
+
+**Checks run locally:**
+
+- The 104 Pass 1 rows are identical, apart from `prompt_pass: 1`.
+- Every one of the 152 accepted prompts passes its scrubber again: Pass 1's rule for Pass 1, the relaxed rule for
+  Pass 2.
+
+**Still rejected (5):**
+
+| Task | Violation |
+|---|---|
+| p3-hidden-09-na | the name `name`; backticks |
+| bd-signature-05 | names `is_generic` |
+| bd-signature-06 | names `is_collection` |
+| bf-pydantic-ai-fc9eb310 | every word of `result` |
+| bf-litestar-6aa278b5 | backticks; a path |
+
+**Accepted per family:**
+
+| Family | Accepted / total |
+|---|---|
+| bug-fix | 125 / 127 |
+| delete | 7 / 7 |
+| move | 8 / 8 |
+| hidden rename | 7 / 8 |
+| signature | 5 / 7 |
+
+**Accepted per repository:** sqlglot 16, aiohttp 15, packaging 15, fastmcp 14, instructor 14, cattrs 14,
+pendulum 13, marshmallow 13, litestar 11, scrapy 6, pydantic-ai 5, rich 5, werkzeug 4, arrow 4, pydantic 2.
+
+**Caveat on hint labels.** Under the name-hint classifier, 12 of the 48 Pass 2 prompts are `exact_symbol`:
+partial 14, none 22. These use a class name's domain words, which the relaxed rule allows, such as "date and time"
+for `DateTime`. The same prompt goes to every engine and arm. Phase A and B report results split by this label.
+
+**Reading.** The prompts that needed a hint still read as symptom reports. In the sample, no prompt names code or a
+file.
