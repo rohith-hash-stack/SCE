@@ -125,3 +125,87 @@ def test_summarize_states_dedupes_by_card_key_and_resumes(tmp_path, monkeypatch)
     assert {m["key"] for m in meta} == keys1 | keys2
     n = len(calls)
     assert P.summarize_states(str(clones), str(out), [url], 2, log=lambda m: None).get("states", 0) == 0 and len(calls) == n
+
+
+def test_card_table_then_summarize_cards(tmp_path, monkeypatch):
+    """The Kaggle path: the card table on CPU (one key per unique card), then the locked steps over it, resumable."""
+    import http.server
+    import re
+    import threading
+    from tests.test_noanchor_phase_a1 import FILES
+    calls = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            names = re.findall(r"Qualified Name: (\S+)", body["messages"][-1]["content"])
+            calls.append(len(names))
+            ans = {q: "Moves a stored value forward by a chosen amount for its callers." for q in names}
+            out = json.dumps({"message": {"content": json.dumps(ans)}}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(out)))
+            self.end_headers()
+            self.wfile.write(out)
+
+        def log_message(self, *a):
+            pass
+    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    clones = tmp_path / "clones"
+    r = clones / "tiny"
+    r.mkdir(parents=True)
+    git = lambda *a: subprocess.run(["git", "-C", str(r), *a], check=True, capture_output=True, text=True)  # noqa
+    git("init", "-q")
+    for f, t in FILES.items():
+        (r / f).parent.mkdir(parents=True, exist_ok=True)
+        (r / f).write_text(t)
+    git("add", ".")
+    git("-c", "user.email=x@y", "-c", "user.name=x", "commit", "-qm", "1")
+    rev1 = git("rev-parse", "HEAD").stdout.strip()
+    (r / "pkg/net.py").write_text("def fetch(url, timeout=5):\n    # download a page\n    return url\n")
+    git("-c", "user.email=x@y", "-c", "user.name=x", "commit", "-qam", "2")
+    rev2 = git("rev-parse", "HEAD").stdout.strip()
+    monkeypatch.setattr(P, "pilot_states", lambda: {"tiny": [rev1, rev2]})
+    table = tmp_path / "table"
+    res = P.card_table(str(clones), str(table), procs=1)
+    states = [json.loads(x) for x in open(table / "state_functions.jsonl")]
+    k1, k2 = ({f[4] for f in s["functions"]} for s in states)
+    assert res["unique_card_keys"] == len(k1 | k2) and len(k1 & k2) > 0 and k2 - k1
+    url = f"http://127.0.0.1:{srv.server_address[1]}"
+    out = tmp_path / "run"
+    a = P.summarize_cards(str(table), str(out), [url], 2, log=lambda m: None, max_batches=0)
+    assert a["done"] == 0
+    b = P.summarize_cards(str(table), str(out), [url], 2, log=lambda m: None)
+    rows = [json.loads(x) for x in open(out / "summaries.jsonl")]
+    assert b["done"] == len(rows) == res["unique_card_keys"] and not any(x.get("failed") for x in rows)
+    n = len(calls)
+    assert P.summarize_cards(str(table), str(out), [url], 2, log=lambda m: None)["done"] == len(rows)
+    assert len(calls) == n                                           # resumed: no card sent twice
+    srv.shutdown()
+
+
+def test_evaluate_reads_the_card_table_end_to_end(repo, tmp_path, monkeypatch):  # noqa: F811
+    """Step 2 of the cell: the committed card table + summaries.jsonl + the dense index -> eval.jsonl, the tables and
+    the kill switch, in the one directory the cell uses."""
+    from tests.test_noanchor_phase_a1 import _task
+    clones, idx, rev = repo
+    monkeypatch.setattr(P, "pilot_states", lambda: {"tiny": [rev]})
+    d = tmp_path / "cards"
+    res = P.card_table(str(clones), str(d), procs=1)
+    cards = [json.loads(x) for x in open(d / "cards.jsonl")]
+    assert len(cards) == res["unique_card_keys"] > 0
+    with open(d / "summaries.jsonl", "w") as fh:
+        for i, c in enumerate(cards):
+            s = ("Adjusts a wall clock reading when summer time begins or ends." if c["qname"].endswith("Clock.shift")
+                 else "Helper.")
+            fh.write(json.dumps({"key": c["key"], "summary": s} if i else {"key": c["key"], "summary": "",
+                                                                             "failed": True}) + "\n")
+    task = _task(1, "the reading is off once summer begins", ["pkg/clock.py::Clock.shift"], parent=rev)
+    monkeypatch.setattr(P, "pilot_tasks", lambda: [task])
+    out = P.evaluate(str(clones), str(idx), str(d), _vec, _encode_many, log=lambda m: None)
+    rows = [json.loads(x) for x in open(d / "eval.jsonl")]
+    assert out["tasks"] == len(rows) == 1 and set(rows[0]["engines"]) == set(P.ENGINES)
+    assert set(out["kill_switch"]["comparisons"]) == set(P.KILL_SWITCH["comparators"])
+    assert (d / "PHASE_A2_PILOT.md").read_text().startswith("# Phase A2 pilot")
+    assert json.load(open(d / "phase_a2_pilot.json"))["tasks"] == 1

@@ -1,20 +1,21 @@
 # ============================================================
 # NO-ANCHOR TRACK, PHASE A2 PILOT: v2 SUMMARY CARDS ON 9 REPOSITORIES (docs/r4/phase4/NO_ANCHOR_DESIGN.md §13).
 #
-# Step 1 (GPU): the locked v2 pipeline (prism.summaries.pipeline.build_index: v2 cards, qwen2.5-coder:14b-instruct-q8_0,
-#   the v2 prompt, lint and repair), per pilot start state (83 states of arrow, cattrs, marshmallow, packaging,
-#   pendulum, rich, aiohttp, scrapy, sqlglot), non-test source functions only, each card summarized once (an earlier
-#   state's summary for the same card key is imported). ONE Ollama server across both T4s: the 14B q8_0 model is
-#   15.7 GB and does not fit one 15 GB T4, so two independent workers are not possible with the locked model; 2
-#   requests in parallel (as the hono run measured at 0.90 summaries per second).
+# Step 1 (GPU): the locked v2 pipeline's own steps (prism.summaries.pipeline.summarize_batch, lint, repair;
+#   qwen2.5-coder:14b-instruct-q8_0) over every unique v2 card of the 83 pilot start states (arrow, cattrs,
+#   marshmallow, packaging, pendulum, rich, aiohttp, scrapy, sqlglot; non-test source functions). The cards were
+#   built on CPU from PRISM's index (phase_a2.card_table) and are committed, sha-pinned, so the GPU never waits for
+#   indexing; each card is summarized once. ONE Ollama server across both T4s: the 14B q8_0 model is 15.7 GB and does
+#   not fit one 15 GB T4, so two independent workers are not possible with the locked model; 2 requests in parallel
+#   (as the hono run measured at 0.90 summaries per second).
 # Step 2 (CPU, Ollama stopped): the 91 pilot tasks ranked by bm25_src, dense_src, cards (BM25 and dense), the no-LLM
 #   control (signature + docstring, BM25 and dense; jina-embeddings-v2-base-code fp32 on CPU), and the fusions; Top-1/5/
 #   10/20/50, MRR, recall within 4K tokens; the pre-registered kill switch (combined_cards must beat dense_src,
 #   combined and combined_doc: Top-5 sign test p < 0.10, Top-1 and MRR guardrails).
-# Inputs: the private dataset noanchor-index-jina-v2 (attach it). Outputs (compact) pushed to
-# reports/task_general/phase4/noanchor/a2_pilot/: summaries.jsonl, cards_meta.jsonl.gz, state_functions.jsonl.gz,
-# eval.jsonl, phase_a2_pilot.json, PHASE_A2_PILOT.md, timing.json. Cards stay in /kaggle/working too. A session
-# stopped early continues when the cell is run again (finished states are not summarized again).
+# Inputs: the card table (reports/task_general/phase4/noanchor/a2_pilot/table/, sha-pinned) and the private dataset
+# noanchor-index-jina-v2 (attach it). Outputs pushed to reports/task_general/phase4/noanchor/a2_pilot/run/:
+# summaries.jsonl (the checkpoint), eval.jsonl, phase_a2_pilot.json, PHASE_A2_PILOT.md, timing.json; the working copy
+# stays in /kaggle/working/a2_cards. A session stopped early continues when the cell is run again.
 # The 10 tasks Phase A1 could not score are not in the pilot (appendix: a2_prep/unscored_tags.json).
 # Settings: Accelerator GPU T4 x2, Internet ON, secret GITHUB_TOKEN, input dataset noanchor-index-jina-v2.
 # Paste this whole file into ONE cell.
@@ -56,11 +57,13 @@ PILOT_REPOS = {"arrow": "https://github.com/arrow-py/arrow.git", "cattrs": "http
                "sqlglot": "https://github.com/tobymao/sqlglot.git"}
 SESSION_HOURS = 11.5
 STOP_MARGIN_MIN = 45          # leaves time for Step 2 (CPU) in the same session when Step 1 ends late
-CHECKPOINT_STATES = 6
+CHECKPOINT_BATCHES = 80                   # about 960 cards between pushes
 WORK = "/kaggle/working"
 SCE_DIR = f"{WORK}/SCE"
 PUSH_WT = f"{WORK}/SCE_results"
-RESULTS_PATH = "reports/task_general/phase4/noanchor/a2_pilot"
+RESULTS_PATH = "reports/task_general/phase4/noanchor/a2_pilot/run"
+TABLE_PATH = "reports/task_general/phase4/noanchor/a2_pilot/table"
+TABLE_SHA = "SET_AT_PIN"                  # {file: sha256} of the committed card table
 CARDS_DIR = f"{WORK}/a2_cards"            # the working copy (kept in the notebook output)
 CLONES = "/tmp/a2/clones"
 MODEL_DIR = "/tmp/a2/model"
@@ -69,7 +72,7 @@ DEADLINE = CELL_START + SESSION_HOURS * 3600 - STOP_MARGIN_MIN * 60
 GIT_ENV = dict(os.environ, GIT_TERMINAL_PROMPT="0")
 OLLAMA_ENV = {"OLLAMA_NUM_PARALLEL": str(PARALLEL), "OLLAMA_FLASH_ATTENTION": "1", "OLLAMA_KV_CACHE_TYPE": "q8_0",
               "OLLAMA_MAX_LOADED_MODELS": "1"}
-BIG = ("state_functions.jsonl", "cards_meta.jsonl")      # pushed gzipped
+BIG = ()                                  # nothing large is pushed: the table is already on the branch
 timing = {"cell_start": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(CELL_START))}
 
 
@@ -102,20 +105,17 @@ def sha256(path):
     return h.hexdigest()
 
 
-if CODE_COMMIT == "SET_AT_PIN":
-    abort("this cell is not pinned yet (CODE_COMMIT); it is for review only")
+if CODE_COMMIT == "SET_AT_PIN" or TABLE_SHA == "SET_AT_PIN":
+    abort("this cell is not pinned yet (CODE_COMMIT / TABLE_SHA); it is for review only")
 OUT = os.path.join(SCE_DIR, RESULTS_PATH)
 
 
 def sync_out():
-    """The compact copy for GitHub: small files as they are, the two large ones gzipped."""
+    """The compact copy for GitHub: only the results (the card table is already on the branch)."""
     os.makedirs(OUT, exist_ok=True)
-    for f in os.listdir(CARDS_DIR):
+    for f in ("summaries.jsonl", "eval.jsonl", "phase_a2_pilot.json", "PHASE_A2_PILOT.md"):
         src = os.path.join(CARDS_DIR, f)
-        if f in BIG:
-            with open(src, "rb") as a, gzip.open(os.path.join(OUT, f + ".gz"), "wb") as b:
-                shutil.copyfileobj(a, b)
-        elif os.path.isfile(src):
+        if os.path.isfile(src):
             shutil.copy(src, os.path.join(OUT, f))
 
 
@@ -165,20 +165,23 @@ if sha256(os.path.join(SCE_DIR, FROZEN)) != FROZEN_SHA:
     abort("frozen_prompts_v1.json differs from the pinned file")
 run(["git", "worktree", "add", "-f", "--detach", PUSH_WT, f"origin/{BRANCH}"], cwd=SCE_DIR, check=True)
 os.makedirs(CARDS_DIR, exist_ok=True)
+for f, want in TABLE_SHA.items():                 # the card table: unpacked into the working directory
+    src = os.path.join(SCE_DIR, TABLE_PATH, f)
+    if sha256(src) != want:
+        abort(f"{f} differs from the pinned card table")
+    if f.endswith(".gz"):
+        with gzip.open(src, "rb") as a, open(os.path.join(CARDS_DIR, f[:-3]), "wb") as b:
+            shutil.copyfileobj(a, b)
 if not os.path.exists(os.path.join(CARDS_DIR, "summaries.jsonl")) and run(
         ["git", "cat-file", "-e", f"origin/{BRANCH}:{RESULTS_PATH}/summaries.jsonl"], cwd=SCE_DIR,
         check=False).returncode == 0:              # a new session: resume from the pushed checkpoint
     run(f"git archive origin/{BRANCH} {RESULTS_PATH} | tar -x -C {SCE_DIR}", cwd=SCE_DIR, check=True)
-    for f in os.listdir(OUT):
-        src = os.path.join(OUT, f)
-        if f.endswith(".gz") and f[:-3] in BIG:
-            with gzip.open(src, "rb") as a, open(os.path.join(CARDS_DIR, f[:-3]), "wb") as b:
-                shutil.copyfileobj(a, b)
-        elif f in ("summaries.jsonl",):
-            shutil.copy(src, os.path.join(CARDS_DIR, f))
-        elif f == "timing.json":
-            timing["previous_sessions"] = json.load(open(src))
-    print(f"[resume] {sum(1 for _ in open(os.path.join(CARDS_DIR, 'state_functions.jsonl')))} states done", flush=True)
+    shutil.copy(os.path.join(OUT, "summaries.jsonl"), os.path.join(CARDS_DIR, "summaries.jsonl"))
+    if os.path.exists(os.path.join(OUT, "timing.json")):
+        timing["previous_sessions"] = json.load(open(os.path.join(OUT, "timing.json")))
+    print(f"[resume] {sum(1 for _ in open(os.path.join(CARDS_DIR, 'summaries.jsonl')))} cards already summarized",
+          flush=True)
+n_cards = sum(1 for _ in open(os.path.join(CARDS_DIR, "cards.jsonl")))
 t0 = time.time()
 run([sys.executable, "-m", "pip", "install", "-q", "-e", ".", "onnxruntime", "tokenizers", "huggingface_hub", "numpy"],
     cwd=SCE_DIR, check=True)
@@ -193,12 +196,12 @@ mark("clone_seconds", t0)
 
 from harness.experiments.r4.noanchor import phase_a2 as P   # noqa: E402
 
-states_total = sum(len(v) for v in P.pilot_states().values())
-done_states = sum(1 for _ in open(os.path.join(CARDS_DIR, "state_functions.jsonl"))) \
-    if os.path.exists(os.path.join(CARDS_DIR, "state_functions.jsonl")) else 0
+n_done = sum(1 for _ in open(os.path.join(CARDS_DIR, "summaries.jsonl"))) \
+    if os.path.exists(os.path.join(CARDS_DIR, "summaries.jsonl")) else 0
+timing["cards"] = n_cards
 
 # ---------- Step 1: the cards (GPU) ----------
-if done_states < states_total:
+if n_done < n_cards:
     t0 = time.time()
     run("apt-get update -qq && apt-get install -y -qq zstd curl", check=False)
     if shutil.which("zstd") is None:
@@ -255,25 +258,25 @@ if done_states < states_total:
     timing["summarizer"] = {"model": SUMMARIZER, "layers": layers, "parallel": PARALLEL, "gpus": "0,1 (one server)"}
     t_sum = time.time()
     while True:
-        r = P.summarize_states(CLONES, CARDS_DIR, [f"http://127.0.0.1:{PORT}"], PARALLEL, deadline=DEADLINE,
-                               max_states=CHECKPOINT_STATES)
-        n_sum = sum(1 for _ in open(os.path.join(CARDS_DIR, "summaries.jsonl")))
+        r = P.summarize_cards(CARDS_DIR, CARDS_DIR, [f"http://127.0.0.1:{PORT}"], PARALLEL, deadline=DEADLINE,
+                              max_batches=CHECKPOINT_BATCHES)
+        n_done = r["done"]
         timing["step1_seconds_this_session"] = round(time.time() - t_sum, 1)
-        timing["summaries"] = n_sum
-        done_states = sum(1 for _ in open(os.path.join(CARDS_DIR, "state_functions.jsonl")))
-        push_results(f"noanchor A2 pilot: cards {done_states}/{states_total} states, {n_sum} summaries "
-                     f"@ {CODE_COMMIT[:8]}")
-        if done_states >= states_total or time.time() > DEADLINE or r.get("states", 0) == 0:
+        timing.setdefault("step1_batches", []).append({k: r.get(k) for k in ("summarized", "repaired", "failed",
+                                                                              "seconds", "calls")})
+        push_results(f"noanchor A2 pilot: cards {n_done}/{n_cards} @ {CODE_COMMIT[:8]}")
+        if n_done >= n_cards or time.time() > DEADLINE or not (r.get("summarized") or r.get("failed")):
             break
-    rows = [json.loads(x) for x in open(os.path.join(CARDS_DIR, "state_functions.jsonl"))]
-    timing["summarize_counts"] = {k: sum((x["counts"].get(k) or 0) for x in rows)
-                                  for k in ("functions", "cards", "imported", "summarized", "repaired", "failed")}
-    timing["summaries_per_second"] = round(timing["summarize_counts"]["summarized"] /
+    done_rows = [json.loads(x) for x in open(os.path.join(CARDS_DIR, "summaries.jsonl"))]
+    timing["summarize_counts"] = {"cards": n_cards, "done": len(done_rows),
+                                  "failed": sum(bool(x.get("failed")) for x in done_rows),
+                                  "repaired": sum(bool(x.get("repaired")) for x in done_rows)}
+    timing["summaries_per_second"] = round(sum(b.get("summarized") or 0 for b in timing["step1_batches"]) /
                                            max(timing["step1_seconds_this_session"], 1), 3)
     server.terminate()
-    if done_states < states_total:
-        push_results(f"noanchor A2 pilot: stopped at {done_states}/{states_total} states @ {CODE_COMMIT[:8]}")
-        abort(f"Step 1 stopped at {done_states}/{states_total} states: run the cell again to continue")
+    if n_done < n_cards:
+        push_results(f"noanchor A2 pilot: stopped at {n_done}/{n_cards} cards @ {CODE_COMMIT[:8]}")
+        abort(f"Step 1 stopped at {n_done}/{n_cards} cards: run the cell again to continue")
 
 # ---------- Step 2: evaluation (CPU) ----------
 t0 = time.time()

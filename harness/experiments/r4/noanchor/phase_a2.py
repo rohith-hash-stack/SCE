@@ -116,38 +116,138 @@ def state_cards(work: str):
     return builder, out
 
 
-def card_table(clones: str, out: str) -> dict:
-    """Exact v2 card keys over the pilot states (CPU): `cards.jsonl.gz` (one row per unique key: card, signature,
-    docstring) and `state_functions.jsonl.gz` (per state: qname, path, lines, key)."""
-    import gzip
-    os.makedirs(out, exist_ok=True)
+def _repo_cards(job) -> dict:
+    """One repository's states (a worker process): appends each finished state to `<out>/parts/<repo>.jsonl`
+    (resumable per state)."""
+    clones, out, repo, revs = job
+    part = os.path.join(out, "parts", f"{repo}.jsonl")
+    done = {json.loads(x)["rev"] for x in open(part)} if os.path.exists(part) else set()
+    for rev in revs:
+        if rev in done:
+            continue
+        clone = os.path.join(clones, repo)
+        work = _worktree(clone, rev)
+        try:
+            _b, rows = state_cards(work)
+        finally:
+            _drop(clone, work)
+        with open(part, "a") as fh:
+            fh.write(json.dumps({"repo": repo, "rev": rev, "rows": rows}) + "\n")
+        print(repo, rev[:8], len(rows), "functions", flush=True)
+    return {"repo": repo}
+
+
+def card_table(clones: str, out: str, procs: int = 4) -> dict:
+    """Exact v2 card keys over the pilot states (CPU, one worker per repository, resumable). Writes, in the format
+    `summarize_cards` and `evaluate` read: `cards.jsonl` (key, qname, card), `cards_meta.jsonl` (key, signature,
+    docstring), `state_functions.jsonl` (per state: [qname, path, lo, hi, key]), and `card_table.json`."""
+    from multiprocessing import Pool
+    os.makedirs(os.path.join(out, "parts"), exist_ok=True)
+    states = pilot_states()
+    jobs = sorted(((clones, out, r, v) for r, v in states.items()), key=lambda j: -len(j[3]))
+    with Pool(procs) as pool:
+        list(pool.imap_unordered(_repo_cards, jobs))
     seen: dict[str, dict] = {}
     per_repo = {}
-    with gzip.open(os.path.join(out, "state_functions.jsonl.gz"), "wt") as sf:
-        for repo, revs in pilot_states().items():
-            clone = os.path.join(clones, repo)
-            keys_repo, fns_repo = set(), []
-            for rev in revs:
-                work = _worktree(clone, rev)
-                try:
-                    _b, rows = state_cards(work)
-                finally:
-                    _drop(clone, work)
-                for r in rows:
-                    seen.setdefault(r["key"], {k: r[k] for k in ("key", "card", "signature", "docstring")})
+    with open(os.path.join(out, "state_functions.jsonl"), "w") as sf:
+        for repo in states:
+            keys_repo, fns = set(), []
+            for x in open(os.path.join(out, "parts", f"{repo}.jsonl")):
+                d = json.loads(x)
+                for r in d["rows"]:
+                    seen.setdefault(r["key"], r)
                     keys_repo.add(r["key"])
-                sf.write(json.dumps({"repo": repo, "rev": rev, "functions": [
-                    {k: r[k] for k in ("qname", "path", "lo", "hi", "key")} for r in rows]}) + "\n")
-                fns_repo.append(len(rows))
-                print(repo, rev[:8], len(rows), "functions", len(keys_repo), "keys so far", flush=True)
-            per_repo[repo] = {"states": len(revs), "unique_keys": len(keys_repo),
-                              "functions_per_state_median": sorted(fns_repo)[len(fns_repo) // 2]}
-    with gzip.open(os.path.join(out, "cards.jsonl.gz"), "wt") as fh:
+                sf.write(json.dumps({"repo": repo, "rev": d["rev"], "counts": {}, "functions": [
+                    [r["qname"], r["path"], r["lo"], r["hi"], r["key"]] for r in d["rows"]]}) + "\n")
+                fns.append(len(d["rows"]))
+            per_repo[repo] = {"states": len(fns), "unique_keys": len(keys_repo),
+                              "functions_per_state_median": sorted(fns)[len(fns) // 2]}
+    with open(os.path.join(out, "cards.jsonl"), "w") as c, open(os.path.join(out, "cards_meta.jsonl"), "w") as m:
         for r in seen.values():
-            fh.write(json.dumps(r) + "\n")
-    res = {"unique_card_keys": len(seen), "per_repo": per_repo, "states": sum(len(v) for v in pilot_states().values())}
+            c.write(json.dumps({"key": r["key"], "qname": r["qname"], "card": r["card"]}) + "\n")
+            m.write(json.dumps({"key": r["key"], "signature": r["signature"], "docstring": r["docstring"]}) + "\n")
+    res = {"unique_card_keys": len(seen), "per_repo": per_repo, "states": sum(len(v) for v in states.values())}
     json.dump(res, open(os.path.join(out, "card_table.json"), "w"), indent=1)
     return res
+
+
+def summarize_cards(table_dir: str, out: str, base_urls: list[str], threads: int, deadline=None, log=print,
+                    max_batches: int | None = None) -> dict:
+    """The locked v2 pipeline's own steps (`summarize_batch`: one plain-English sentence per card, `BATCH` cards per
+    request; then `lint` and, for a flagged summary, `repair`), applied to every unique card of the card table, per
+    repository, in batches of `BATCH`. Each finished batch is appended to `summaries.jsonl` (the checkpoint; a
+    rerun continues after it). This equals `build_index` for v2 except that a batch groups cards of one repository
+    rather than of one state."""
+    import concurrent.futures as cf
+    import time
+    from prism.summaries.lint import lint
+    from prism.summaries.pipeline import BATCH, LOCKED_MODEL, Ollama, repair, summarize_batch
+    os.makedirs(out, exist_ok=True)
+    sp = os.path.join(out, "summaries.jsonl")
+    done = {json.loads(x)["key"] for x in open(sp)} if os.path.exists(sp) else set()
+    cards = [json.loads(x) for x in open(os.path.join(table_dir, "cards.jsonl"))]
+    todo = [c for c in cards if c["key"] not in done]
+    # the same function can have several cards (one per state whose context differs); `summarize_batch` keys a
+    # reply by qualified name, so a batch never holds two cards of one name
+    batches, cur, names = [], [], set()
+    pending_cards = list(todo)
+    while pending_cards:
+        rest = []
+        for c in pending_cards:
+            if c["qname"] in names or len(cur) >= BATCH:
+                rest.append(c)
+                if len(cur) >= BATCH:
+                    batches.append(cur)
+                    cur, names = [], set()
+                continue
+            cur.append(c)
+            names.add(c["qname"])
+        if cur:
+            batches.append(cur)
+            cur, names = [], set()
+        pending_cards = rest
+    llm = Ollama(LOCKED_MODEL, base_urls)
+    counts = collections.Counter()
+    t0 = time.time()
+
+    def one(batch):
+        cmap = {c["qname"]: c["card"] for c in batch}
+        got = summarize_batch(llm, cmap, list(cmap))
+        res = []
+        for c in batch:
+            s = got.get(c["qname"])
+            if not s:
+                res.append({"key": c["key"], "summary": "", "failed": True})
+                continue
+            flagged = any(lint(s, c["card"]).values())
+            new = repair(llm, s, c["card"]) if flagged else s
+            res.append({"key": c["key"], "summary": new, "repaired": new != s, "flagged": flagged})
+        return res
+    with open(sp, "a") as fh, cf.ThreadPoolExecutor(threads) as ex:
+        n = 0
+        pending = []
+        for b in batches:
+            if (deadline is not None and time.time() > deadline) or (max_batches is not None and n >= max_batches):
+                break
+            pending.append(ex.submit(one, b))
+            n += 1
+            if len(pending) >= threads * 2:
+                for r in pending.pop(0).result():
+                    fh.write(json.dumps(r) + "\n")
+                    counts["failed" if r.get("failed") else "summarized"] += 1
+                    counts["repaired"] += bool(r.get("repaired"))
+                fh.flush()
+        for p in pending:
+            for r in p.result():
+                fh.write(json.dumps(r) + "\n")
+                counts["failed" if r.get("failed") else "summarized"] += 1
+                counts["repaired"] += bool(r.get("repaired"))
+            fh.flush()
+    total = sum(1 for _ in open(sp))
+    log(f"{counts['summarized']} summarized, {counts['repaired']} repaired, {counts['failed']} failed in "
+        f"{time.time() - t0:.0f} s; {total}/{len(cards)} cards done")
+    return {**counts, "done": total, "cards": len(cards), "seconds": round(time.time() - t0, 1),
+            "calls": llm.usage}
 
 
 def summarize_states(clones: str, out: str, base_urls: list[str], threads: int, deadline=None, log=print,
@@ -424,7 +524,7 @@ def markdown(res: dict) -> str:
 def main(argv=None) -> int:
     import sys
     a = argv or sys.argv[1:]
-    print(json.dumps(card_table(a[0], a[1]), indent=1))
+    print(json.dumps(card_table(a[0], a[1], int(a[2]) if len(a) > 2 else 4), indent=1))
     return 0
 
 

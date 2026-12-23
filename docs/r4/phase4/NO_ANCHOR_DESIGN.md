@@ -1091,15 +1091,27 @@ source a median of only 16–18 entries remain. The pilot recomputes them from f
 on **83 start states**. The 10 tasks A1 could not score are not in it; their class- and file-level tags are an appendix
 (`a2_prep/unscored_tags.json`).
 
-**Cards.** The locked v2 pipeline, unchanged (`build_index`):
+**Cards.** A v2 card is the function's qualified name, scope, decorators, signature, direct callees and callers,
+raises and docstring. It contains no body. Its key is a hash of the model, the prompt and that text, so a function whose
+callers or callees changed between states gets a new key. Card keys are identical with and without the tagging stage
+(checked on cattrs: 298 cards either way), so states are indexed with `tag=False`.
 
-- per state, the non-test source functions (`only`);
-- every card key an earlier state already summarized is imported (`from_cache`), so each card is summarized once;
-- the next state is indexed (CPU) while the current one is summarized (GPU).
+The cards are built in two stages:
 
-A v2 card is the function's qualified name, scope, decorators, signature, direct callees and callers, raises and
-docstring. It contains no body. Its key is a hash of that text, so a function whose callers changed gets a new key.
-Card keys are identical with and without the tagging stage (checked on cattrs), so states are indexed with `tag=False`.
+1. **Card table (CPU, local, committed).** `phase_a2.card_table` indexes every pilot state with the locked pipeline's
+   own indexer and card builder (non-test source only). It writes the table to `a2_pilot/table/`:
+   - every unique card;
+   - each card's signature and docstring (the no-LLM control);
+   - per state, each function's span and card key.
+   The table is committed as gz files whose sha256 values are pinned in the cell. Kaggle does no indexing, because
+   aiohttp alone takes about 4.5 minutes per state on CPU.
+2. **Summaries (GPU, Kaggle).** `phase_a2.summarize_cards` applies the locked pipeline's own steps to every unique
+   card key, once: `summarize_batch` (`BATCH` = 12 cards per request), then `lint`, then `repair` for a flagged
+   summary. This matches `build_index` for v2, except that a batch groups the cards of one repository rather than of
+   one state. A batch never holds two cards with the same qualified name, because replies are keyed by name. Each
+   finished batch is appended to `summaries.jsonl`, which is pushed every 80 batches. A rerun continues from it.
+
+**Exact card-key count.** See §13.4.
 
 **GPUs.** One Ollama server across both T4s, with 2 requests in parallel:
 
@@ -1148,3 +1160,35 @@ On the 91 pilot tasks, `combined_cards` is compared separately with each of **`d
 
 **Why Top-5 and not recall@4K:** Top-5 was the primary in A1 and §12. Recall@4K depends on chunk sizes, so it would
 reward short functions.
+
+### 13.4 Exact card-key count and runtime (card table built 2026-12-23; `a2_pilot/table/card_table.json`)
+
+The real v2 keys of the 83 pilot states, with callers and callees in each card:
+
+| Repository | States | Functions per state (median) | Unique card keys |
+|---|---|---|---|
+| arrow | 2 | 171 | 228 |
+| cattrs | 12 | 277 | 593 |
+| marshmallow | 12 | 256 | 546 |
+| packaging | 14 | 548 | 860 |
+| pendulum | 10 | 394 | 893 |
+| rich | 4 | 965 | 1,326 |
+| aiohttp | 14 | 1,608 | 2,167 |
+| scrapy | 5 | 1,792 | 3,074 |
+| sqlglot | 10 | 3,681 | 4,201 |
+| **All** | **83** | | **13,888** |
+
+- That is **13,888** unique keys, against the body-hash estimate of **12,706** (+9.3%).
+  - A function whose body is unchanged still gets a new key when its callers or callees change between states.
+  - 10,759 distinct qualified names; 5,428 cards share a name with another card.
+- The cards form **1,159 batches** of up to 12. 1,156 of them are full, because a batch never holds two cards of the
+  same name.
+- **GPU runtime:** 13,888 ÷ 0.90 summaries per second (the hono rate on the same setup: one server on both T4s, 2
+  requests in parallel) = **15,400 s, about 4.3 h**.
+  - Setup adds about 15 minutes (Ollama, the 15.7 GB model, 9 clones).
+  - Step 2 (CPU) adds about 20–40 minutes. It encodes about 14k summaries and the signature + docstring texts once
+    each, with jina fp32 on CPU.
+- **Total about 5 h**, which fits one 12 h Kaggle session. Even at 0.6 per second it would be about 6.4 h for the
+  cards.
+- **Resume:** `summaries.jsonl` is pushed every 80 batches (about 960 cards), and a rerun continues from the pushed
+  copy. A session stopped early therefore loses at most about 20 minutes.
