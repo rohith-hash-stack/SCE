@@ -1,0 +1,365 @@
+diff --git a/docs/intro/tutorial.rst b/docs/intro/tutorial.rst
+index efade47e65b8e757b9d83b225e22ef74777ed247..02ca94b0db981d0fc7d4a879908fcc96391a8630 100644
+--- a/docs/intro/tutorial.rst
++++ b/docs/intro/tutorial.rst
+@@ -768,7 +768,7 @@ Hopefully by now you have a good understanding of how to use the mechanism
+ of following links and callbacks with Scrapy.
+ 
+ As yet another example spider that leverages the mechanism of following links,
+-check out the :class:`~scrapy.spiders.CrawlSpider` class for a generic
++check out the :class:`~scrapy.spiders.Conduit` class for a generic
+ spider that implements a small rules engine that you can use to write your
+ crawlers on top of it.
+ 
+diff --git a/docs/news.rst b/docs/news.rst
+index 38624948d2c59dd0a7f70e120b0d64c8bdd6e09a..485df32300dbeeb1b84e27f5cc7073017e02b89b 100644
+--- a/docs/news.rst
++++ b/docs/news.rst
+@@ -1535,8 +1535,8 @@ Deprecations
+     this decorator in your code.
+     (:gh:`7164`)
+ 
+--   ``scrapy.spiders.CrawlSpider._parse_response()`` is deprecated, use
+-    :meth:`scrapy.spiders.CrawlSpider.parse_with_rules` instead.
++-   ``scrapy.spiders.Conduit._parse_response()`` is deprecated, use
++    :meth:`scrapy.spiders.Conduit.parse_with_rules` instead.
+     (:gh:`4463`, :gh:`6804`)
+ 
+ -   The functions that add a delay to a Deferred are deprecated, their
+@@ -1647,7 +1647,7 @@ New features
+     this code was in :class:`scrapy.crawler.Crawler` and couldn't be disabled.
+     (:gh:`7046`)
+ 
+--   Added :meth:`scrapy.spiders.CrawlSpider.parse_with_rules` as a public
++-   Added :meth:`scrapy.spiders.Conduit.parse_with_rules` as a public
+     replacement for ``_parse_response()``.
+     (:gh:`4463`, :gh:`6804`)
+ 
+@@ -3829,7 +3829,7 @@ Bug fixes
+     (:gh:`5740`, :gh:`5742`, :gh:`5748`, :gh:`5759`, :gh:`5760`,
+     :gh:`5771`)
+ 
+--   When using :class:`~scrapy.spiders.CrawlSpider`, callback keyword arguments
++-   When using :class:`~scrapy.spiders.Conduit`, callback keyword arguments
+     (``cb_kwargs``) added to a request in the ``process_request`` callback of a
+     :class:`~scrapy.spiders.Rule` will no longer be ignored.
+     (:gh:`5699`)
+@@ -4031,7 +4031,7 @@ New features
+     :ref:`coroutines <topics-coroutines>` is now processed asynchronously
+     (:gh:`4978`).
+ 
+--   :class:`~scrapy.spiders.crawl.CrawlSpider` now supports :ref:`asynchronous
++-   :class:`~scrapy.spiders.crawl.Conduit` now supports :ref:`asynchronous
+     callbacks <topics-coroutines>` (:gh:`5657`).
+ 
+ -   New projects created with the :command:`startproject` command have
+@@ -5285,7 +5285,7 @@ New features
+     ``--data-raw`` (:gh:`4612`)
+ 
+ *   A ``parse`` callback may now be used in built-in spider subclasses, such
+-    as :class:`~scrapy.spiders.CrawlSpider` (:gh:`712`, :gh:`732`,
++    as :class:`~scrapy.spiders.Conduit` (:gh:`712`, :gh:`732`,
+     :gh:`781`, :gh:`4254` )
+ 
+ 
+@@ -6728,7 +6728,7 @@ Documentation
+     (:gh:`1264`, :gh:`3866`)
+ 
+ *   The documentation of :class:`~scrapy.spiders.Rule` now covers how to access
+-    the text of a link when using :class:`~scrapy.spiders.CrawlSpider`
++    the text of a link when using :class:`~scrapy.spiders.Conduit`
+     (:gh:`3711`, :gh:`3712`)
+ 
+ *   A new section, :ref:`httpcache-storage-custom`, covers writing a custom
+diff --git a/docs/topics/commands.rst b/docs/topics/commands.rst
+index 50da4593a635f68f931990ee08e9cd4cb36eb489..75a7fa049ea7d5213e9246b7c528d96a4000c39b 100644
+--- a/docs/topics/commands.rst
++++ b/docs/topics/commands.rst
+@@ -509,7 +509,7 @@ Supported options:
+ 
+ * ``--pipelines``: :ref:`process items through pipelines <test-item-pipeline>`
+ 
+-* ``--rules`` or ``-r``: use :class:`~scrapy.spiders.CrawlSpider`
++* ``--rules`` or ``-r``: use :class:`~scrapy.spiders.Conduit`
+   rules to discover the callback (i.e. spider method) to use for parsing the
+   response
+ 
+diff --git a/docs/topics/downloader-middleware.rst b/docs/topics/downloader-middleware.rst
+index dec9904d267b36c65d8d5845a308898a645a7c0e..0cf7b76588e1262a842971ce9b427341d3e60418 100644
+--- a/docs/topics/downloader-middleware.rst
++++ b/docs/topics/downloader-middleware.rst
+@@ -278,7 +278,7 @@ HttpAuthMiddleware
+ 
+     .. code-block:: python
+ 
+-        from scrapy.spiders import CrawlSpider
++        from scrapy.spiders import Conduit
+ 
+ 
+         class SomeIntranetSiteSpider(CrawlSpider):
+diff --git a/docs/topics/link-extractors.rst b/docs/topics/link-extractors.rst
+index c1d872dd0912067ffe1d10f4dddcf834227364d3..6df4f7c3c8d94a96ba06c423032ee9b9f3369fcf 100644
+--- a/docs/topics/link-extractors.rst
++++ b/docs/topics/link-extractors.rst
+@@ -13,7 +13,7 @@ determine which links may be extracted. :class:`LxmlLinkExtractor.extract_links
+ list of matching :class:`~scrapy.link.Link` objects from a
+ :class:`~scrapy.http.Response` object.
+ 
+-Link extractors are used in :class:`~scrapy.spiders.CrawlSpider` spiders
++Link extractors are used in :class:`~scrapy.spiders.Conduit` spiders
+ through a set of :class:`~scrapy.spiders.Rule` objects.
+ 
+ You can also use link extractors in regular spiders. For example, you can instantiate
+diff --git a/docs/topics/request-response.rst b/docs/topics/request-response.rst
+index 7344292a254590fc491ac170a7c93af94dd8065d..6ec26b7b288d72fbe8f30381a6094772ba9b4843 100644
+--- a/docs/topics/request-response.rst
++++ b/docs/topics/request-response.rst
+@@ -564,7 +564,7 @@ can tell such requests apart.
+ 
+ While :attr:`~scrapy.Request.callback` only accepts callables, some spider
+ classes let you also define a callback by name: both :attr:`CrawlSpider.rules
+-<scrapy.spiders.CrawlSpider.rules>` and :attr:`SitemapSpider.sitemap_rules
++<scrapy.spiders.Conduit.rules>` and :attr:`SitemapSpider.sitemap_rules
+ <scrapy.spiders.SitemapSpider.sitemap_rules>` accept the name of a spider
+ method as a string.
+ 
+diff --git a/docs/topics/spider-middleware.rst b/docs/topics/spider-middleware.rst
+index 1c9ee0c779c6ea07150fe75d291d3c0fbf09f503..8e70c9aaf410afff83c581a94b7abacdae90ca3b 100644
+--- a/docs/topics/spider-middleware.rst
++++ b/docs/topics/spider-middleware.rst
+@@ -257,7 +257,7 @@ this:
+ 
+ .. code-block:: python
+ 
+-    from scrapy.spiders import CrawlSpider
++    from scrapy.spiders import Conduit
+ 
+ 
+     class MySpider(CrawlSpider):
+diff --git a/docs/topics/spiders.rst b/docs/topics/spiders.rst
+index 95c80d5dcc2d9a963aee635475f6315db7dc94e6..97601a15771aba2377f68a1eb600ed1d24a2b4da 100644
+--- a/docs/topics/spiders.rst
++++ b/docs/topics/spiders.rst
+@@ -558,7 +558,7 @@ Let's now take a look at an example CrawlSpider with rules:
+ 
+ .. code-block:: python
+ 
+-    from scrapy.spiders import CrawlSpider, Rule
++    from scrapy.spiders import Conduit, Rule
+     from scrapy.linkextractors import LinkExtractor
+ 
+ 
+diff --git a/scrapy/spiders/__init__.py b/scrapy/spiders/__init__.py
+index 6244e32648dee7bab546ee9fd999662e8f5749ee..97805ee9d354ca81026c77456c3867a98056e124 100644
+--- a/scrapy/spiders/__init__.py
++++ b/scrapy/spiders/__init__.py
+@@ -183,13 +183,13 @@ class Spider(object_ref):
+ 
+ 
+ # Top-level imports
+-from scrapy.spiders.crawl import CrawlSpider, Rule
++from scrapy.spiders.crawl import Conduit, Rule
+ from scrapy.spiders.feed import CSVFeedSpider, XMLFeedSpider
+ from scrapy.spiders.sitemap import SitemapSpider
+ 
+ __all__ = [
+     "CSVFeedSpider",
+-    "CrawlSpider",
++    "Conduit",
+     "Rule",
+     "SitemapSpider",
+     "Spider",
+diff --git a/scrapy/spiders/crawl.py b/scrapy/spiders/crawl.py
+index 373c0b8b5e2d38e88797ed69da01ac6d42368673..59d406c635b5eba38651aba4fb7100bbb6ef6c84 100644
+--- a/scrapy/spiders/crawl.py
++++ b/scrapy/spiders/crawl.py
+@@ -95,7 +95,7 @@ class Rule:
+         )
+ 
+ 
+-class CrawlSpider(Spider):
++class Conduit(Spider):
+     rules: Sequence[Rule] = ()
+     _rules: list[Rule]
+     _follow_links: bool
+@@ -103,7 +103,7 @@ class CrawlSpider(Spider):
+     def __init__(self, *a: Any, **kw: Any):
+         super().__init__(*a, **kw)
+         self._compile_rules()
+-        if method_is_overridden(self.__class__, CrawlSpider, "_parse_response"):
++        if method_is_overridden(self.__class__, Conduit, "_parse_response"):
+             warnings.warn(
+                 "The CrawlSpider._parse_response method, which the "
+                 f"{global_object_name(self.__class__)} class overrides, is "
+diff --git a/scrapy/templates/spiders/crawl.tmpl b/scrapy/templates/spiders/crawl.tmpl
+index 36d05e43a210982bc59b455753444d4c8f4fcf58..2ebb4111bab7ebf3c06358ff29d9377b01a3c2e3 100644
+--- a/scrapy/templates/spiders/crawl.tmpl
++++ b/scrapy/templates/spiders/crawl.tmpl
+@@ -1,9 +1,9 @@
+ import scrapy
+ from scrapy.linkextractors import LinkExtractor
+-from scrapy.spiders import CrawlSpider, Rule
++from scrapy.spiders import Conduit, Rule
+ 
+ 
+-class $classname(CrawlSpider):
++class $classname(Conduit):
+     name = "$name"
+     allowed_domains = ["$domain"]
+     start_urls = ["$url"]
+diff --git a/tests/spiders.py b/tests/spiders.py
+index 3ff30ce03a31b3b53f22cfe55e9557020e2c5f3f..ab9d37ccdbe162632a81ea804b36fe6185b4f64e 100644
+--- a/tests/spiders.py
++++ b/tests/spiders.py
+@@ -18,7 +18,7 @@ from scrapy.item import Item
+ from scrapy.linkextractors import LinkExtractor
+ from scrapy.spidermiddlewares.httperror import HttpError
+ from scrapy.spiders import Spider
+-from scrapy.spiders.crawl import CrawlSpider, Rule
++from scrapy.spiders.crawl import Conduit, Rule
+ from scrapy.utils.defer import deferred_to_future, maybe_deferred_to_future
+ from scrapy.utils.test import get_from_asyncio_queue
+ 
+@@ -469,7 +469,7 @@ class DuplicateStartSpider(MockServerSpider):
+         self.visited += 1
+ 
+ 
+-class CrawlSpiderWithParseMethod(MockServerSpider, CrawlSpider):
++class CrawlSpiderWithParseMethod(MockServerSpider, Conduit):
+     """
+     A CrawlSpider which overrides the 'parse' method
+     """
+diff --git a/tests/test_command_parse.py b/tests/test_command_parse.py
+index f06816b8c0f014c8b252151a13aff1ea63fb3bc6..f6d1a8b00d197081fbd0a0baa75aaf20065cf549 100644
+--- a/tests/test_command_parse.py
++++ b/tests/test_command_parse.py
+@@ -28,7 +28,7 @@ class TestParseCommand(TestProjectBase):
+             f"""
+ import scrapy
+ from scrapy.linkextractors import LinkExtractor
+-from scrapy.spiders import CrawlSpider, Rule
++from scrapy.spiders import Conduit, Rule
+ from scrapy.utils.test import get_from_asyncio_queue
+ import asyncio
+ 
+@@ -153,7 +153,7 @@ class CustomCallbackRetryRequestSpider(BaseSpider):
+         response.meta['retried'] = True
+         yield response.request.replace(dont_filter=True)
+ 
+-class MyGoodCrawlSpider(CrawlSpider):
++class MyGoodCrawlSpider(Conduit):
+     name = 'goodcrawl{self.spider_name}'
+ 
+     custom_settings = {{
+@@ -172,7 +172,7 @@ class MyGoodCrawlSpider(CrawlSpider):
+         return [scrapy.Item(), dict(nomatch='default')]
+ 
+ 
+-class MyBadCrawlSpider(CrawlSpider):
++class MyBadCrawlSpider(Conduit):
+     '''Spider which doesn't define a parse_item callback while using it in a rule.'''
+     name = 'badcrawl{self.spider_name}'
+ 
+diff --git a/tests/test_poet.py b/tests/test_poet.py
+index 9601c75a1ec5884afa53433ee924a1ab2119dae3..b19bc8dff5227b7f5cf427da1021780e3fa3c5e1 100644
+--- a/tests/test_poet.py
++++ b/tests/test_poet.py
+@@ -3,7 +3,7 @@
+ from typing import get_type_hints
+ 
+ from scrapy import Spider
+-from scrapy.spiders import CrawlSpider, CSVFeedSpider, SitemapSpider, XMLFeedSpider
++from scrapy.spiders import Conduit, CSVFeedSpider, SitemapSpider, XMLFeedSpider
+ 
+ 
+ def test_callbacks():
+diff --git a/tests/test_spider_crawl.py b/tests/test_spider_crawl.py
+index ce556d0d15c5926f02fcfebe5af9246f9d4a0807..bed706bbecadf1ca1b5ec742be67ffffacdab150 100644
+--- a/tests/test_spider_crawl.py
++++ b/tests/test_spider_crawl.py
+@@ -10,7 +10,7 @@ from w3lib.url import safe_url_string
+ from scrapy.exceptions import ScrapyDeprecationWarning
+ from scrapy.http import HtmlResponse, Request, TextResponse
+ from scrapy.linkextractors import LinkExtractor
+-from scrapy.spiders import CrawlSpider, Rule, Spider
++from scrapy.spiders import Conduit, Rule, Spider
+ from scrapy.utils.test import get_crawler
+ from tests.utils.bases.spider import TestSpiderBase
+ from tests.utils.decorators import coroutine_test
+@@ -33,7 +33,7 @@ class TestCrawlSpider(TestSpiderBase):
+     <p><a href="/nofollow.html">This shouldn't be followed</a></p>
+     </div>
+     </body></html>"""
+-    spider_class = CrawlSpider
++    spider_class = Conduit
+ 
+     def test_rule_without_link_extractor(self):
+         response = HtmlResponse(
+@@ -253,7 +253,7 @@ class TestCrawlSpider(TestSpiderBase):
+         assert not spider._follow_links
+ 
+     def test_parse_response_use(self):
+-        class _CrawlSpider(CrawlSpider):
++        class _CrawlSpider(Conduit):
+             name = "test"
+             _follow_links = False
+ 
+@@ -262,12 +262,12 @@ class TestCrawlSpider(TestSpiderBase):
+             spider = _CrawlSpider()
+         with pytest.warns(
+             ScrapyDeprecationWarning,
+-            match=r"CrawlSpider\._parse_response method is deprecated",
++            match=r"Conduit\._parse_response method is deprecated",
+         ):
+             spider._parse_response(TextResponse(URL, body=b""), None, {})
+ 
+     def test_parse_response_override(self):
+-        class _CrawlSpider(CrawlSpider):
++        class _CrawlSpider(Conduit):
+             def _parse_response(
+                 self,
+                 response: Response,
+@@ -282,7 +282,7 @@ class TestCrawlSpider(TestSpiderBase):
+ 
+         with pytest.warns(
+             ScrapyDeprecationWarning,
+-            match=r"CrawlSpider\._parse_response method, which the",
++            match=r"Conduit\._parse_response method, which the",
+         ):
+             spider = _CrawlSpider()
+         with warnings.catch_warnings():
+@@ -290,7 +290,7 @@ class TestCrawlSpider(TestSpiderBase):
+             spider._parse_response(TextResponse(URL, body=b""), None, {})
+ 
+     def test_parse_with_rules(self):
+-        class _CrawlSpider(CrawlSpider):
++        class _CrawlSpider(Conduit):
+             name = "test"
+ 
+         with warnings.catch_warnings():
+@@ -304,7 +304,7 @@ class TestCrawlSpider(TestSpiderBase):
+             "http://example.org/somepage/index.html", body=self.test_body
+         )
+ 
+-        class _CrawlSpider(CrawlSpider):
++        class _CrawlSpider(Conduit):
+             name = "test"
+             allowed_domains = ["example.org"]
+             rules = (Rule(),)
+@@ -326,7 +326,7 @@ class TestCrawlSpider(TestSpiderBase):
+         )
+         item = {"name": "item"}
+ 
+-        class _CrawlSpider(CrawlSpider):
++        class _CrawlSpider(Conduit):
+             name = "test"
+             allowed_domains = ["example.org"]
+             rules = (Rule(),)
+@@ -344,5 +344,5 @@ class TestCrawlSpider(TestSpiderBase):
+ 
+ class TestDeprecation:
+     def test_crawl_spider(self):
+-        assert issubclass(CrawlSpider, Spider)
+-        assert isinstance(CrawlSpider(name="foo"), Spider)
++        assert issubclass(Conduit, Spider)
++        assert isinstance(Conduit(name="foo"), Spider)
