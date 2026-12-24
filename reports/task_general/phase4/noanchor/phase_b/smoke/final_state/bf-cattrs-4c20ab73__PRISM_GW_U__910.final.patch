@@ -1,0 +1,44 @@
+diff --git a/tests/strategies/test_tagged_unions.py b/tests/strategies/test_tagged_unions.py
+index ba5ae49bfba5c2e6abc379e2d2792f1246c46ced..0817c3ee455550580a37935184faeba28758f116 100644
+--- a/tests/strategies/test_tagged_unions.py
++++ b/tests/strategies/test_tagged_unions.py
+@@ -177,3 +177,39 @@ def test_nested_sequence_union():
+ 
+     data = c.unstructure(Top(u=[B(a="")]), Top)
+     c.structure(data, Top)
++
++
++def test_recursive_union_type_alias():
++    """Recursive type aliases with unions work."""
++    from typing import List
++
++    @define
++    class Node:
++        value: int
++        children: List["Node"]
++
++    type NodeOrList = Union[Node, List["NodeOrList"]]
++
++    c = Converter()
++    configure_tagged_union(NodeOrList, c)
++
++    # Test unstructure
++    tree = Node(value=1, children=[
++        Node(value=2, children=[]),
++        Node(value=3, children=[Node(value=4, children=[])])
++    ])
++    unstructured = c.unstructure(tree, NodeOrList)
++    assert unstructured == {
++        "_type": "Node",
++        "value": 1,
++        "children": [
++            {"_type": "Node", "value": 2, "children": []},
++            {"_type": "Node", "value": 3, "children": [
++                {"_type": "Node", "value": 4, "children": []}
++            ]}
++        ]
++    }
++
++    # Test structure
++    structured = c.structure(unstructured, NodeOrList)
++    assert structured == tree
