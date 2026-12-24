@@ -1529,3 +1529,68 @@ evenly across variants.
 - not trimmed (82).
 
 Each table has Pick@1 and Pick@3 per variant, plus paired sign tests (c) vs (b), (c) vs (a) and (b) vs (a).
+
+### 15.4 Navigation probe result (Kaggle, 2026-12-24, code `48f6c70c`; `nav_probe/run/`): **NO-GO**
+
+**Run:**
+- 546 of 546 calls answered, 0 truncated. Parse failures: (a) 0.0%, (b) 1.6%, (c) 1.1%.
+- Environment as pinned: Ollama 0.34.0, devstral layers, 2 x T4.
+- 8,366 s of model time (2.3 h); 2.4 h in all.
+- Rescoring the raw replies locally reproduces every number.
+
+**The pre-registered test, all 91 tasks** (Pick@1 per task is the mean of the two orders):
+
+| Variant | Pick@1 | Pick@3 |
+|---|---|---|
+| (a) bare | 0.269 | 0.440 |
+| (b) + docstring | 0.297 | 0.440 |
+| (c) + v2 summary | 0.302 | 0.456 |
+
+| Paired, Pick@1 | Wins / losses | Sign p |
+|---|---|---|
+| (c) vs (b) | 6 / 4 | 0.75 |
+| (c) vs (a) | 5 / 1 | 0.22 |
+| (b) vs (a) | 6 / 4 | 0.75 |
+
+- **Checks:** both sign tests fail. The gain over (b) is +0.005 against the +0.05 required. The Pick@3 guardrail and the
+  parse-failure limit pass.
+- **Decision (as pre-registered):** no cards. (b) does not beat (a) either, so **arm U and BASE_IDE both use the bare
+  outline (a)**: signatures only, the same format in both arms.
+
+**Secondary results (decide nothing):**
+
+| Subset | n | Pick@1 (a) / (b) / (c) | (c) vs (b) | (c) vs (a) |
+|---|---|---|---|---|
+| gold has a docstring | 41 | 0.341 / 0.415 / 0.378 | 1 / 3 | 2 / 0 |
+| gold has no docstring | 50 | 0.210 / 0.200 / 0.240 | 5 / 1, p = 0.22 | 3 / 1 |
+| gold file in the Top 5 | 78 | 0.314 / 0.346 / 0.353 | 6 / 4 | 5 / 1 |
+| gold file ≥ 20 functions | 60 | 0.250 / 0.275 / 0.308 | 6 / 2 | 5 / 0, p = 0.06 |
+| not trimmed | 82 | 0.268 / 0.299 / 0.305 | 6 / 4 | 5 / 1 |
+
+- The direction matches §14.2's expectation. Docstrings help where they exist; cards help a little where docstrings
+  are missing, and in long files. But every split rests on 2–8 discordant tasks.
+- The one p < 0.10 (cards vs bare on files with ≥ 20 functions, 5 / 0) is a post-hoc subset among about 15 tests. It is
+  a hypothesis for later, not a finding.
+
+**Why the effect is small:**
+- The note after a signature rarely changes the model's pick. With the files in Dense order, the first pick is the same
+  in (a) and (c) for 72 of 91 tasks, and the same in (a) and (b) for 71.
+- The file *order* changes it more often: the first pick differs between the two orders in 25–32 of 91 tasks per
+  variant.
+- With the gold function shown (78 tasks), the model's first pick is right for only 31–35% of them. The bottleneck is
+  choosing among the visible functions, and a one-line note does little for that.
+
+**Costs:**
+- Median seconds per call: (a) 12.3, (b) 13.6, (c) 15.9.
+- Real tokens are about 1.14 × the 4-characters estimate. The largest prompt was 20,829 tokens: 2 (c) calls for
+  sqlglot ab03a263 would have been truncated at the original 20,480, which confirms the §15.2 amendment.
+
+**Limitation:** the cards carry the `digest.py:1604` docstring defect (25 of 160 present gold functions;
+`docs/prism_known_bugs.md` §2). This result concerns these cards, built from name, signature, edges and partly
+mangled docstrings without the body. It is not a general negative result on LLM summaries.
+
+**What follows for arm U and BASE_IDE:**
+- File ranking is Dense_src (§15.1).
+- The outline is bare (a) in both arms.
+- No more v2 cards are generated.
+- The kept pilot cards and both probes stay on record.
