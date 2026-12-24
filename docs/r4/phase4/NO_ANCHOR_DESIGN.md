@@ -1996,7 +1996,7 @@ gateway's notes removed. Edits, `run_tests` and errors do not count.
 **`anchor_turn_first_edit`:** the first applied edit whose line falls in the anchor's start span, widened by the net
 line shift of earlier edits to that file.
 
-#### 16.8.7 Launch: `kaggle/noanchor_phase_b_smoke_cell.py` (pinned at FILL_PIN)
+#### 16.8.7 Launch: `kaggle/noanchor_phase_b_smoke_cell.py` (pinned at `e3726436`)
 
 **Settings:**
 - Accelerator **GPU T4 x2**;
