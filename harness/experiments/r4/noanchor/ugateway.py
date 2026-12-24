@@ -1,0 +1,311 @@
+"""Arm PRISM_GW_U's gateway: arm R's gateway with a mutable target and no prompt parsing (NO_ANCHOR_DESIGN.md §1.3,
+§16.2). It composes the frozen `prism.gateway.Gateway`; nothing in `src/prism` is changed.
+
+- **No prompt parsing.** The task prompt is never read: the base gateway is built with an empty prompt, so it has no
+  target and gives what arm R gives every task: the post-edit static guard (repository-wide), the edit-safety blocks
+  (an edit that would leave a file unparseable; F3), and the D3 timeout note.
+- **Tentative target.** A `prism_find_references` / `prism_change_context` answer about a symbol makes it the
+  tentative target (announced once); a later lookup of another symbol, with no edit in between, replaces it. A
+  tentative target never blocks anything.
+- **Committed target.** An applied edit that changes a definition's identity commits it, with the family read from the
+  edit itself (before and after, by parsing):
+  - the definition's name changed in place -> rename;
+  - the definition is gone, and a top-level definition of that name now exists in a file this run created or
+    edited -> move (old file -> that file);
+  - the definition is gone otherwise -> delete;
+  - one positional parameter of a function is no longer positional (keyword-only or removed) -> signature.
+  Any other edit commits nothing (the static guard only). A committed target gets its own family gateway, started on
+  the pre-edit state with a synthesized internal statement of the change (never shown to the model) and PRISM's
+  places from the pre-edit index: its places are tracked in the live worklist and its pending places block `done`
+  (once; "confirm": true overrides), exactly as arm R tracks a named target. A later edit of another definition
+  commits a second target.
+- **Dropped.** A committed target whose change is undone (every one of its places pending again) is dropped and
+  announced.
+- **Possible references** (calls matched only by name) stay as in arm R: listed apart, never pending, never blocking.
+"""
+from __future__ import annotations
+
+import ast
+import difflib
+import os
+
+from prism.gateway.gateway import (EDIT_TOOLS, MAX_SUGGEST, PREFIX, Decision, Gateway, _find_def, _simulate_edit,
+                                   _simulate_line_edit, _tree)
+
+LOOKUP_TOOLS = ("prism_find_references", "prism_change_context")
+
+
+def _defs(tree, prefix: str = "") -> list[tuple[str, ast.AST, bool]]:
+    """(qualified name within the module, node, parent is a class) for every def/class, outermost first."""
+    out = []
+
+    def walk(node, pre, in_class):
+        for n in ast.iter_child_nodes(node):
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                out.append((pre + n.name, n, in_class))
+                walk(n, pre + n.name + ".", isinstance(n, ast.ClassDef))
+    walk(tree, prefix, False)
+    return out
+
+
+def _positional(node, in_class: bool) -> list[str]:
+    params = [a.arg for a in node.args.posonlyargs + node.args.args]
+    static = any(isinstance(x, ast.Name) and x.id == "staticmethod" for x in node.decorator_list)
+    return params[1:] if in_class and not static and params else params
+
+
+def classify(before: str, after: str, other_new_defs=lambda name: None) -> list[dict]:
+    """The definitions an edit renames, removes, moves or re-signs: [{"family", "qual", "line", ...}], outermost only.
+    `other_new_defs(name)`: a file (not this one) where this run created a top-level definition `name`, or None."""
+    A, B = _tree(before), _tree(after)
+    if A is None or B is None:
+        return []
+    a_lines, b_lines = before.splitlines(), after.splitlines()
+    changed, amap = set(), {}
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a_lines, b_lines, autojunk=False).get_opcodes():
+        if tag == "equal":
+            for k in range(i2 - i1):
+                amap[i1 + k + 1] = j1 + k + 1
+        else:
+            changed.update(range(i1 + 1, i2 + 1))
+            if tag == "replace":
+                for k in range(min(i2 - i1, j2 - j1)):
+                    amap[i1 + k + 1] = j1 + k + 1
+    b_defs = {q: (n, c) for q, n, c in _defs(B)}
+    out, covered = [], []
+    for qual, node, in_class in _defs(A):
+        if any(qual.startswith(c + ".") for c in covered):
+            continue
+        header = set(range(node.lineno, (node.body[0].lineno if node.body else node.lineno) + 1))
+        nb = b_defs.get(qual)
+        if nb is None:
+            parent = qual.rsplit(".", 1)[0] + "." if "." in qual else ""
+            line = amap.get(node.lineno)
+            renamed = next((q for q, (n, _c) in b_defs.items() if line is not None and n.lineno == line and
+                            q.startswith(parent) and q.count(".") == qual.count(".") and q != qual and
+                            _find_def(A, q)[0] is None), None)
+            if renamed is not None:
+                out.append({"family": "rename", "qual": qual, "line": node.lineno, "new": renamed.rsplit(".", 1)[-1]})
+            elif "." not in qual and (dest := other_new_defs(node.name)):
+                out.append({"family": "move", "qual": qual, "line": node.lineno, "new_file": dest})
+            else:
+                out.append({"family": "delete", "qual": qual, "line": node.lineno})
+            covered.append(qual)
+        elif not isinstance(node, ast.ClassDef) and header & changed and isinstance(nb[0], (ast.FunctionDef,
+                                                                                              ast.AsyncFunctionDef)):
+            gone = [p for p in _positional(node, in_class) if p not in _positional(nb[0], nb[1])]
+            if len(gone) == 1:
+                out.append({"family": "signature", "qual": qual, "line": node.lineno, "param": gone[0]})
+    return out
+
+
+def statement(c: dict, path: str, q: str) -> str:
+    """The family gateway's internal statement of the change (`prism.gateway.family_of` / `infer_target` read it);
+    built from the agent's own edit, never shown to the model."""
+    if c["family"] == "rename":
+        return f"Rename `{q}` to `{c['new']}`."
+    if c["family"] == "delete":
+        return f"Remove `{q}`."
+    if c["family"] == "signature":
+        return f"Make the parameter `{c['param']}` of `{q}` keyword-only."
+    return f"Move the function `{c['qual']}` from `{path}` into a new module `{c['new_file']}`."
+
+
+class UGateway:
+    """The interface `r3/loop.AgentRun` uses (`before`, `after`, `status`, `new_interventions`,
+    `compact_reference_outputs`, `note_text_mentions`, `after_rejection`, `finish`)."""
+
+    live_worklist = True
+    compact_references = True
+    loop_fixes = True
+
+    def __init__(self, root: str, refs, static_guard=None, is_test=None):
+        """`refs(symbol)`: the tool layer's `reference_places` (PRISM's places of a symbol, on the index as it is now).
+        `static_guard`: the tool layer's `static_check` (arm R's post-edit guard)."""
+        self.root, self.refs, self.is_test = os.path.abspath(root), refs, is_test
+        b = self.base = Gateway(root, "", refs, is_test=is_test, exact_fix=True)
+        b.stall_on_refusal, b.uncertainty = False, True        # harness version 2's gateway switches
+        b.live_worklist = b.loop_fixes = b.timeout_warning = True
+        b.delta_status = b.compact_references = True
+        b.static_guard = static_guard
+        self.targets: list[dict] = []                          # committed: {"q", "family", "file", "gw", "turn"}
+        self.dropped: list[dict] = []
+        self.tentative: str | None = None
+        self.events: list[dict] = []
+        self._new_events: list[dict] = []
+        self._pending: list[dict] = []
+        self._query: str | None = None
+        self._mentions: dict[str, list] = {}
+
+    # ------------------------------------------------------------------ helpers
+    def _event(self, turn: int, kind: str, **kw) -> dict:
+        e = {"turn": turn, "type": kind, **kw}
+        self.events.append(e)
+        self._new_events.append(e)
+        return e
+
+    def _resolve(self, symbol) -> str | None:
+        try:
+            return self.refs(symbol)["target"] if isinstance(symbol, str) and symbol.strip() else None
+        except Exception:
+            return None
+
+    def _text(self, rel: str) -> str | None:
+        p = os.path.join(self.root, rel)
+        return open(p, encoding="utf8", errors="replace").read() if os.path.isfile(p) else None
+
+    def _created_def(self, this_file: str):
+        def find(name: str) -> str | None:
+            for f, orig in sorted(self.base._orig.items()):
+                if f == this_file or not f.endswith(".py"):
+                    continue
+                now = self._text(f)
+                if now is not None and _find_def(_tree(now), name)[0] is not None and \
+                        _find_def(_tree(orig or ""), name)[0] is None:
+                    return f
+            return None
+        return find
+
+    def _family_gateway(self, prompt: str, d: dict, f: str, before: str, family: str) -> Gateway | None:
+        g = Gateway(self.root, prompt, lambda _s, d=d: d, is_test=self.is_test, exact_fix=family == "rename",
+                    families=True, stall_on_refusal=False, uncertainty=True)
+        if g.target is None:
+            return None
+        g.live_worklist = g.delta_status = g.compact_references = True
+        g.suggested = MAX_SUGGEST                               # no `prism_find_references` suggestions
+        g.refs_asked = True
+        g._snap = {f: before}                                   # the committing edit's pre-edit text (`after` remaps)
+        g._orig.setdefault(f, before)
+        g._confirmed = None                                     # set by `before`, which this edit did not pass through
+        return g
+
+    def _candidates(self, tool: str, args: dict) -> list[dict]:
+        f = str(args.get("path", "")).replace("\\", "/").removeprefix("./")
+        before = self._text(f)
+        if before is None or not f.endswith(".py"):
+            return []
+        if tool == "edit_lines":
+            after = _simulate_line_edit(before, args.get("start"), args.get("end"), str(args.get("expected", "")),
+                                        str(args.get("new", "")))
+        else:
+            after = _simulate_edit(before, str(args.get("old", "")), str(args.get("new", "")), args.get("occurrence"))
+        if after is None:
+            return []
+        out = []
+        tracked = {(t["file"], t["qual"]) for t in self.targets}
+        for c in classify(before, after, self._created_def(f)):
+            if (f, c["qual"]) in tracked:
+                continue
+            d, err = None, None
+            mod = f[:-3].replace("/", ".")
+            mod = mod[:-9] if mod.endswith(".__init__") else mod
+            for sym in (f"{f}:{c['line']}", f"{mod}.{c['qual']}"):   # the pre-edit index: PRISM's places of it
+                try:
+                    d = self.refs(sym)
+                    break
+                except Exception as exc:
+                    err = exc
+            if d is None:
+                self._event(-1, "target_unresolved", file=f, qual=c["qual"], error=str(err)[:200])
+                continue
+            g = self._family_gateway(statement(c, f, d["target"]), d, f, before, c["family"])
+            if g is not None:
+                out.append({**c, "q": d["target"], "file": f, "gw": g})
+        return out
+
+    # ------------------------------------------------------------------ the hooks
+    def before(self, turn: int, tool: str, args: dict) -> Decision:
+        self._pending = []
+        d = self.base.before(turn, tool, args)
+        if tool in LOOKUP_TOOLS:
+            self._query = self._resolve(args.get("symbol"))
+        if d.block:
+            return d
+        for t in self.targets:
+            dt = t["gw"].before(turn, tool, args)
+            if dt.block:
+                return dt
+        if tool in EDIT_TOOLS and args.get("confirm") is not True:
+            self._pending = self._candidates(tool, args)
+        return d
+
+    def after(self, turn: int, tool: str, args: dict, output: str, blocked: bool = False) -> str:
+        text = self.base.after(turn, tool, args, output, blocked)
+        extra = []
+        for t in self.targets:
+            s = t["gw"].after(turn, tool, args, output, blocked)
+            if s.strip():
+                extra.append(s.strip())
+        applied = not blocked and tool in EDIT_TOOLS and output.startswith(("edited", "created"))
+        if applied:
+            for c in self._pending:
+                g = c["gw"]
+                note = g.after(turn, tool, args, output, False).strip()
+                n = len(g.pending())
+                t = {"q": c["q"], "family": c["family"], "file": c["file"], "qual": c["qual"], "gw": g, "turn": turn}
+                self.targets.append(t)
+                for x in self._mentions.pop(c["q"], []):
+                    g.note_text_mentions(x)
+                verb = {"rename": "renames", "delete": "removes", "signature": "changes the signature of",
+                        "move": "moves"}[c["family"]]
+                msg = (f"{PREFIX}this edit {verb} `{c['q']}`: PRISM now tracks every use of it "
+                       f"({n} place(s) left; live worklist at the end of the prompt).")
+                self._event(turn, "target_commit", target=c["q"], family=c["family"], file=c["file"],
+                            places_total=g.places_total, pending=n,
+                            via_tentative=c["q"] == self.tentative)
+                extra.append(msg + (("\n" + note) if note and "place(s) left" not in note else ""))
+            for t in list(self.targets):                      # undone: every place pending again
+                g = t["gw"]
+                if t["turn"] != turn and g.places_total and len(g.pending()) >= g.places_total:
+                    self.targets.remove(t)
+                    self.dropped.append(t)
+                    self._event(turn, "target_drop", target=t["q"], family=t["family"])
+                    extra.append(f"{PREFIX}`{t['q']}`'s change was undone: PRISM no longer tracks its uses.")
+        self._pending = []
+        if not blocked and tool in LOOKUP_TOOLS and not output.startswith("error"):
+            q = self._query
+            if q is not None and q != self.tentative and q not in {t["q"] for t in self.targets}:
+                prev, self.tentative = self.tentative, q           # a later lookup replaces it
+                self._event(turn, "tentative", target=q, replaced=prev)
+                extra.append(f"{PREFIX}if you change `{q}`'s definition (rename, remove, move or re-sign it), "
+                             f"PRISM will track every use of it.")
+        return text + (("\n\n" + "\n\n".join(extra)) if extra else "")
+
+    def status(self) -> str:
+        parts = [t["gw"].status() for t in self.targets]
+        return "\n\n".join(p for p in parts if p)
+
+    def new_interventions(self) -> list[dict]:
+        out = self.base.new_interventions()
+        for t in self.targets:
+            out += [{**iv, "target": t["q"]} for iv in t["gw"].new_interventions()]
+        out += [{"type": e["type"], **{k: v for k, v in e.items() if k != "type"}} for e in self._new_events]
+        self._new_events = []
+        return out
+
+    def compact_reference_outputs(self, history: list[dict]) -> list[dict]:
+        for t in self.targets:
+            history = t["gw"].compact_reference_outputs(history)
+        return history
+
+    def note_text_mentions(self, items: list[dict]) -> None:
+        q = self._query
+        for t in self.targets:
+            if t["q"] == q:
+                t["gw"].note_text_mentions(items)
+                return
+        if q is not None:
+            self._mentions.setdefault(q, []).append(items)
+
+    def after_rejection(self, turn: int, verdict: str) -> str:
+        return self.base.after_rejection(turn, verdict)
+
+    def pending(self) -> list[tuple[str, int]]:
+        return [p for t in self.targets for p in t["gw"].pending()]
+
+    def finish(self) -> dict:
+        def one(t):
+            return {"target": t["q"], "family": t["family"], "file": t["file"], "turn": t["turn"],
+                    "finish": t["gw"].finish()}
+        return {"base": self.base.finish(), "targets": [one(t) for t in self.targets],
+                "dropped": [one(t) for t in self.dropped], "tentative": self.tentative, "events": self.events}

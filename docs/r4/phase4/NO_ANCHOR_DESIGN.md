@@ -1594,3 +1594,185 @@ mangled docstrings without the body. It is not a general negative result on LLM 
 - The outline is bare (a) in both arms.
 - No more v2 cards are generated.
 - The kept pilot cards and both probes stay on record.
+
+## 16. Phase B arms wired: `BASE_IDE` and `PRISM_GW_U` (2026-12-24; 0 GPU; `arms.py`, `ugateway.py`, `phase_b.py`)
+
+### 16.0 Summary-card work: closed for this study (user, 2026-12-24)
+
+These stay on record for future work:
+- the 13,888 pilot cards (`a2_pilot/table`, `a2_pilot/run/summaries.jsonl`);
+- the A2 search FAIL (§13.5);
+- the navigation probe NO-GO (§15.4);
+- the `digest.py:1604` defect (`docs/prism_known_bugs.md` §2);
+- the post-hoc hypothesis: cards vs bare outlines on files with ≥ 20 functions (5 / 0, p = 0.06).
+
+No arm uses cards.
+
+### 16.1 Tool lists: the exact diff
+
+Both arms share every tool below, with the same descriptions, schemas, order and output formats. Only the last block
+differs. Harness code: `arms.py`; the agent loop is r3's, unchanged.
+
+| Tool | BASE_IDE | PRISM_GW_U |
+|---|---|---|
+| `read_file`, `list_dir`, `grep`, `edit_file` (with `occurrence`), `edit_lines`, `run_tests`, `done` | yes | yes |
+| `semantic_search`: **Dense_src**. jina v2 over non-test source chunks; files by best chunk, highest score first, labelled `#1`, `#2`, …, with the best chunk's lines and name. Edited files are re-embedded | yes | yes |
+| `lexical_search`: BM25, the exact-word tool. Same chunks, filter, ranking and labels | yes | yes |
+| `outline(path)`: signatures only (probe variant (a)), `line: Qualified.name(signature)` and `line: class Name(bases)` | yes | yes |
+| `go_to_definition`, `hover` (full docstring), `workspace_symbol` (jedi) | yes | yes |
+| `get_errors(path)` (pyflakes, one file) | yes | yes |
+| `ast_search` (ast-grep), `run_shell` (read-only, no git history) | yes | yes |
+| `find_references`: jedi, a language server's Find All References | **yes** | no |
+| `prism_find_references`: PRISM's resolved references, as in arm R. Each place is its whole statement; possible calls are listed apart; text mentions | no | **yes** |
+| `prism_change_context`: the contract-first change context, as in arm R | no | **yes** |
+| Gateway: mutable target, live worklist, done block, repository-wide post-edit static guard (§16.2) | no | **yes** |
+
+**The delta:** U = BASE_IDE − {`find_references`} + {`prism_find_references`, `prism_change_context`} + the gateway.
+- The system prompts are identical apart from those tool lines (tested).
+- `prism_read_code` is left out: `read_file` and `go_to_definition` cover it in both arms, which keeps the delta to
+  references, the change context and tracking.
+
+**Changes from §2.2, on the user's 2026-12-24 rules:**
+- U now has the IDE tools too.
+- BM25 is the separate `lexical_search` in both arms, not a stage inside a `prism_search`.
+- The outline is shared.
+
+**Search results stay in descending score order, both arms (tested).** §15.4 found that the file order flipped
+25–32 of 91 first picks, so this is fixed rather than left to the arm.
+
+### 16.2 PRISM_GW_U's gateway as built (`ugateway.UGateway`; composes the frozen `prism.gateway.Gateway`)
+
+- **No prompt parsing.** The base gateway is built with an empty prompt. It gives arm R's target-free behaviour:
+  the static guard after every applied edit (repository-wide), the unparseable-edit block, F3, and the D3 timeout note.
+- **Tentative target:** set by a `prism_find_references` / `prism_change_context` answer, and replaced by the next
+  such lookup. It is announced once ("if you change `X`'s definition …, PRISM will track every use of it") and never
+  blocks.
+- **Committed target:** an applied edit commits a definition when parsing it before and after shows one of these:
+  - **rename:** the name changed in place;
+  - **delete:** the definition is gone;
+  - **move:** it is gone, and a top-level definition of that name now exists in a file this run created or edited;
+  - **signature:** one positional parameter is no longer positional.
+
+  A body-only edit commits nothing.
+- **What a committed target gets:** its own family gateway, started on the pre-edit state. It uses PRISM's places from
+  the pre-edit index (`reference_places("path:line")`) and a synthesized internal statement of the change, which the
+  model never sees. From then on it behaves as arm R tracking a named target: the live worklist with delta status, the
+  done block, look-alike blocks, and compact reference outputs. Several targets can be committed in one run.
+- **Dropped:** a target whose change is undone (every place pending again) is dropped, and that is announced.
+- **Logged in `finish()`:** every tentative, commit, drop and unresolved event.
+
+**Possible references (calls matched only by name): listed apart, labelled low-confidence; never pending, never
+blocking `done`.**
+- This is arm R's existing behaviour: the menu's `prism_find_references` and the gateway's R2 uncertainty report.
+  So it needs no new code and matches the arm spec exactly.
+- Omitting them by default would change R's output format for a small gain: A1's `prism_possible` added almost no
+  recall.
+
+**Known limits, tested or stated:**
+- Commits come from definition edits only. Editing call sites alone commits nothing.
+- A move is recognized only when the new definition exists before the old one is removed. Removing it first
+  commits a delete.
+- Method deletes keep R's word rule.
+
+### 16.3 Parity and pins (both arms identical)
+
+**Model, harness and caps:**
+- `devstral-small-2:24b-instruct-2512-q4_K_M` with the confirmation study's layer pins; Ollama 0.34.0; one server
+  across both T4s, 1 request at a time.
+- Harness version 3, as the confirmation study: `--raw-tools --phase1 --feedback --guards --edit-fix --record-final`,
+  loop mask off.
+- Turn cap 60; token budget 1,000,000 (`R3_BUDGET_TOKENS`); the tool output caps are r3's.
+- **Context window 32,768** (`arms.install()` sets the loop's and `mistral_raw`'s `NUM_CTX`, in this process only;
+  tested and undone in tests).
+
+**Index and encoder:**
+- The dense index is the frozen `noanchor-index-jina-v2` dataset.
+- Queries use fp32 `onnx/model.onnx` on CPU, the A1 setting.
+- PRISM's working index is built in both arms with arm R's settings (incremental, lazy tags), so the session-refresh
+  cost is matched.
+
+**Test visibility and the done gate (§2.4), every arm:**
+- A bug-fix task's `start_patch` (its fail-to-pass tests) becomes part of the hidden patch.
+- The visible expectations are the pass-to-pass tests that exist at the parent (`phase_b.prepare`).
+- The done gate is `NoAnchorGate`: visible pass-to-pass regressions and build failures only. It never names the
+  target, the task or a hidden test (tested), plus the harness's neutral binding check.
+
+**One deviation from the confirmation flags: no progress ledger** (`--ledger`), in either arm. Its goal line names a
+delete task's target, and it counts the hidden fail-to-pass tests.
+
+### 16.4 Phase B scope: all 152 frozen prompts; the 142 subset alongside
+
+- **The pre-registered primary runs on all 152 tasks:** U vs BASE_IDE on all-affected resolution (§5), one seed.
+  - Phase B grades end-to-end, by hidden tests and the static guard. A task does not need a function-level anchor to
+    be graded.
+  - So the 10 tasks A1 could not score (module- or new-function-level anchors) are fair Phase B tasks.
+- **The 142 A1-scored tasks are reported alongside**, with the anchor-discovery log (§5.2), whose anchors exist only
+  for them.
+  - For the 10, the log uses the class- and file-level tags of `a2_prep/unscored_tags.json`.
+- **Composition:** 125 bug-fix, 8 move, 7 rename_hidden, 7 delete, 5 signature.
+- **Power (§5.1):** about 0.74 at +8 pp with 13% discordance. As before, Phase B is powered only for large effects.
+
+### 16.5 Cost
+
+Basis: the confirmation study's measured seconds per run on this hardware and model (`reports/r4/confirm_shard*`,
+90 runs per arm, turn cap 60):
+- the PRISM arm: mean 598 s, median 293 s;
+- BASELINE_LSP: mean 326 s, median 251 s.
+
+No-anchor runs add discovery turns and a 32K window, assumed here at ×1.2 to ×1.5.
+
+| | Per task (both arms) | 152 tasks |
+|---|---|---|
+| Low (×1.2) | 1,109 s | **47 GPU-h** |
+| High (×1.5) | 1,386 s | **59 GPU-h** |
+
+- That is **5–6 Kaggle T4 x2 sessions** of at most 11 h each, sharded by task with both arms of a task in one block
+  and their order alternating.
+- With Kaggle's 30 GPU-h weekly quota, that is **about 2 weeks**.
+- **Option, decided after the smoke test, not before:** `OLLAMA_NUM_PARALLEL=2`, running a task's two arms at once.
+  It could cut this by about 40% if the T4s keep up. It is equal for both arms, and it changes wall-clock only, a
+  secondary metric.
+
+### 16.6 Smoke test / pilot kill switch (pre-registered; `phase_b.smoke_tasks()`, seed 910)
+
+**Tasks (16):**
+- **8 bug-fix**, one per repository: cattrs 4c20ab73, marshmallow b4bdecd4, packaging 5a7d3386, litestar c5133fbd,
+  instructor e9d5b84c, pendulum 0a884dd3, sqlglot b1528534, aiohttp 0373445e;
+- **2 of each refactor family:** p3-hidden-10 (werkzeug), p3-hidden-07 (scrapy), bd-delete-05, bd-delete-08,
+  bd-signature-02, bd-signature-03, bd-move-05, bd-move-07.
+
+All 16 are A1-scored.
+
+**Size:** × 2 arms = **32 runs, about 5–6 GPU-h, one session.**
+
+**It checks plumbing, not efficacy.** Each check must pass before the full sweep:
+1. **No infrastructure failures:** 0 harness errors (`.error.json`) and 0 `model_error` ends in 32 runs (one infra
+   re-run allowed).
+2. **No tool failures:** no call answered "unknown tool", and no tool raised. Every discovery tool is reached at least
+   once in each arm across the pilot; tool usage is reported per arm.
+3. **Context:** no call over 32,768 − 4,096 prompt tokens. p50/p95 prompt tokens and stubbed turns are reported per
+   arm.
+4. **Leak audit:** 0 harness messages (gate, gateway, tool notices) contain a gold anchor's name, the target, or a
+   hidden test's name, in either arm.
+5. **U's gateway:** on its 8 refactor runs, every applied edit that renames, removes, moves or re-signs a definition
+   yields a commit (or a logged `target_unresolved`). 0 gateway exceptions.
+6. **Latency:** measured mean seconds per run per arm, projected to 152 tasks. Above 70 GPU-h: stop, and decide the
+   turn cap or the parallel option before the sweep.
+
+**The pilot's outcomes are reported descriptively and decide nothing.** The pilot runs are not part of the Phase B
+analysis: the full sweep reruns all 152 tasks, the 16 included, on seed 911.
+
+### 16.7 Not built yet (0 GPU, before the smoke cell)
+
+1. The anchor-discovery log and leak audit (§5.2; checks 4 and 5 above), computed from the turn logs.
+2. The smoke-test Kaggle cell (after this plan is approved).
+
+**Tests:** `tests/test_noanchor_arms.py`, 12 tests:
+- menu parity and the prompt diff;
+- other arms unchanged, and the window;
+- each discovery tool, including re-embedding after an edit;
+- U's commit, block, drop and two-target behaviour for rename / delete / signature / move;
+- the neutral gate;
+- the task conversion and the smoke set;
+- **both arms end to end** through `phase_b.run` with a scripted model: every tool answered; U blocks the first
+  `done` until the rename's uses are fixed.
