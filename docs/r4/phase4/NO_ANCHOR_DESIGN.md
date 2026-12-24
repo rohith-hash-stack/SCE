@@ -1240,3 +1240,186 @@ lists, as §12.1's `hybrid_src` did, instead of the chunk lists.
 - So discovery mostly fails inside the right file, not in choosing the file. This argues for `prism_search` returning
   files, with PRISM's outline and symbol tools used to find the function inside each file, rather than for more ranking
   signals.
+
+## 14. Cards as navigation context: 0-GPU checks and a pilot-only ablation (2026-12-24; `a2_nav.py`; `a2_nav/`)
+
+The A2 search verdict (§13.5, `adba176f`) stands. The 13,888 pilot cards are kept. No cards are made for the other 6
+repositories.
+
+The hypothesis tested here is narrower than §13. The v2 summary, shown next to each signature in a file outline and in
+a PRISM graph-neighbour list, helps the agent pick the right function in files it has already been shown. Cards never
+replace a function body; the agent still reads the body before editing.
+
+### 14.1 File-level retrieval, all 142 tasks (A1's stored per-file top-50 lists, non-test source)
+
+A hit is any gold anchor's file.
+
+| Engine | All 142: Top-1 / 5 / 10 | Pilot 91: Top-1 / 5 / 10 | Held-out 51: Top-1 / 5 / 10 |
+|---|---|---|---|
+| BM25_src | 0.282 / 0.620 / 0.725 | 0.319 / 0.681 / 0.802 | 0.216 / 0.510 / 0.588 |
+| **Dense_src** | **0.486 / 0.810 / 0.873** | **0.527 / 0.857 / 0.923** | **0.412 / 0.725 / 0.784** |
+| BM25+Dense, file RRF (ties to dense) | 0.458 / 0.775 / 0.866 | 0.505 / 0.813 / 0.912 | 0.373 / 0.706 / 0.784 |
+| BM25+Dense, §12 `hybrid_src` formula | 0.261 / 0.746 / 0.852 | 0.275 / 0.780 / 0.912 | 0.235 / 0.686 / 0.745 |
+
+**Right file, wrong function.** When the gold file is in Dense's top 5, that file's best chunk is not the gold function
+in 66 of 115 tasks: 45 of 78 pilot and 21 of 37 held-out.
+
+**Per repository** (median non-test Python files over the task states; Dense file Top-5):
+
+| Split | Repository (tasks): files, Top-5 |
+|---|---|
+| pilot | arrow (3): 11, 1.00 · marshmallow (12): 19, 1.00 · packaging (14): 40, 1.00 · cattrs (14): 50, 0.79 · aiohttp (15): 88, 0.87 · pendulum (11): 116, 0.82 · rich (5): 124, 1.00 · scrapy (6): 185, 0.83 · sqlglot (11): 191, 0.55 |
+| held-out | werkzeug (4): 106, 0.75 · pydantic (3): 116, 0.33 · instructor (14): 340, 0.79 · fastmcp (14): 497, 0.86 · litestar (11): 709, 0.55 · pydantic-ai (5): 1,366, 0.80 |
+
+The held-out repositories are larger (106–1,366 files against 11–191), and file Top-5 drops from 0.86 to 0.73.
+
+**Functions in the gold files** (all `def`s, nested included):
+- Per gold file (182 files): median 20, p75 49, p90 96, max 467.
+- Per task (its largest gold file): median 27, p75 59, p90 100.
+  - 58% of tasks have 20 or more functions in a gold file; 30% have 50 or more; 11% have 100 or more.
+  - The pilot is median 34 (p90 110); held-out is median 14 (p90 93).
+- So for most tasks the right file is a long list in which an annotated outline could plausibly help.
+
+**Why `Combined` Top-1 is 0.242 in A2 but 0.148 in A1** (§12.1, function level):
+- **§12 `hybrid_src`** fused each engine's *best chunk per file* (top 50), keyed by `(path, lo, hi)`, with ties broken
+  alphabetically.
+  - When BM25's and Dense's first chunks differ (61 of 142 tasks), both score exactly 1/61. The alphabetical path
+    then decides Top-1, so the weak BM25 pick wins about half the time.
+  - A file whose BM25 and Dense best chunks differ is also split into two entries.
+  - Result: 0.148 on 142 tasks, 0.143 on the 91 pilot tasks.
+- **A2 `combined`** fused the *complete* chunk rankings of all source chunks. Every chunk gets a score from both lists,
+  so exact ties are rare.
+  - Its 0.242 equals Dense's 0.242 by coincidence: 22 hits each, only 13 shared. Its first chunk differs from Dense's
+    on 65 of 91 tasks.
+- **Keep:** A2's full-ranking formula wherever a fusion is needed. Retire the §12 formula: it was a tie-breaking
+  artifact.
+- But no fusion beats Dense_src alone, at file or function level. Arm U's file ranking should therefore be
+  **Dense_src**, with BM25 as a separate exact-word tool. This refines §13.5's "BM25 + dense".
+
+### 14.2 What the v2 cards carry (all 13,888 pilot cards, plus a 10-card spot check of gold functions)
+
+**Card structure.** A v2 card has no body. The summary is the summarizer's one sentence written from the qualified name,
+scope, signature, callees, callers and docstring. Only 32% of pilot functions have a docstring.
+
+**Size.** Summary median 15 tokens (p90 21). A docstring's first line: median 14 tokens (p90 30).
+
+**New words.** The median share of a summary's content words that are not in the card's own text:
+- 0.40 overall;
+- 0.25 when the function has a docstring;
+- 0.44 when it has none.
+The new words are mostly generic verbs ("processes", "handles", "creates") and synonyms of the name.
+
+**Spot check** (`a2_nav/card_content.json`, seed 907, the gold functions of 10 pilot tasks):
+
+| Function | Docstring | Summary | Verdict |
+|---|---|---|---|
+| packaging `DependencyGroupResolver._parse_group` | none | "Parses a group into requirements or includes, collecting errors if any." | signature + callee names, re-worded |
+| pendulum `_helpers.local_time` | yes | "Converts UNIX time to a local time tuple." | the docstring, shorter |
+| cattrs `gen.make_dict_unstructure_fn` | yes | "Generates a function to convert an attrs class or dataclass to a dict." | the docstring; the task's override behaviour is only in the signature (`**kwargs: AttributeOverride`) |
+| cattrs `typeddicts.make_dict_structure_fn` | yes | "Creates a function to convert a dictionary to a TypedDict." | the docstring; drops `_cattrs_detailed_validation`, the task's topic |
+| packaging `Metadata._write_metadata` | yes | "Writes metadata to RFC822 message." | the name |
+| aiohttp `WebSocketReader._handle_frame` | none | "Processes a WebSocket frame, handling different opcodes and payloads." | the name; **drops** the decompression callee, the task's topic |
+| aiohttp `AbstractCookieJar.host_only_cookies` | yes | "Returns cookies that are host-only from the cookie jar." | the docstring |
+| aiohttp `BodyPartReader.read_chunk` | yes | "Reads a specified size of data chunk from the body part." | the docstring; **drops** `_read_chunk_from_length`, the task's topic |
+| sqlglot `TokenizerCore.__init__` | none | "Initializes a tokenizer with token types, keywords, quotes, …" | the parameter list |
+| rich `_pick.pick_bool` | yes | "Picks the first non-null boolean value, defaulting to the last value if none found." | the docstring |
+
+**Verdict:**
+- The summaries are short paraphrases of name, signature and docstring. With no body, they cannot describe behaviour.
+  The one behavioural signal a card holds, its callee names, is usually left out of the sentence. In 3 of 10 cases the
+  callee was the one that mattered for the task.
+- Where a docstring exists, the card adds nothing over its first line. Where none exists (68%), it adds a readable
+  sentence built from the name and parameters.
+- Expect a small effect, if any. §14.3 measures it rather than assuming it.
+
+**Outline cost of the Top-5 files** (A2's Dense_src lists; one line per function, `line: name(signature)`):
+
+| Presentation | Median tokens | p90 | Max | Tasks over 16K |
+|---|---|---|---|---|
+| (a) bare | 2,846 | 6,739 | 18,527 | 1 |
+| (b) + docstring first line | 3,932 (+38%) | 8,412 | 20,221 | 3 |
+| (c) + v2 summary | 5,392 (+90%) | 13,247 | 36,216 | 9 |
+
+Functions per Top-5 file: median 19, p90 82.
+
+**Docstring defect found** (the locked digest, `src/prism/summaries/digest.py:1604`: `.lstrip("rbuRBU")` after
+removing the quotes):
+- The leading r/b/u letters of a docstring's own text are stripped: "Returns" → "eturns", "Run" → "n".
+- This affects 762 of 2,644 pilot docstrings (29%). They reach the cards, the summarizer's input and the A2 no-LLM
+  control.
+- It is not fixed here: `src/prism` is frozen, and a fix changes card keys. For §14.3, variant (b) reads docstrings with
+  `ast` (correct); the cards keep the defect (a small handicap to (c), recorded).
+
+### 14.3 Proposed pilot-only ablation: annotated outlines (91 pilot tasks; 0 card-generation GPU)
+
+**What is held fixed across the three variants:**
+- **Files:** the Top-5 files of A2's Dense_src list per task (`a2_pilot/run/eval.jsonl`), in that order.
+- **Outline:** every non-test function of each file at the task's revision, one line `lo: Qualified.name(signature)`,
+  from `state_functions` and `cards_meta`.
+- **Graph neighbour list:** the direct callers and callees of the first-ranked chunk's function in each file. These are
+  PRISM's resolved edges, the same ones in the card's own fields. At most 10 entries per task, each shown as a signature
+  line.
+- **Length cap:** ≤ 16K outline tokens for (c). For the 9 tasks over it, functions are dropped furthest-first from each
+  file's best Dense chunk, and the *same* function set is used in (a) and (b).
+- **Context:** `OLLAMA_CONTEXT_LENGTH` 20480, as in Phase B.
+
+**What varies:** the text after each signature, in the outline and the neighbour list alike.
+- (a) nothing;
+- (b) the docstring's first line (`ast`, correct);
+- (c) the v2 summary.
+
+**Probe:**
+- **Model:** the agent model `devstral-small-2:24b-instruct-2512-q4_K_M`, with the confirmation study's pinned Ollama
+  and flags, temperature 0, fixed seed. It sees the task prompt, the outline and the neighbour list.
+- **Reply:** `{"candidates": ["path::Qualified.name", …]}`, at most 3.
+- **Order bias:** each (task, variant) runs twice, with the files in Dense order and reversed. A task's score is the
+  mean over the two orders.
+- **Metrics:**
+  - Pick@1: the first candidate is a gold anchor.
+  - Pick@3.
+  - Parse-failure rate.
+  - Tasks whose gold file is not in the Top 5 score 0 in every variant (13 of 91).
+
+**Go / no-go** (fixed before any run; (c) must clear every bar):
+1. (c) vs (b): Pick@1 per-task sign test, two-sided p < 0.10, with (c) ahead.
+2. (c) vs (a): the same.
+3. Effect size: Pick@1(c) − Pick@1(b) ≥ +0.05 over the 91 tasks.
+4. Guardrails: Pick@3(c) ≥ Pick@3(b) − 0.02; parse failures ≤ 5% in each variant.
+
+If (c) fails any bar:
+- Cards are not used.
+- Arm U and BASE_IDE both get the better of (a) and (b): (b) if it beats (a) by the same sign test, otherwise (a).
+
+Secondary, deciding nothing:
+- the 78 tasks with the gold file in the Top 5;
+- tasks whose gold file has ≥ 20 functions;
+- held-out-size files.
+
+**Power, honestly:**
+- Roughly 15–25 discordant tasks are plausible. The bar needs a split of about 13 to 5 or better.
+- So a true gain under about 8 points will most likely read as no-go. That is the intended conservatism: the cards
+  cost 90% more outline tokens than bare and 37% more than docstrings.
+
+**GPU estimate:**
+- 91 tasks × 3 variants × 2 orders = 546 calls.
+- The confirmation logs show about 2.5 ms per prompt token (prefill plus context) and about 74 ms per answer token on
+  T4 x2. Prompts are about 3.4K / 4.5K / 6.0K tokens median for (a) / (b) / (c), plus about 60 answer tokens. That is
+  roughly 13 / 16 / 20 s per call, and about 40 s at (c)'s p90.
+- **About 2.7 h** of model time, plus about 15 minutes of setup, in one Kaggle T4 x2 session. One order alone would be
+  about 1.5 h.
+- No card generation. The cell builds every prompt from committed files: card table, summaries, A2 eval lists and the
+  clones.
+
+**Parity with BASE_IDE if cards go forward to Phase B:**
+- Both arms rank files with the same Dense_src: the same jina index, which BASE_IDE already has.
+- Both use the same outline tool and format.
+- BASE_IDE's outline carries (b), docstring lines, its IDE-hover equivalent. Arm U's carries (c).
+- The neighbour list is PRISM's own (arm U only). In the ablation every variant has it, so the ablation isolates the
+  annotation.
+
+**Card cost for the 6 held-out repositories if go:**
+- A full build is about 41.8K keys, about 14.8 h at the measured 0.79 per second. pydantic-ai alone is 22.6K functions
+  for 5 tasks.
+- Cards are only shown for files the agent sees, so build them for each task's Dense Top-10 files instead: 7,331
+  functions, about 2.8 h. The Top-5 files alone need 4,604 functions, about 1.8 h.
+- An outline of a file without cards falls back to (b), and the run logs each such fallback.
