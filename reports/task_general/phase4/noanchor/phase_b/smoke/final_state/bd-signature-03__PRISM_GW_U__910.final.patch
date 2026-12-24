@@ -1,0 +1,93 @@
+diff --git a/arrow/arrow.py b/arrow/arrow.py
+index eecf2326693ffa72e61f4a9251c5cfa8d0b6238f..7965e7f077fc0527029b1d5e0942830595e0d48f 100644
+--- a/arrow/arrow.py
++++ b/arrow/arrow.py
+@@ -1054,7 +1054,7 @@ class Arrow:
+ 
+         return self.fromdatetime(current)
+ 
+-    def to(self, tz: TZ_EXPR) -> "Arrow":
++    def to(self, *, tz: TZ_EXPR) -> "Arrow":
+         """Returns a new :class:`Arrow <arrow.arrow.Arrow>` object, converted
+         to the target timezone.
+ 
+diff --git a/tests/test_arrow.py b/tests/test_arrow.py
+index b595e4e212189a0d1298d09e87b8ce136c9244bf..b136f732a3cc5f4f87dc797a1ba55ddee7f95a2d 100644
+--- a/tests/test_arrow.py
++++ b/tests/test_arrow.py
+@@ -574,22 +574,22 @@ class TestArrowConversion:
+             tz.tzutc()
+         )
+ 
+-        assert arrow_from.to("UTC").datetime == self.expected
+-        assert arrow_from.to(tz.tzutc()).datetime == self.expected
++        assert arrow_from.to(tz="UTC").datetime == self.expected
++        assert arrow_from.to(tz=tz.tzutc()).datetime == self.expected
+ 
+     # issue #368
+     def test_to_pacific_then_utc(self):
+-        result = arrow.Arrow(2018, 11, 4, 1, tzinfo="-08:00").to("US/Pacific").to("UTC")
++        result = arrow.Arrow(2018, 11, 4, 1, tzinfo="-08:00").to(tz="US/Pacific").to(tz="UTC")
+         assert result == arrow.Arrow(2018, 11, 4, 9)
+ 
+     # issue #368
+     def test_to_amsterdam_then_utc(self):
+-        result = arrow.Arrow(2016, 10, 30).to("Europe/Amsterdam")
++        result = arrow.Arrow(2016, 10, 30).to(tz="Europe/Amsterdam")
+         assert result.utcoffset() == timedelta(seconds=7200)
+ 
+     # regression test for #690
+     def test_to_israel_same_offset(self):
+-        result = arrow.Arrow(2019, 10, 27, 2, 21, 1, tzinfo="+03:00").to("Israel")
++        result = arrow.Arrow(2019, 10, 27, 2, 21, 1, tzinfo="+03:00").to(tz="Israel")
+         expected = arrow.Arrow(2019, 10, 27, 1, 21, 1, tzinfo="Israel")
+ 
+         assert result == expected
+@@ -604,15 +604,15 @@ class TestArrowConversion:
+ 
+     # issue 476
+     def test_chicago_fall(self):
+-        result = arrow.Arrow(2017, 11, 5, 2, 1, tzinfo="-05:00").to("America/Chicago")
++        result = arrow.Arrow(2017, 11, 5, 2, 1, tzinfo="-05:00").to(tz="America/Chicago")
+         expected = arrow.Arrow(2017, 11, 5, 1, 1, tzinfo="America/Chicago")
+ 
+         assert result == expected
+         assert result.utcoffset() != expected.utcoffset()
+ 
+     def test_toronto_gap(self):
+-        before = arrow.Arrow(2011, 3, 13, 6, 30, tzinfo="UTC").to("America/Toronto")
+-        after = arrow.Arrow(2011, 3, 13, 7, 30, tzinfo="UTC").to("America/Toronto")
++        before = arrow.Arrow(2011, 3, 13, 6, 30, tzinfo="UTC").to(tz="America/Toronto")
++        after = arrow.Arrow(2011, 3, 13, 7, 30, tzinfo="UTC").to(tz="America/Toronto")
+ 
+         assert before.datetime.replace(tzinfo=None) == datetime(2011, 3, 13, 1, 30)
+         assert after.datetime.replace(tzinfo=None) == datetime(2011, 3, 13, 3, 30)
+@@ -620,8 +620,8 @@ class TestArrowConversion:
+         assert before.utcoffset() != after.utcoffset()
+ 
+     def test_sydney_gap(self):
+-        before = arrow.Arrow(2012, 10, 6, 15, 30, tzinfo="UTC").to("Australia/Sydney")
+-        after = arrow.Arrow(2012, 10, 6, 16, 30, tzinfo="UTC").to("Australia/Sydney")
++        before = arrow.Arrow(2012, 10, 6, 15, 30, tzinfo="UTC").to(tz="Australia/Sydney")
++        after = arrow.Arrow(2012, 10, 6, 16, 30, tzinfo="UTC").to(tz="Australia/Sydney")
+ 
+         assert before.datetime.replace(tzinfo=None) == datetime(2012, 10, 7, 1, 30)
+         assert after.datetime.replace(tzinfo=None) == datetime(2012, 10, 7, 3, 30)
+@@ -656,7 +656,7 @@ class TestArrowReplace:
+         assert arw.replace(second=1) == arrow.Arrow(2013, 5, 5, 12, 30, 1)
+ 
+     def test_replace_tzinfo(self):
+-        arw = arrow.Arrow.utcnow().to("US/Eastern")
++        arw = arrow.Arrow.utcnow().to(tz="US/Eastern")
+ 
+         result = arw.replace(tzinfo=ZoneInfo("US/Pacific"))
+ 
+@@ -1079,7 +1079,7 @@ class TestArrowRange:
+         after = arrow.Arrow(2018, 3, 11, 4, tzinfo="US/Pacific")
+ 
+         pacific_range = [t for t in arrow.Arrow.range("hour", before, after)]
+-        utc_range = [t.to("utc") for t in arrow.Arrow.range("hour", before, after)]
++        utc_range = [t.to(tz="utc") for t in arrow.Arrow.range("hour", before, after)]
+ 
+         assert len(pacific_range) == len(set(pacific_range))
+         assert len(utc_range) == len(set(utc_range))
