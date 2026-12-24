@@ -1423,3 +1423,109 @@ Secondary, deciding nothing:
 - Cards are only shown for files the agent sees, so build them for each task's Dense Top-10 files instead: 7,331
   functions, about 2.8 h. The Top-5 files alone need 4,604 functions, about 1.8 h.
 - An outline of a file without cards falls back to (b), and the run logs each such fallback.
+
+## 15. Decisions after §14, and the navigation probe as built (2026-12-24)
+
+### 15.1 Decisions (user, 2026-12-24)
+
+- **The go bar and the double-order design of §14.3 are approved:** 546 calls, the agent model, one T4 x2 session.
+  Not cut to one order.
+- **File ranking is locked to Dense_src** wherever `PRISM_GW_U` and `BASE_IDE` are wired next. BM25 stays available
+  as a separate exact-word tool, not fused into the ranking.
+- **`digest.py:1604` is logged as a production bug**: `docs/prism_known_bugs.md` §2, to fix after this study. `src/prism`
+  stays frozen until then.
+  - Papers and reports state it as a limitation: the A2 cards were summarized from partly mangled docstrings (29% of
+    pilot docstrings; 25 of 160 present gold functions).
+  - The A2 FAIL is therefore a result about these cards. It is not evidence that LLM summaries fail in general.
+
+### 15.2 The probe as built (`nav_probe.py`; `kaggle/noanchor_nav_probe_cell.py`; `nav_probe/`)
+
+**Prompts are built locally and committed.** `nav_probe build` writes `nav_probe/prompts.jsonl.gz`: 546 prompts, sha
+pinned in the cell, byte-identical on a rebuild. It reads only committed files plus the pilot repositories at the tasks'
+revisions:
+- the A2 card table;
+- `summaries.jsonl`;
+- A2's `eval.jsonl` Dense_src lists;
+- the frozen prompts.
+
+The Kaggle cell only sends the prompts. It needs no clones, no dataset and no card generation.
+
+**Prompt layout:**
+- **System message:** identical in all 546 prompts.
+- **User message:**
+  - the change request;
+  - the Top-5 files, each as an outline: one line per function `lo: Qualified.name(signature)`, plus one bare line per
+    class `lo: class Name(bases)`;
+  - the neighbour list: callers then callees of each file's best-chunk function, PRISM's resolved edges from the card,
+    at most 10, each as `path::Qualified.name(signature)`.
+- **What varies:** only the ` -- note` after a function line. The tests strip the notes and check that the three
+  variants are then identical, and that the two orders hold the same lines.
+
+**Three choices made while building, before any run:**
+1. **Class lines are added, bare, in every variant.** Two tasks' gold is a class (`RouteTableDef`,
+   `ClientPayloadError`), and an outline of functions alone could never be right for them. Cards exist only for
+   functions, so class lines carry no note in any variant.
+2. **Gold = the anchors present at the revision** (A1's rule). 24 of 184 anchors are functions the fix creates; no
+   variant could name them.
+3. **Overloaded functions are shown under their real name.** The card table names them `f#2`, `f#3`; the outline shows
+   `f`.
+
+**Docstrings for (b)** are read with `ast` for all 16,410 shown or neighbour functions, with 0 fallbacks to the
+mangled card text.
+
+**Amendment to §14.3, before any run: context 32,768, not 20,480.**
+- The 16K outline cap is estimated at 4 characters per token, and whole (c) prompts reach about 19K estimated tokens.
+- The model's real token count can be higher. At 20,480, Ollama could silently cut the front of the longest prompts.
+  Those are mostly (c), so the cut would bias the probe against cards.
+- 32,768 is used for all variants. Each call records `prompt_eval_count`, and a call within 200 tokens of the limit is
+  counted as truncated in the report.
+
+**Prompt size (estimated tokens):**
+
+| Variant | Median | p90 | Max |
+|---|---|---|---|
+| (a) bare | 3,801 | 8,843 | 11,830 |
+| (b) + docstring | 4,676 | 9,624 | 12,975 |
+| (c) + v2 summary | 6,594 | 15,634 | 19,242 |
+
+**Model and sampling** (pins as in the R4 confirmation study):
+- `devstral-small-2:24b-instruct-2512-q4_K_M`, with the model, template and params layers pinned.
+- Ollama 0.34.0, one server on both T4s, `NUM_PARALLEL` 1, flash attention, q8_0 KV cache.
+- Temperature 0, seed 907, `format: json`, `num_predict` 200.
+
+**Call schedule:** task by task; both orders; the three variants rotated per task, so drift over the session spreads
+evenly across variants.
+
+**Resume:**
+- `results.jsonl` is pushed every 40 calls.
+- An errored call (3 attempts) is retried in the next session.
+- The last answered row per call is scored.
+
+**GPU estimate:** about 12.5 / 14.7 / 19.5 s per call for (a) / (b) / (c), at about 2.5 ms per prompt token and about
+74 ms per answer token. That is about 2.5–2.7 h for 546 calls, plus about 15 minutes of setup.
+
+### 15.3 The two edge-case audits (`nav_probe/manifest.json`)
+
+- **Mangled docstrings among the gold functions:**
+  - 160 gold functions are present at their revisions, and 70 of them have a docstring.
+  - 25 of those had a docstring hit by `digest.py:1604` in their card input; 24 are confirmed letter-for-letter.
+  - They fall in 18 tasks: bd-delete-10, bd-move-04/05/07, bd-signature-02/03/08, aiohttp 0373445e / 5d49a2be /
+    9332972c / ced8133e / e11d2836, arrow 403c29fd, marshmallow 65374df0 / 8f493e66, packaging b1c439b0, rich
+    59b1aca6 / 5a999f49.
+- **Trimming:**
+  - 9 tasks exceed the 16K (c)-outline cap: bd-move-07, bd-move-08, and sqlglot 0a27bf8a, ab03a263, b1528534, c32d7e36,
+    c891883e, ebe4585a, f0c46bb2. Between 41 and 595 functions are dropped per task.
+  - Trimming **never** drops a gold function. Every present gold function whose file is in the Top 5 is shown (78 of
+    91 tasks).
+  - The report still gives the 82 untrimmed tasks next to all 91.
+- **Docstring split for the report:** a task's first present gold function has a docstring in 41 tasks and none in
+  50.
+
+**Report tables** (decision on all 91; the rest decide nothing):
+- all 91;
+- gold has a docstring (41) / no docstring (50);
+- gold file in the Top 5 (78);
+- gold file with ≥ 20 functions (60);
+- not trimmed (82).
+
+Each table has Pick@1 and Pick@3 per variant, plus paired sign tests (c) vs (b), (c) vs (a) and (b) vs (a).
