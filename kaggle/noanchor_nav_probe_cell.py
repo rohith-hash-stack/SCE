@@ -30,11 +30,13 @@ import urllib.request
 
 # ---------- Config (pinned) ----------
 BRANCH = "feature/option3-contract-axis"
-CODE_COMMIT = "SET_AT_PIN"
+CODE_COMMIT = "48f6c70c3b593892e18fd87aaa8ae2543d5b92c3"
 REPO_URL = "https://github.com/rohith-hash-stack/SCE.git"
 EXPECTED_GITHUB_USER = "rohith-hash-stack"
 PROBE_PATH = "reports/task_general/phase4/noanchor/nav_probe"
-PROBE_SHA = "SET_AT_PIN"                                  # {file: sha256} of the committed prompts and manifest
+PROBE_SHA = {                                            # sha256 of the committed prompts and manifest
+    "prompts.jsonl.gz": "a506a86d5b604b5dcf41ead02516fa368eaa6537f6111ff15703ab382bd31e07",
+    "manifest.json": "c80f5483a0057ed69d880180ad79940ecd89b7ac2ca7ede237d20fa8bdc64a22"}
 RESULTS_PATH = f"{PROBE_PATH}/run"
 MODEL = "devstral-small-2:24b-instruct-2512-q4_K_M"      # the agent model (as the R4 confirmation study)
 MODEL_LAYERS = {"model": "sha256:c580819bed79c92d01a42227bd6d8fd66b9ec60d5329f5eb73f812f156af7807",
