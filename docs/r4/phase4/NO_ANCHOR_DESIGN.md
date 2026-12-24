@@ -1192,3 +1192,51 @@ The real v2 keys of the 83 pilot states, with callers and callees in each card:
   cards.
 - **Resume:** `summaries.jsonl` is pushed every 80 batches (about 960 cards), and a rerun continues from the pushed
   copy. A session stopped early therefore loses at most about 20 minutes.
+
+### 13.5 Pilot result (Kaggle, 2026-12-23/24, code `a8f16aa6`; `a2_pilot/run/`): **kill switch FAIL**
+
+**Run.**
+- All 13,888 cards were summarized: 0 failed, 148 repaired, 242 flagged by the lint.
+- Speed was 0.79 summaries per second (17,680 s, about 4.9 h on GPU), against 0.90 assumed.
+- The CPU evaluation took 1,417 s. The whole run took 5.4 h in one session.
+- All 91 tasks were scored, with 100% card coverage.
+
+**Pre-registered test** (Top-5, `combined_cards` against each comparator):
+
+| `combined_cards` vs | Top-5 wins / losses | sign p | Top-1 (arm / comparator) | MRR (arm / comparator) |
+|---|---|---|---|---|
+| `dense_src` | 13 / 10 | 0.68 | 0.187 / 0.242 | 0.274 / 0.297 |
+| `combined` | 13 / 9 | 0.52 | 0.187 / 0.242 | 0.274 / 0.298 |
+| `combined_doc` | 9 / 7 | 0.80 | 0.187 / 0.187 | 0.274 / 0.264 |
+
+`combined_cards` loses on every comparison. The primary test is not significant, and the Top-1 guardrail fails
+against `dense_src` and `combined`.
+
+**Decision (as pre-registered):** stop. No cards are built for the other 6 repositories. Arm U's `prism_search` is
+BM25 + dense over source.
+
+**Secondary results (decide nothing):**
+- Dense over cards alone is about even with dense over source:
+  - Top-5 0.396 vs 0.363 (16 / 13 tasks, p = 0.71);
+  - Top-1 0.242 vs 0.242.
+- Cards beat the no-LLM control (signature + docstring): `dense_cards` vs `dense_doc` Top-10 18 / 7, p = 0.04.
+  However, the control is itself weaker than dense over source.
+- In the chunk-level fusions, equal-weight RRF with BM25 *lowers* Top-1: `combined` 0.242 = `dense_src`, and
+  `combined_cards` 0.187. BM25 over source is weak (Top-5 0.187).
+
+**Post-hoc fusion check** (`a2_posthoc.py`; `a2_pilot/posthoc_fusion.txt`). This fuses the stored per-file top-20
+lists, as §12.1's `hybrid_src` did, instead of the chunk lists.
+- **Lenient rule** (a fused file counts if any chunk any engine listed for it finds the target): `combined_cards` reaches
+  Top-5 0.582 against `dense_src` 0.363.
+- That gain is a judging artifact. More fused lists put more chunks on each file, so more fused lists give more
+  chances to hit.
+- **One chunk per fused file:** Top-5 0.374 vs `dense_src` 0.363 (7 / 6 tasks, p = 1).
+- **Gold file only:** 0.879 vs 0.857 (3 / 1, p = 0.63).
+- The FAIL holds under both stricter rules.
+
+**What the pilot shows for arm U:**
+- With dense over source, the gold *file* is in the top 5 for 86% of tasks. The gold *function's chunk* is in the top 5
+  for only 36%.
+- So discovery mostly fails inside the right file, not in choosing the file. This argues for `prism_search` returning
+  files, with PRISM's outline and symbol tools used to find the function inside each file, rather than for more ranking
+  signals.
