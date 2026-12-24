@@ -179,7 +179,9 @@ def test_u_never_reads_the_prompt_and_commits_a_rename_from_the_edit(grepo):
     assert gw.pending() == [] and not gw.before(9, "done", {}).block
     f = gw.finish()
     assert [x["family"] for x in f["targets"]] == ["rename"] and f["targets"][0]["finish"]
-    assert [e["type"] for e in f["events"]] == ["tentative", "target_commit"]
+    assert [e["type"] for e in f["events"] if e["type"] != "def_change"] == ["tentative", "target_commit"]
+    assert [(e["qual"], e["family"], e["status"]) for e in f["events"] if e["type"] == "def_change"] == \
+        [("Server", "rename", "candidate")]                       # check 5's per-edit record
 
 
 def test_u_signature_delete_drop_and_two_targets(grepo):

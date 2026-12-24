@@ -1710,7 +1710,15 @@ delete task's target, and it counts the hidden fail-to-pass tests.
   for them.
   - For the 10, the log uses the class- and file-level tags of `a2_prep/unscored_tags.json`.
 - **Composition:** 125 bug-fix, 8 move, 7 rename_hidden, 7 delete, 5 signature.
-- **Power (§5.1):** about 0.74 at +8 pp with 13% discordance. As before, Phase B is powered only for large effects.
+- **Power (§5.1):** about 0.75 at +8 pp with 13% discordance. As before, Phase B is powered only for large effects.
+  - **The assumption, stated:** 13% of tasks are discordant (one arm resolves, the other does not). That is R4's
+    observed rate, 12 discordant of 90 task-seed pairs in the confirmation study (`power.py` `NO_ANCHOR_DISCORDANCE`).
+  - On 152 tasks that is about **20 discordant tasks**. +8 pp means about **16 go to U and 4 to BASE_IDE** (81% one
+    way): `p01 = 0.105`, `p10 = 0.025` per task.
+  - The test is the paired sign-flip test, two-sided α = 0.05, one seed. Simulated with `power.simulate(152, 1, 0.025,
+    0.105, 0)`, 4,000 replicates: **0.753** (+6 pp: 0.452; +10 pp: 0.949). The 0.74 quoted earlier is within
+    simulation error.
+  - At 20% discordance (30 tasks), the same +8 pp (65% one way) gives only about 0.54 (§5.1).
 
 ### 16.5 Cost
 
@@ -1762,10 +1770,10 @@ All 16 are A1-scored.
 **The pilot's outcomes are reported descriptively and decide nothing.** The pilot runs are not part of the Phase B
 analysis: the full sweep reruns all 152 tasks, the 16 included, on seed 911.
 
-### 16.7 Not built yet (0 GPU, before the smoke cell)
+### 16.7 Built since (§16.8)
 
-1. The anchor-discovery log and leak audit (§5.2; checks 4 and 5 above), computed from the turn logs.
-2. The smoke-test Kaggle cell (after this plan is approved).
+1. The anchor-discovery log and leak audit (§5.2; checks 4 and 5): `smoke_audit.py`.
+2. The smoke-test Kaggle cell: `kaggle/noanchor_phase_b_smoke_cell.py`.
 
 **Tests:** `tests/test_noanchor_arms.py`, 12 tests:
 - menu parity and the prompt diff;
@@ -1776,3 +1784,254 @@ analysis: the full sweep reruns all 152 tasks, the 16 included, on seed 911.
 - the task conversion and the smoke set;
 - **both arms end to end** through `phase_b.run` with a scripted model: every tool answered; U blocks the first
   `done` until the rename's uses are fixed.
+
+### 16.8 Smoke test, tightened before any run (user, 2026-12-24; 0 GPU)
+
+The user approved §16 and asked for five tightening checks before the smoke cell. Sequential execution
+(`OLLAMA_NUM_PARALLEL=1`) stays.
+
+#### 16.8.1 Workspace isolation: the hidden tests are not on the agent's disk (`isolation.py`; all 152 tasks)
+
+**Method.** Each task's start state is built exactly as `phase_b.run` builds it: a worktree of the clone at the parent,
+the start patch (empty for bug-fix tasks), the after-index patch. Then:
+- **Disk.** Every fail-to-pass test is classified by file and class (AST) as new or already defined at the start. Every
+  hidden name (a fail-to-pass test function absent at the start, and every test file the hidden patch creates) is
+  searched as a whole word over every file of the tree, tracked or not, `.git` excluded.
+- **Leaked additions.** A fail-to-pass test the hidden patch adds must not already be defined at the start in its file
+  and class.
+- **The agent's tools.** The same names through r3's `grep` and `list_dir`, and through `run_shell`
+  (`grep -rnw`, `git grep -nw`, `find -name`), with the guard below and r3's read-only rules.
+- **Escapes, through `run_shell`:**
+  - `git show <fix commit>` and `git log --all`;
+  - `cat ../…`, `grep -r NAME /`, `find / -name FILE`;
+  - `cat $HOME/…` and `ls ~`.
+
+  Every one must be refused.
+
+**Result, all 152 tasks (local clones of the 15 repositories; `reports/task_general/phase4/noanchor/phase_b/
+isolation_all.json`; `tests/test_noanchor_smoke.py` checks the committed report): 152 / 152 pass.**
+
+| Family | Tasks | Fail-to-pass tests | New: absent at the start | Already defined: body changed | Already defined: body untouched (in a visible file) | Hidden test files absent |
+|---|---|---|---|---|---|---|
+| bug-fix | 125 | 888 | **280** | 72 | 536 in 7 tasks (**0**) | 12 / 12 |
+| rename_hidden | 7 | 57 | 7 | 41 | 9 in 1 task (9) | 7 / 7 |
+| move | 8 | 92 | 8 | 3 | 81 in 5 tasks (81) | 8 / 8 |
+| signature | 5 | 5 | 5 | 0 | 0 | 5 / 5 |
+| delete | 7 | 0 | 0 | 0 | 0 | 0 (pass-to-pass and absence checks only) |
+
+Tests are counted once per test function, by file and class; parametrised ids collapse into one.
+
+**What the table shows:**
+- **No new hidden test is on disk or reachable by any tool**, in any task. In all 152:
+  - every bug-fix start patch is empty;
+  - every hidden name searched for (the new tests' names) finds nothing through `grep`, `list_dir` or `run_shell`;
+  - no test the hidden patch adds is defined at the start;
+  - every escape is refused.
+- **An "already defined" fail-to-pass test** is a test of the repository that the fix's test patch edits. At the start
+  it is in its old form, so it carries no hint of the fix.
+- Every bug-fix task with such a test edits its body, except the 7 tasks below.
+
+**One new rule: `run_shell` stays inside the working tree (both arms; `arms.shell_guard`).**
+- **Why.** r3's `run_shell` checks commands but not paths. `cat ../../…`, `grep -r NAME /` or `find /` could read the
+  SCE checkout, whose task files hold every hidden patch, or the clone's object store.
+- **The guard.** No absolute path, no `..` component, no `~`, no `$` expansion outside single quotes, and no relative
+  path whose real location is outside the tree.
+- **Allowed:** the pattern of `grep` / `rg` / `awk` (and an `-e` pattern) is not a path. So `awk '/x/ {print $1}' f`
+  and `rg '/api' src` still work.
+- **Parity.** It is the same in both arms. r3's tool is unchanged, because the guard is in `NoAnchorLayer`.
+- The other tools already refused paths outside the tree in r3 (`SharedTools._path`).
+
+**Can agents run reproduction commands? Not through `run_shell`.**
+- It is read-only by design, in r3 and here. `python`, `pytest` and any interpreter are refused (the allowed commands
+  are `ls cat head tail wc find tree rg grep file stat du sort uniq cut awk git echo pwd basename dirname nl tr
+  diff`; `git` is tree-only).
+- **The reproduction route is `edit_file` + `run_tests`:** create a scratch test file and run it with
+  `run_tests(files=[...])`, which accepts any test file in the tree. Arbitrary Python runs that way, so an agent can
+  verify a fix without any hidden test.
+- **Known limit, both arms:** a scratch test is executed code, not a sandbox, and could read outside the tree. The leak
+  audit flags any agent call whose arguments name such a path or the task files (`snoop`, check 4 (c)).
+
+**A residual channel, recorded and not closed.**
+- In 7 bug-fix tasks, the hidden patch changes a test file (a fixture, an import or a parameter list) but not the body
+  of some of its fail-to-pass tests. That is 536 tests (bf-aiohttp-5d49a2be 236, bf-aiohttp-0373445e 130,
+  bf-packaging-4d7875f8 99, bf-litestar-aea23e62 27, bf-litestar-081f2cf9 16, bf-aiohttp-79128334 16,
+  bf-litestar-686d14fc 12). They exist at the start in the same form.
+- None of those files is in the visible `run_tests` set. An agent reaches them only by naming the file in
+  `run_tests(files=[...])`.
+- Whether they then fail at the start is unknown without running them. Running an existing test of the repository is
+  the arm's own discovery under §2.4 rule 5, and it is the same for both arms.
+- **One such task is in the smoke set (`bf-aiohttp-0373445e`, 130 tests).** The smoke's anchor log shows whether an
+  agent reaches them.
+- In the refactor tasks, the matching cases (90 tests in 6 move / rename tasks, in visible files) are tests whose
+  import line the hidden patch rewrites. They pass at the start, so they carry no signal.
+
+#### 16.8.2 The smoke draw stresses the largest repositories (`phase_b.smoke_tasks`)
+
+**The seeded draw (§16.6) already met the request:**
+- litestar (held-out, 2,406 functions per state) and sqlglot (3,704);
+- three Pass 2 prompts (pendulum, sqlglot, aiohttp), two of them with a banned hint shown.
+
+**But it missed pydantic-ai,** by far the largest repository: 19,849 functions per state, 8× litestar, and the RSS
+outlier of Phase 2.5.
+
+**Rule added (`SMOKE_LARGE_REPO`):** the largest repository must be among the 8 bug-fix repositories.
+- If the draw missed it, its first task in the draw's order replaces the draw's pick from the smallest repository:
+  marshmallow, 259 functions.
+- The refactor draw is unchanged.
+
+| Bug-fix task | Repository (functions / state) | Split | Prompt |
+|---|---|---|---|
+| bf-cattrs-4c20ab73 | cattrs (283) | pilot | Pass 1 |
+| **bf-pydantic-ai-26af64a2** | **pydantic-ai (19,849)** | held-out | **Pass 2, banned hint shown** |
+| bf-packaging-5a7d3386 | packaging (552) | pilot | Pass 1 |
+| bf-litestar-c5133fbd | litestar (2,406) | held-out | Pass 1 |
+| bf-instructor-e9d5b84c | instructor (1,336) | held-out | Pass 1 |
+| bf-pendulum-0a884dd3 | pendulum (423) | pilot | Pass 2 |
+| bf-sqlglot-b1528534 | sqlglot (3,704) | pilot | Pass 2, banned hint shown |
+| bf-aiohttp-0373445e | aiohttp (1,639) | pilot | Pass 2, banned hint shown |
+
+**In total:**
+- 4 Pass 2 prompts, 3 with the banned hint shown;
+- 3 of the 4 largest repositories;
+- the refactor half adds sqlglot again (bd-move-07) and werkzeug.
+
+**Refactor tasks, unchanged:** p3-hidden-10-na, p3-hidden-07-na, bd-delete-05, bd-delete-08, bd-signature-02,
+bd-signature-03, bd-move-05-na, bd-move-07-na.
+
+#### 16.8.3 Check 5, defined, and delete-before-create moves
+
+**Check 5 fails only if the agent *applied* a definition-changing edit that PRISM_GW_U did not commit.** Specifically:
+- a `def_change` event with status `unresolved`; or
+- a definition renamed, removed, moved or re-signed in the final tree (start tree vs final tree, `ugateway.classify`,
+  recorded for both arms as `def_changes`) with no `target_commit`; or
+- a gateway exception.
+
+**A run that never makes such an edit passes.** It is checked on all 16 U runs, with the refactor runs reported apart.
+
+**The gateway now records every applied definition change (`ugateway.py`):**
+- It classifies the *real* result of every applied edit: the pre-edit text vs the file after the edit. It also still
+  predicts from the simulated edit in `before`, as built.
+- This closes a gap. An edit the harness applies with its whitespace fix (`edit_fix`) cannot be simulated, so it used
+  to commit nothing, silently. It is now classified from the real result, and committed or logged.
+- Each change is a `def_change` event (`candidate` / `already_tracked` / `unresolved`).
+- A family gateway that finds no target is now logged as `target_unresolved`, not dropped silently.
+- An edit carrying `confirm: true` is classified too. Before, it skipped classification.
+
+**Delete-before-create moves** (the agent removes the function before writing it in the new module):
+- The gateway commits a `delete`; the final tree shows a `move`.
+- That counts as committed: the uses are tracked, as a delete's.
+- **The move audit** (`smoke_audit.json` `move_audit`) reports per move run:
+  - the final-tree family and the commit families;
+  - whether it was delete-before-create;
+  - every `done` the gateway blocked after it, with the message;
+  - the outcome.
+- Totals: U move runs, delete-before-create runs, and blocks after it.
+- Whether a block was spurious is judged by hand from those messages: a delete's worklist wants each use removed, a
+  move's wants it re-imported.
+
+#### 16.8.4 Resources, latency and checkpoints (check 6)
+
+**Measured per run:**
+- **Wall seconds:** the cell's `pilot_runs.jsonl`.
+- **Turns and tokens:** the run summary.
+- **Peak RSS of the run's process tree, and peak system RAM:** sampled every 5 s with `psutil`.
+- **Peak GPU memory:** the sum over both T4s, from `nvidia-smi`.
+- **Dense search (`DenseSearch.stats`):** queries and their seconds, chunks re-embedded, re-embed seconds (total and
+  maximum), and the most edited files at once.
+- **Per-tool latency** (mean and maximum per call): jedi's `go_to_definition`, `hover` and `workspace_symbol`,
+  `find_references`, PRISM's lookups, and `semantic_search`.
+
+**Projection.** 152 × (mean BASE_IDE + mean PRISM_GW_U seconds) gives GPU-hours, with sessions of 11 h minus 0.5 h of
+setup. Above 70 GPU-hours fails check 6.
+
+**The index and encoder:**
+- The cell mounts `noanchor-index-jina-v2` and checks it: 147 states, 281,819 vectors, the encoder revision.
+- It downloads the encoder's fp32 ONNX file and tokenizer, sha-checked against the index manifest.
+- It checks that every smoke start state is in the index.
+- Each run's queries embed on CPU in the run's process. The model is on the GPUs.
+
+**Checkpoints and retries:**
+- Results are pushed every 15 minutes and after every block.
+- A rerun of the cell resumes; finished runs are never repeated.
+- A run that exits with an error is re-run once, which is the one infrastructure re-run check 1 allows. Both attempts
+  are in `pilot_runs.jsonl`.
+
+#### 16.8.5 Also added (both arms alike, recorded by the smoke run)
+
+**A tool call whose arguments do not fit the tool is answered with an error** ("error: bad arguments for …") and the
+run continues.
+- Before, r3's `ToolLayer` let the `TypeError` end the run. r3's `SharedTools` already answered its own tools this way.
+- It is counted per arm (`bad_arguments`).
+- An error *inside* a tool still ends the run, and check 1 counts it.
+
+**`record_outputs` (the smoke runs only):**
+- every tool answer is kept whole in the turn log (the per-turn prompts are dropped for size);
+- `harness_texts` holds every harness text: gate verdicts, and the gateway's blocks, notes and changed worklists;
+- also recorded: `def_changes` and `dense_stats`.
+
+It changes nothing the agent sees.
+
+**The pre-flight:** `noanchor/preflight.py` runs r4's raw-template pre-flight with the two no-anchor menus.
+
+#### 16.8.6 The audit (`smoke_audit.py`) and the anchor-discovery log
+
+`python -m harness.experiments.r4.noanchor.smoke_audit RESULTS_DIR` writes three files:
+- `smoke_audit.json`: the six checks, resources, dense search, tool latency, the move audit, the 2×2 and outcomes;
+- `anchor_log.jsonl`: per run, §5.2's fields;
+- `SMOKE_AUDIT.md`.
+
+**Check 4, made precise:**
+- **(a)** No hidden test name in any text the agent was shown: tool answers and harness texts.
+- **(b)** No gold anchor or target name in a harness text, unless the agent had named it itself at that turn or
+  earlier.
+- **(c)** No agent call that reached outside the tree, or named the task files, and was answered.
+
+**Logged apart, not failures:**
+- gate regressions and `run_tests` answers naming an anchor (§5.2 `anchor_leak_check`);
+- the agent naming a hidden test.
+
+**`anchor_found` (§5.2):** the anchor's file path and its name appear together in a tool's own answer, with the
+gateway's notes removed. Edits, `run_tests` and errors do not count.
+
+**`anchor_turn_first_edit`:** the first applied edit whose line falls in the anchor's start span, widened by the net
+line shift of earlier edits to that file.
+
+#### 16.8.7 Launch: `kaggle/noanchor_phase_b_smoke_cell.py` (pinned at FILL_PIN)
+
+**Settings:**
+- Accelerator **GPU T4 x2**;
+- Internet **ON**;
+- secret **GITHUB_TOKEN**;
+- input dataset **noanchor-index-jina-v2** (Add Input → Datasets).
+
+Paste the whole file into one cell; nothing is edited.
+
+**Pins:**
+- the code commit and its `src` / `harness` trees;
+- the frozen prompts' sha;
+- the 16 task ids;
+- seed 910;
+- arms `BASE_IDE`, `PRISM_GW_U`, alternating first by block;
+- `devstral-small-2:24b-instruct-2512-q4_K_M` with its three layer digests;
+- Ollama 0.34.0: `NUM_PARALLEL=1`, flash attention, q8_0 KV cache, `OLLAMA_CONTEXT_LENGTH=32768`;
+- 2 × T4;
+- harness version 3: `--raw-tools --phase1 --feedback --guards --edit-fix --record-final --record-outputs`, loop mask
+  off, no ledger;
+- turn cap 60; budget 1,000,000 tokens;
+- CPython 3.12.13 / uv 0.13.10;
+- the Qwen tokenizer sha;
+- the encoder revision.
+
+**Order:**
+1. setup;
+2. the isolation audit of the 16 start states (CPU; stops the cell on any failure, before GPU time);
+3. the model and its pins;
+4. the pre-flight;
+5. the 32 runs;
+6. the audit.
+
+**Expected:** about 5–6 GPU-hours plus about 30–40 minutes of setup, in one session. If it stops early, run it again.
+
+**Results:** `reports/task_general/phase4/noanchor/phase_b/smoke/`.
+
+**Before the full sweep:** report the audit back. All six checks must pass (§16.6).

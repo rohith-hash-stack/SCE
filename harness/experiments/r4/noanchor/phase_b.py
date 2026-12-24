@@ -38,6 +38,10 @@ FROZEN = os.path.join(ROOT, "harness/experiments/r4/noanchor/frozen_prompts_v1.j
 A1_RESULTS = os.path.join(ROOT, "reports/task_general/phase4/noanchor/phase_a1/results.jsonl")
 REFACTOR_FAMILIES = ("rename_hidden", "delete", "signature", "move")
 SMOKE_SEED = 907
+SCOPE = os.path.join(ROOT, "reports/task_general/phase4/noanchor/a2_prep/scope.json")
+#: the smoke test's stress repository (user, 2026-12-24: "include large repos ... stress-test jedi latency, Jina
+#: re-embedding on big files, and 32,768 context headroom"): the largest by far, 19,849 functions per start state
+SMOKE_LARGE_REPO = "pydantic-ai"
 
 
 def _a1_scored() -> set[str]:
@@ -99,9 +103,20 @@ def prepare(task: dict, clone: str) -> dict:
     return t
 
 
+def _repo_functions() -> dict[str, int]:
+    """Functions per start state (median) per repository (`a2_prep/scope.json`)."""
+    if not os.path.exists(SCOPE):
+        return {}
+    return {r: v["functions_per_state_median"] for r, v in json.load(open(SCOPE))["per_repo"].items()}
+
+
 def smoke_tasks(tasks: list[dict] | None = None) -> list[dict]:
-    """The smoke test / pilot (§16.4): 8 bug-fix tasks (one per repository first, by a seeded draw) and 2 tasks of each
-    refactor family, A1-scored, so that every tool path and every gateway family is exercised."""
+    """The smoke test / pilot (§16.6, §16.8): 8 bug-fix tasks, one per repository, by a seeded draw, and 2 tasks of each
+    refactor family, all A1-scored, so that every tool path and every gateway family is exercised.
+
+    The stress rule (user, 2026-12-24): the largest repository (`SMOKE_LARGE_REPO`) must be among the 8 bug-fix
+    repositories; if the draw missed it, its first task in the draw's order replaces the draw's pick from the smallest
+    repository (functions per state). The refactor draw is unchanged by this."""
     tasks = phase_b_tasks() if tasks is None else tasks
     rnd = random.Random(SMOKE_SEED)
     pool = [t for t in tasks if t["a1_scored"]]
@@ -116,6 +131,11 @@ def smoke_tasks(tasks: list[dict] | None = None) -> list[dict]:
     for t in bug:
         if len(pick) < 8 and t not in pick:
             pick.append(t)
+    large = next((t for t in bug if t["repo"] == SMOKE_LARGE_REPO), None)
+    if large is not None and SMOKE_LARGE_REPO not in seen:
+        size = _repo_functions()
+        smallest = min(range(len(pick)), key=lambda i: (size.get(pick[i]["repo"], 0), pick[i]["id"]))
+        pick[smallest] = large
     for fam in REFACTOR_FAMILIES:
         c = sorted((t for t in pool if t["noanchor"]["family"] == fam), key=lambda t: t["id"])
         rnd.shuffle(c)
@@ -164,15 +184,121 @@ def dense_for(work: str, index_dir: str | None, repo: str, rev: str, encoder=Non
                                 encoder.encode)
 
 
+# ------------------------------------------------------------------------------------------------ smoke records
+class HarnessLog:
+    """Every harness text the agent is shown besides its tools' own answers, kept whole for the leak audit (check 4):
+    the done gate's verdicts and, in PRISM_GW_U, the gateway's blocks, notes and live worklist (a worklist is kept
+    when it changes). Wraps the gate's and gateway's methods on the instance; nothing they return changes."""
+
+    def __init__(self):
+        self.texts: list[dict] = []
+        self.turn = 0
+        self._last_status = None
+
+    def add(self, source: str, text, turn=None):
+        if isinstance(text, str) and text.strip():
+            self.texts.append({"turn": self.turn if turn is None else turn, "source": source, "text": text})
+
+    def wrap_gate(self, gate):
+        check = gate.check
+
+        def logged():
+            ok, verdict = check()
+            self.add("gate", verdict, self.turn)
+            return ok, verdict
+        gate.check = logged
+
+    def wrap_gateway(self, gw):
+        before, after, status, rejection = gw.before, gw.after, gw.status, gw.after_rejection
+
+        def b(turn, tool, args):
+            self.turn = turn
+            d = before(turn, tool, args)
+            if d.block:
+                self.add("gateway_block", d.message, turn)
+            return d
+
+        def a(turn, tool, args, output, blocked=False):
+            text = after(turn, tool, args, output, blocked)
+            self.add("gateway_note", text, turn)
+            return text
+
+        def st():
+            text = status()
+            if text and text != self._last_status:
+                self.add("gateway_status", text, self.turn + 1)
+                self._last_status = text
+            return text
+
+        def rj(turn, verdict):
+            text = rejection(turn, verdict)
+            self.add("gateway_note", text, turn)
+            return text
+        gw.before, gw.after, gw.status, gw.after_rejection = b, a, st, rj
+
+
+def final_def_changes(work: str, start_tree: str) -> list[dict]:
+    """The definitions renamed, removed, moved or re-signed between the start and the final tree (`ugateway.classify`
+    on every changed Python file; a move needs the new top-level definition in a file this run added or changed).
+    Both arms; the smoke audit's check 5 compares PRISM_GW_U's commits with it, and the move audit reads it."""
+    import subprocess
+    from harness.experiments.r3.runner import snapshot_tree
+    from harness.experiments.r4.noanchor.ugateway import classify
+    from prism.gateway.gateway import _find_def, _tree
+    final = snapshot_tree(work)
+    r = subprocess.run(["git", "diff-tree", "-r", "--no-renames", "--name-status", start_tree, final], cwd=work,
+                       capture_output=True, text=True, check=True)
+    changed = [ln.split("\t", 1) for ln in r.stdout.splitlines() if "\t" in ln]
+    py = [(st, f) for st, f in changed if f.endswith(".py")]
+
+    def old(f):
+        x = subprocess.run(["git", "show", f"{start_tree}:{f}"], cwd=work, capture_output=True, text=True,
+                           errors="replace")
+        return x.stdout if x.returncode == 0 else ""
+
+    def new(f):
+        p = os.path.join(work, f)
+        return open(p, encoding="utf8", errors="replace").read() if os.path.isfile(p) else ""
+    texts = {f: (old(f), new(f)) for _st, f in py}
+
+    def created(this):
+        def find(name):
+            for f, (a, b) in sorted(texts.items()):
+                if f != this and _find_def(_tree(b), name)[0] is not None and _find_def(_tree(a), name)[0] is None:
+                    return f
+            return None
+        return find
+    out = []
+    for st, f in py:
+        if st[0] in "MD":
+            a, b = texts[f]
+            out += [{**c, "file": f} for c in classify(a, b, created(f))]
+    return out
+
+
+def _strip_prompts(path: str) -> None:
+    """A turn log recorded with full outputs keeps them, without the full prompt of every turn (size)."""
+    if not os.path.exists(path):
+        return
+    rows = [json.loads(x) for x in open(path)]
+    with open(path + ".tmp", "w") as fh:
+        for r in rows:
+            r.pop("prompt", None)
+            fh.write(json.dumps(r) + "\n")
+    os.replace(path + ".tmp", path)
+
+
 # ------------------------------------------------------------------------------------------------ the runner
 def run(task: dict, arm: str, seed: int, clone: str, out: str, cache: str, model, turn_cap: int, index_dir=None,
         encoder=None, score_run: bool = True, record_full: bool = False, hygiene: bool = False,
         compact: bool = False, feedback: bool = False, guards: bool = False, edit_fix: bool = False,
         record_final: bool = False, harness_version: int = 3, line_edit: bool | None = None,
-        loop_mask: bool = False, env_factory=None) -> dict:
+        loop_mask: bool = False, env_factory=None, record_outputs: bool = False) -> dict:
     """r3's `run_task` (`harness/experiments/r3/runner.py`) for BASE_IDE and PRISM_GW_U: the same stages, records and
     scoring; the arm decides only its reference tool(s) and PRISM_GW_U's gateway (the discovery tools are identical).
     `env_factory(clone, rev, work, cache)`: the test environment (default r3's `make_env`).
+    `record_outputs` (the smoke test): every tool answer kept whole in the turn log (not the prompts), and the harness
+    texts (`HarnessLog`), the final tree's definition changes and the dense search's latency in the result.
 
     No progress ledger (`r4/progress_ledger.py`) in either arm: its goal line names a delete task's target and it
     counts the hidden fail-to-pass tests (§2.4 rules 1 and 4)."""
@@ -236,6 +362,9 @@ def run(task: dict, arm: str, seed: int, clone: str, out: str, cache: str, model
             gate = gate_class()(task, work, env, start_tree) if task.get("done_gate") else None
             if gate is not None and hv.binding_check:
                 gate.binding = True
+            hlog = HarnessLog()
+            if gate is not None:
+                hlog.wrap_gate(gate)
             snapshot = gateway = None
             if arm == ARM_U:
                 if task.get("family") == "delete":            # arm R's historical snapshot (pull only)
@@ -251,12 +380,23 @@ def run(task: dict, arm: str, seed: int, clone: str, out: str, cache: str, model
                 gateway = UGateway(work, layer.reference_places, static_guard=layer.static_check)
                 layer.guard = StaticGuard(layer.wi.shadow, is_test=gateway.base.is_test)
                 layer.pre_gateway = gateway.base
+                hlog.wrap_gateway(gateway)
                 stage = "loop"
             summary = AgentRun(task, arm, seed, model, shared, layer, R.TOKENIZER, turn_cap, gate=gate,
-                               ledger=None, record_full=record_full, hygiene=hygiene, compact=compact,
-                               feedback=feedback, guards=guards, gateway=gateway, harness=hv).run(out)
+                               ledger=None, record_full=record_full or record_outputs, hygiene=hygiene,
+                               compact=compact, feedback=feedback, guards=guards, gateway=gateway, harness=hv).run(out)
             result = dict(summary)
             result["arm_tools"] = sorted(ARMS_MOD.arm_docs(arm))
+            if record_outputs:
+                if not record_full:
+                    _strip_prompts(os.path.join(out, run_id + ".jsonl"))
+                result["harness_texts"] = hlog.texts
+                result["dense_stats"] = dict(layer.dense.stats) if layer.dense is not None else None
+                stage = "definition changes"
+                try:
+                    result["def_changes"] = final_def_changes(work, start_tree)
+                except Exception as exc:                # noqa: BLE001 - recorded; the audit counts it
+                    result["def_changes_error"] = f"{type(exc).__name__}: {exc}"[:500]
             if edit_fix:
                 result["edit_fixes"] = shared.edit_fixes
             if snapshot is not None:
@@ -325,6 +465,8 @@ def main(argv=None) -> int:
     p.add_argument("--record-final", action="store_true")
     p.add_argument("--harness-version", type=int, choices=(2, 3), default=3)
     p.add_argument("--loop-mask", choices=("on", "off"), default="off")
+    p.add_argument("--record-outputs", action="store_true",
+                   help="the smoke test: whole tool answers, harness texts, final definition changes, dense latency")
     a = p.parse_args(argv)
     if a.guards:
         a.feedback = True
@@ -345,7 +487,7 @@ def main(argv=None) -> int:
     res = run(task, a.arm, a.seed, os.path.abspath(a.clone), a.out, a.cache, chat, a.turn_cap, index_dir=a.index_dir,
               encoder=enc, hygiene=a.phase1, compact=a.phase1, feedback=a.feedback, guards=a.guards,
               edit_fix=a.edit_fix, record_final=a.record_final, harness_version=a.harness_version,
-              loop_mask=a.loop_mask == "on")
+              loop_mask=a.loop_mask == "on", record_outputs=a.record_outputs)
     print(json.dumps({k: res.get(k) for k in ("run", "turns", "end", "used_tokens", "outcome")}, default=str))
     return 0
 

@@ -24,6 +24,9 @@ import collections
 import hashlib
 import math
 import os
+import re
+import shlex
+import time
 
 ARM_IDE, ARM_U = "BASE_IDE", "PRISM_GW_U"
 ARMS = (ARM_IDE, ARM_U)
@@ -158,6 +161,9 @@ class DenseSearch:
         self._emb: dict[str, tuple] = {}             # text sha -> vector
         self._mt: dict[str, tuple] = {}               # path -> (mtime, sha)
         self.start = {p: self._sha(p) for p in {c[0] for c in self.base}}
+        #: the smoke test's latency record (check 6): queries, re-embedded chunks and their seconds
+        self.stats = {"queries": 0, "query_seconds": 0.0, "reembed_calls": 0, "reembed_chunks": 0,
+                      "reembed_seconds": 0.0, "reembed_max_seconds": 0.0, "changed_files_max": 0}
 
     def _sha(self, rel: str) -> str | None:
         p = os.path.join(self.work, rel)
@@ -189,7 +195,9 @@ class DenseSearch:
         np = self.np
         if not query.strip():
             return "error: the query is empty"
+        t0 = time.time()
         changed = set(self.changed())
+        self.stats["changed_files_max"] = max(self.stats["changed_files_max"], len(changed))
         rows = [(i, c) for i, c in enumerate(self.base) if c[0] not in changed]
         q = np.asarray(self.encode(query), dtype=np.float32)
         best: dict[str, tuple] = {}
@@ -205,11 +213,19 @@ class DenseSearch:
         extra = [c for p in sorted(changed) if os.path.isfile(os.path.join(self.work, p)) for c in _chunks_of(self.work, p)]
         new = [c for c in extra if hashlib.sha256(c[4].encode()).hexdigest() not in self._emb]
         if new:
+            t1 = time.time()
             vecs = self.encode_many([c[4] for c in new])
             for c, v in zip(new, vecs):
                 self._emb[hashlib.sha256(c[4].encode()).hexdigest()] = np.asarray(v, dtype=np.float32)
+            dt = time.time() - t1
+            self.stats["reembed_calls"] += 1
+            self.stats["reembed_chunks"] += len(new)
+            self.stats["reembed_seconds"] = round(self.stats["reembed_seconds"] + dt, 3)
+            self.stats["reembed_max_seconds"] = round(max(self.stats["reembed_max_seconds"], dt), 3)
         for c in extra:
             offer(c[0], float(self._emb[hashlib.sha256(c[4].encode()).hexdigest()] @ q), c[1], c[2], c[3])
+        self.stats["queries"] += 1
+        self.stats["query_seconds"] = round(self.stats["query_seconds"] + time.time() - t0, 3)
         return _ranked(best, "semantic_search", query)
 
 
@@ -356,6 +372,77 @@ class Lsp:
             f"\n... ({len(rows) - WORKSPACE_MAX} more)" if len(rows) > WORKSPACE_MAX else "")
 
 
+# ------------------------------------------------------------------------------------------------ run_shell's paths
+_PATTERN_FIRST = {"grep", "rg", "awk"}           # their first operand is a pattern or program, not a path
+_PATTERN_OPT = {"-e", "--regexp"}
+
+
+def _outside_quotes(command: str) -> str:
+    """The command with single-quoted text removed (bash expands `$` and `~` everywhere else)."""
+    out, q = [], None
+    for ch in command:
+        if q == "'":
+            q = None if ch == "'" else q
+            continue
+        if ch == "'" and q is None:
+            q = "'"
+            continue
+        if ch == '"':
+            q = None if q == '"' else '"'
+        out.append(ch)
+    return "".join(out)
+
+
+def shell_guard(command: str, work: str | None = None) -> str | None:
+    """No-anchor track, both arms (§16.8): `run_shell` reads only inside the repository. r3's read-only checks still
+    apply after this; this adds that no operand may leave the working tree: no absolute path, no `..` component, no
+    `~`, no `$` expansion outside single quotes, and (given `work`) no relative path whose real location is outside it.
+    The first operand of grep / rg / awk (the pattern or program) and an `-e` pattern are not paths. Returns the
+    refusal, or None."""
+    why = ("run_shell reads only inside the repository: absolute paths, `..`, `~` and `$` expansions are not "
+           "allowed; use paths relative to the repository root")
+    bare = _outside_quotes(command)
+    if "$" in bare or re.search(r"(^|[\s=:|;&])~", bare):
+        return why
+    try:
+        lex = shlex.shlex(command, posix=True, punctuation_chars="|;&")
+        lex.whitespace_split = True
+        tokens = list(lex)
+    except ValueError:
+        return None                                # r3's own parser refuses it with its message
+    argv: list[str] = []
+    for t in tokens + [";"]:
+        if t not in ("|", ";", "&&", "||", "&"):
+            argv.append(t)
+            continue
+        if argv:
+            exempt, pattern_seen, skip_next = set(), False, False
+            for i, a in enumerate(argv[1:], 1):
+                if skip_next:
+                    exempt.add(i)
+                    skip_next = False
+                    continue
+                if a in _PATTERN_OPT:
+                    skip_next, pattern_seen = True, True
+                    continue
+                if argv[0] in _PATTERN_FIRST and not a.startswith("-") and not pattern_seen:
+                    exempt.add(i)
+                    pattern_seen = True
+            for i, a in enumerate(argv[1:], 1):
+                if i in exempt:
+                    continue
+                for v in ([a] + ([a.split("=", 1)[1]] if a.startswith("-") and "=" in a else [])):
+                    if v.startswith(("/", "~")) or ".." in v.replace("\\", "/").split("/"):
+                        return why
+                    if work and not v.startswith("-") and os.path.lexists(os.path.join(work, v)):
+                        real = os.path.realpath(os.path.join(work, v))
+                        root = os.path.realpath(work)
+                        if not (real == root or real.startswith(root + os.sep)):
+                            return why
+        argv = []
+    return None
+
+
 def make_layer_class():
     """The tool layer of both arms: r3's `ToolLayer` (the shared PRISM session, caps and notices, `find_references`,
     `ast_search`, `run_shell`, PRISM's menu tools) with the discovery tools above. Built lazily so that importing this
@@ -364,6 +451,19 @@ def make_layer_class():
 
     class NoAnchorLayer(ToolLayer):
         dense: DenseSearch | None = None
+
+        def call(self, tool: str, **args) -> str:
+            """r3's `ToolLayer.call`, but a call whose arguments do not fit the tool is answered with an error (as
+            r3's `SharedTools` answers its own tools) instead of ending the run: the no-anchor menu has seven new
+            tools for the model to misname an argument of. Errors inside a tool still end the run (check 1)."""
+            import inspect
+            fn = getattr(self, "_" + tool, None)
+            if fn is not None:
+                try:
+                    inspect.signature(fn).bind(**args)
+                except TypeError as exc:
+                    return f"error: bad arguments for {tool}: {exc}"
+            return super().call(tool, **args)
 
         def _work(self) -> str:
             if self.shared is None:
@@ -413,5 +513,11 @@ def make_layer_class():
 
         def _workspace_symbol(self, query: str) -> str:
             return self._lsp_call("workspace_symbol", query)
+
+        def _run_shell(self, command: str) -> str:
+            why = shell_guard(command, self.shared.work if self.shared is not None else None)
+            if why:
+                raise ToolError(why)
+            return super()._run_shell(command)
 
     return NoAnchorLayer

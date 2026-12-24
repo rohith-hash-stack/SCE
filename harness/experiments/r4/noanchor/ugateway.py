@@ -134,6 +134,7 @@ class UGateway:
         self.events: list[dict] = []
         self._new_events: list[dict] = []
         self._pending: list[dict] = []
+        self._pre: tuple | None = None
         self._query: str | None = None
         self._mentions: dict[str, list] = {}
 
@@ -179,9 +180,33 @@ class UGateway:
         g._confirmed = None                                     # set by `before`, which this edit did not pass through
         return g
 
-    def _candidates(self, tool: str, args: dict) -> list[dict]:
+    def _candidate(self, turn: int, c: dict, f: str, before: str) -> dict | None:
+        """One classified change -> a committable candidate (its family gateway on PRISM's places from the index as
+        it is now), or None with a logged `target_unresolved` event."""
+        d, err = None, None
+        mod = f[:-3].replace("/", ".")
+        mod = mod[:-9] if mod.endswith(".__init__") else mod
+        for sym in (f"{f}:{c['line']}", f"{mod}.{c['qual']}"):      # the pre-edit index: PRISM's places of it
+            try:
+                d = self.refs(sym)
+                break
+            except Exception as exc:
+                err = exc
+        if d is None:
+            self._event(turn, "target_unresolved", file=f, qual=c["qual"], family=c["family"],
+                        error=str(err)[:200])
+            return None
+        g = self._family_gateway(statement(c, f, d["target"]), d, f, before, c["family"])
+        if g is None:
+            self._event(turn, "target_unresolved", file=f, qual=c["qual"], family=c["family"],
+                        error="the family gateway found no target in the statement")
+            return None
+        return {**c, "q": d["target"], "file": f, "gw": g}
+
+    def _candidates(self, turn: int, tool: str, args: dict) -> list[dict]:
         f = str(args.get("path", "")).replace("\\", "/").removeprefix("./")
         before = self._text(f)
+        self._pre = (f, before)
         if before is None or not f.endswith(".py"):
             return []
         if tool == "edit_lines":
@@ -189,33 +214,44 @@ class UGateway:
                                         str(args.get("new", "")))
         else:
             after = _simulate_edit(before, str(args.get("old", "")), str(args.get("new", "")), args.get("occurrence"))
-        if after is None:
-            return []
-        out = []
+        if after is None:                       # e.g. an edit the harness will apply with its whitespace fix:
+            return []                           # classified from the real result in `after`
         tracked = {(t["file"], t["qual"]) for t in self.targets}
+        out = []
         for c in classify(before, after, self._created_def(f)):
-            if (f, c["qual"]) in tracked:
-                continue
-            d, err = None, None
-            mod = f[:-3].replace("/", ".")
-            mod = mod[:-9] if mod.endswith(".__init__") else mod
-            for sym in (f"{f}:{c['line']}", f"{mod}.{c['qual']}"):   # the pre-edit index: PRISM's places of it
-                try:
-                    d = self.refs(sym)
-                    break
-                except Exception as exc:
-                    err = exc
-            if d is None:
-                self._event(-1, "target_unresolved", file=f, qual=c["qual"], error=str(err)[:200])
-                continue
-            g = self._family_gateway(statement(c, f, d["target"]), d, f, before, c["family"])
-            if g is not None:
-                out.append({**c, "q": d["target"], "file": f, "gw": g})
+            if (f, c["qual"]) not in tracked and (x := self._candidate(turn, c, f, before)) is not None:
+                out.append({**x, "source": "simulated"})
         return out
+
+    def _actual_changes(self, turn: int) -> list[dict]:
+        """The applied edit's real definition changes (pre-edit text vs the file now). Changes the simulation did not
+        predict (an edit applied with the harness's whitespace fix) become candidates here; every change is logged as
+        a `def_change` event (the smoke test's check 5)."""
+        f, before = self._pre or (None, None)
+        if f is None or before is None or not f.endswith(".py"):
+            return []
+        now = self._text(f)
+        if now is None:
+            now = ""
+        tracked = {(t["file"], t["qual"]) for t in self.targets}
+        pending = {c["qual"] for c in self._pending}
+        extra = []
+        for c in classify(before, now, self._created_def(f)):
+            if (f, c["qual"]) in tracked:
+                status = "already_tracked"
+            elif c["qual"] in pending:
+                status = "candidate"
+            else:
+                x = self._candidate(turn, c, f, before)
+                status = "candidate" if x is not None else "unresolved"
+                if x is not None:
+                    extra.append({**x, "source": "actual"})
+            self._event(turn, "def_change", file=f, qual=c["qual"], family=c["family"], status=status)
+        return extra
 
     # ------------------------------------------------------------------ the hooks
     def before(self, turn: int, tool: str, args: dict) -> Decision:
-        self._pending = []
+        self._pending, self._pre = [], None
         d = self.base.before(turn, tool, args)
         if tool in LOOKUP_TOOLS:
             self._query = self._resolve(args.get("symbol"))
@@ -225,8 +261,8 @@ class UGateway:
             dt = t["gw"].before(turn, tool, args)
             if dt.block:
                 return dt
-        if tool in EDIT_TOOLS and args.get("confirm") is not True:
-            self._pending = self._candidates(tool, args)
+        if tool in EDIT_TOOLS:
+            self._pending = self._candidates(turn, tool, args)
         return d
 
     def after(self, turn: int, tool: str, args: dict, output: str, blocked: bool = False) -> str:
@@ -238,6 +274,7 @@ class UGateway:
                 extra.append(s.strip())
         applied = not blocked and tool in EDIT_TOOLS and output.startswith(("edited", "created"))
         if applied:
+            self._pending += self._actual_changes(turn)
             for c in self._pending:
                 g = c["gw"]
                 note = g.after(turn, tool, args, output, False).strip()
@@ -251,7 +288,7 @@ class UGateway:
                 msg = (f"{PREFIX}this edit {verb} `{c['q']}`: PRISM now tracks every use of it "
                        f"({n} place(s) left; live worklist at the end of the prompt).")
                 self._event(turn, "target_commit", target=c["q"], family=c["family"], file=c["file"],
-                            places_total=g.places_total, pending=n,
+                            qual=c["qual"], places_total=g.places_total, pending=n, source=c.get("source"),
                             via_tentative=c["q"] == self.tentative)
                 extra.append(msg + (("\n" + note) if note and "place(s) left" not in note else ""))
             for t in list(self.targets):                      # undone: every place pending again
@@ -261,7 +298,7 @@ class UGateway:
                     self.dropped.append(t)
                     self._event(turn, "target_drop", target=t["q"], family=t["family"])
                     extra.append(f"{PREFIX}`{t['q']}`'s change was undone: PRISM no longer tracks its uses.")
-        self._pending = []
+        self._pending, self._pre = [], None
         if not blocked and tool in LOOKUP_TOOLS and not output.startswith("error"):
             q = self._query
             if q is not None and q != self.tentative and q not in {t["q"] for t in self.targets}:
