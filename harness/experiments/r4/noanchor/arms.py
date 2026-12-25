@@ -31,6 +31,21 @@ import time
 ARM_IDE, ARM_U = "BASE_IDE", "PRISM_GW_U"
 ARMS = (ARM_IDE, ARM_U)
 NUM_CTX = 32768                   # both arms (§15.4: the largest probe prompt was 20,829 tokens)
+#: Phase B v2 (§16.12): the loop's window rule trims at this ceiling, while Ollama's `num_ctx` stays NUM_CTX. The rule
+#: counts with the Qwen tokenizer and leaves out the tool schemas (~1,250 devstral tokens); devstral counts history at
+#: 1.05x (p90 1.08, max 1.19): an estimate of 24,576 is about 27.8K real tokens (30.5K at the worst ratio)
+WINDOW_V2 = 28672
+#: Phase B v2: the shared line every arm's system prompt gets (scratch tests; `run_shell` runs no Python)
+SCRATCH_NOTE = ("To check a change, you may write a small test file named `tests/test_scratch_<name>.py` with edit_file "
+                "(an empty `old` creates it) and run it with run_tests(files=[...]); run_shell cannot run Python. "
+                "Scratch test files are removed before your work is graded.")
+SCRATCH_RE = re.compile(r"(^|/)test_scratch_[^/]*\.py$")
+
+
+def is_scratch(path: str) -> bool:
+    """A scratch test file of Phase B v2 (any folder): ignored by the gateway, the done gate and the final-tree record,
+    and removed before review and scoring."""
+    return bool(SCRATCH_RE.search(str(path).replace("\\", "/")))
 SEARCH_TOP = 10                   # files per search answer
 OUTLINE_SIG_CHARS = 200
 WORKSPACE_MAX = 30
@@ -91,12 +106,15 @@ def arm_native_tools(version: str, guards: bool = False, line_edit: bool = False
     return out
 
 
-def install() -> None:
-    """Register the two arms with the agent loop (idempotent; this process only)."""
-    from harness.experiments.r3 import loop
+def install(v2: bool = False) -> None:
+    """Register the two arms with the agent loop (idempotent; this process only). `v2` (Phase B v2, §16.12): the window
+    ceiling WINDOW_V2 and the shared scratch-test line in both arms' system prompts."""
+    from harness.experiments.r3 import loop, mistral_raw
     if getattr(loop, "_noanchor_arms", False):
-        return
-    orig_index, orig_native = loop.index_doc, loop.native_tools
+        if getattr(loop, "_noanchor_v2", False) == v2:
+            return
+        uninstall()
+    orig_index, orig_native, orig_system = loop.index_doc, loop.native_tools, loop.system_prompt
 
     def index_doc(version):
         return arm_docs(version) if version in ARMS else orig_index(version)
@@ -104,12 +122,15 @@ def install() -> None:
     def native_tools(version, guards=False, line_edit=False):
         return arm_native_tools(version, guards, line_edit) if version in ARMS else orig_native(version, guards,
                                                                                                  line_edit)
-    from harness.experiments.r3 import mistral_raw
-    loop._noanchor_saved = (orig_index, orig_native, loop.NUM_CTX, mistral_raw.NUM_CTX)
-    loop.index_doc, loop.native_tools = index_doc, native_tools
-    loop.NUM_CTX = NUM_CTX
-    mistral_raw.NUM_CTX = NUM_CTX                      # imported by name there
-    loop._noanchor_arms = True
+
+    def system_prompt(version, plan=False, guards=False, line_edit=False):
+        text = orig_system(version, plan, guards, line_edit)
+        return text + "\n\n" + SCRATCH_NOTE if v2 and version in ARMS else text
+    loop._noanchor_saved = (orig_index, orig_native, orig_system, loop.NUM_CTX, mistral_raw.NUM_CTX)
+    loop.index_doc, loop.native_tools, loop.system_prompt = index_doc, native_tools, system_prompt
+    loop.NUM_CTX = WINDOW_V2 if v2 else NUM_CTX        # the window rule's ceiling
+    mistral_raw.NUM_CTX = NUM_CTX                      # Ollama's num_ctx (imported by name there)
+    loop._noanchor_arms, loop._noanchor_v2 = True, v2
 
 
 def uninstall() -> None:
@@ -117,8 +138,9 @@ def uninstall() -> None:
     from harness.experiments.r3 import loop, mistral_raw
     if not getattr(loop, "_noanchor_arms", False):
         return
-    loop.index_doc, loop.native_tools, loop.NUM_CTX, mistral_raw.NUM_CTX = loop._noanchor_saved
-    loop._noanchor_arms = False
+    (loop.index_doc, loop.native_tools, loop.system_prompt, loop.NUM_CTX,
+     mistral_raw.NUM_CTX) = loop._noanchor_saved
+    loop._noanchor_arms = loop._noanchor_v2 = False
 
 
 # ------------------------------------------------------------------------------------------------ discovery

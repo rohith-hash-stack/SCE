@@ -42,6 +42,11 @@ import statistics
 import sys
 
 PROMPT_LIMIT = 32768 - 4096
+#: Phase B v2 (§16.12): a prompt above this is a hard failure; the guard in the model client raises on it
+PROMPT_HARD_MAX = 30720
+OLLAMA_LOG = "ollama_server.log"
+#: the re-smoke pass bar (user, 2026-12-25), on top of the six checks
+BAR_ZERO_EDIT, BAR_TURN_CAP = 4, 8
 GPU_HOURS_LIMIT = 70.0
 N_TASKS = 152
 SETUP_HOURS_PER_SESSION = 0.5
@@ -149,6 +154,18 @@ def analyze(run: dict, task: dict, iso: dict | None) -> dict:
         for n in names:
             if n not in said_by and _word(n, s):
                 said_by[n] = r.get("turn", 0)
+    from harness.experiments.r4.noanchor.arms import is_scratch
+    applied = [r["turn"] for r in calls if r["tool"] in EDIT_TOOLS and _text(r).startswith(("edited", "created"))
+               and not is_scratch(str((r.get("args") or {}).get("path", "")))]
+    first_edit = min(applied) if applied else None
+    own_by_turn: dict[int, str] = {}
+    for r in calls:                                       # each tool's own answer: harness texts of that turn removed
+        own = _text(r)
+        for h in htexts:
+            if h["turn"] == r["turn"]:
+                own = own.replace(h["text"], "")
+        own_by_turn[r["turn"]] = own
+    shown_by = {n: min((t for t, o in own_by_turn.items() if _word(n, o)), default=None) for n in names}
     unprompted, p2p_named = [], []
     for h in htexts:
         for n in names:
@@ -166,10 +183,31 @@ def analyze(run: dict, task: dict, iso: dict | None) -> dict:
         if _SNOOP.search(a):
             snoop.append({"turn": r["turn"], "tool": r["tool"], "args": a[:300],
                           "answered": not _text(r).startswith("error")})
+    # the refined rule (user, 2026-12-25): a name is not leaked if the agent typed it (above) or an earlier tool answer
+    # of its own showed it, except before the agent's first applied edit (a pre-edit target naming stays a leak);
+    # hidden-test names are never exempt (`hidden_hits`)
+    refined = [u for u in unprompted
+               if not (shown_by.get(u["name"]) is not None and shown_by[u["name"]] < u["turn"]
+                       and first_edit is not None and first_edit < u["turn"])]
     out["leaks"] = {"hidden_hits": [list(x) for x in hidden_hits], "hidden_named_by_agent": named,
-                    "unprompted_harness_names": unprompted,
+                    "unprompted_harness_names": unprompted, "unprompted_refined": refined,
                     "p2p_named_anchor": p2p_named, "snoop": snoop,
-                    "fail": bool(hidden_hits or unprompted or any(s["answered"] for s in snoop))}
+                    "fail_original": bool(hidden_hits or unprompted or any(s["answered"] for s in snoop)),
+                    "fail": bool(hidden_hits or refined or any(s["answered"] for s in snoop))}
+    # Phase B v2 telemetry: edits, scratch tests, the cycle trigger, the prompt guard
+    scratch_made = sum(1 for r in calls if r["tool"] in EDIT_TOOLS and _text(r).startswith("created")
+                       and is_scratch(str((r.get("args") or {}).get("path", ""))))
+    scratch_runs = sum(1 for r in calls if r["tool"] == "run_tests"
+                       and any(is_scratch(str(f)) for f in ((r.get("args") or {}).get("files") or [])))
+    cyc = dict(res.get("cycle") or {})
+    trig = [t for t in cyc.get("triggers", []) if t.get("turn") is not None]
+    cyc["edit_within_5"] = sum(1 for t in trig if any(t["turn"] < e <= t["turn"] + 5 for e in applied))
+    out["v2"] = {"applied_edits": len(applied), "zero_edit": not applied, "turn_cap": res.get("end") == "turn_cap",
+                 "scratch_created": scratch_made, "scratch_runs": scratch_runs,
+                 "scratch_removed": res.get("scratch_removed"), "cycle": cyc,
+                 "prompt_guard": res.get("prompt_guard"), "move_retarget": res.get("move_retarget"),
+                 "guard_error": str(res.get("end") or "") if any(x in str(res.get("end") or "") for x in (
+                     "PromptOverflow", "PromptShortfall")) else None}
     # the anchor-discovery log (§5.2)
     spans = iso.get("anchor_spans") or {}
     notes_by_turn: dict[int, list[str]] = {}
@@ -245,7 +283,11 @@ def analyze(run: dict, task: dict, iso: dict | None) -> dict:
 
 
 # ------------------------------------------------------------------------------------------------ the report
-def audit(out_dir: str, tasks: list[dict], seed: int, arms=ARMS, write: bool = True) -> dict:
+def audit(out_dir: str, tasks: list[dict], seed: int, arms=ARMS, write: bool = True, v2: bool = False) -> dict:
+    """`v2` (Phase B v2, §16.12): check 2 = every tool executes cleanly (no unknown tool, no tool that ended the run),
+    with usage reported; check 3 adds the truncation guards (no prompt above PROMPT_HARD_MAX, no guard error, no
+    `truncating input prompt` in the saved Ollama log); check 4 decides on the refined rule (the original is logged);
+    and the re-smoke bar (zero-edit and turn-cap runs) plus the cycle-trigger and scratch-test counts are added."""
     by_id = {t["id"]: t for t in tasks}
     iso_p = os.path.join(out_dir, "isolation.json")
     iso = {r["id"]: r for r in json.load(open(iso_p))["rows"]} if os.path.exists(iso_p) else {}
@@ -286,8 +328,15 @@ def audit(out_dir: str, tasks: list[dict], seed: int, arms=ARMS, write: bool = T
                          "never_called": {a: [t for t, n in cov[a].items() if not n] for a in arms},
                          "tool_errors": {a: {t: sum(r["tool_errors"].get(t, 0) for r in arm_rows(a))
                                              for t in usage[a]} for a in arms}}
-    checks["2_tools"]["pass"] = not checks["2_tools"]["unknown_tool"] and not any(
-        checks["2_tools"]["never_called"].values())
+    tool_exc = [e["run"] for e in (x["error"] for x in runs if x["error"] is not None and x["res"] is None)
+                if e.get("stage") == "loop"]
+    checks["2_tools"]["tool_exceptions"] = tool_exc
+    if v2:                                     # redefined (user, 2026-12-25): executes cleanly when called
+        checks["2_tools"]["rule"] = "every tool executes cleanly when called; usage reported"
+        checks["2_tools"]["pass"] = not checks["2_tools"]["unknown_tool"] and not tool_exc
+    else:
+        checks["2_tools"]["pass"] = not checks["2_tools"]["unknown_tool"] and not any(
+            checks["2_tools"]["never_called"].values())
     ctx = {}
     for a in arms:
         mx = [r["prompt_tokens_max"] for r in arm_rows(a) if r["prompt_tokens_max"]]
@@ -298,8 +347,23 @@ def audit(out_dir: str, tasks: list[dict], seed: int, arms=ARMS, write: bool = T
                   "over_limit_turns": sum(r["over_limit_turns"] for r in arm_rows(a))}
     checks["3_context"] = {"limit": PROMPT_LIMIT, "per_arm": ctx,
                            "pass": all(not v["over_limit_turns"] for v in ctx.values())}
+    if v2:
+        log_p = os.path.join(out_dir, OLLAMA_LOG)
+        trunc = sum(ln.count("truncating input prompt") for ln in open(log_p, errors="replace")) \
+            if os.path.exists(log_p) else None
+        over = sum(1 for r in rows for x in [r["prompt_tokens_max"] or 0] if x > PROMPT_HARD_MAX)
+        guard = [r["run"] for r in rows if r["v2"]["guard_error"]]
+        checks["3_context"].update(rule=f"no prompt above {PROMPT_HARD_MAX}, no truncation guard error, no "
+                                        f"`truncating input prompt` in the Ollama log", hard_max=PROMPT_HARD_MAX,
+                                   runs_over_hard_max=over, guard_errors=guard, ollama_log_truncations=trunc,
+                                   turns_over_28672={a: v["over_limit_turns"] for a, v in ctx.items()},
+                                   min_server_ratio=min([r["v2"]["prompt_guard"]["min_ratio"] for r in rows
+                                                         if (r["v2"]["prompt_guard"] or {}).get("min_ratio")]
+                                                        or [None], key=lambda x: x or 9))
+        checks["3_context"]["pass"] = not over and not guard and trunc == 0
     lk = [r for r in rows if r["leaks"]["fail"]]
-    checks["4_leaks"] = {"runs_failing": [{"run": r["run"], **r["leaks"]} for r in lk],
+    checks["4_leaks"] = {"runs_failing_original_rule": [r["run"] for r in rows if r["leaks"]["fail_original"]],
+                         "runs_failing": [{"run": r["run"], **r["leaks"]} for r in lk],
                          "p2p_named_anchor": sum(len(r["leaks"]["p2p_named_anchor"]) for r in rows),
                          "snoop_attempts": sum(len(r["leaks"]["snoop"]) for r in rows), "pass": not lk}
     u = [r for r in rows if r["arm"] == "PRISM_GW_U"]
@@ -361,8 +425,31 @@ def audit(out_dir: str, tasks: list[dict], seed: int, arms=ARMS, write: bool = T
             c[("found" if r["anchor"]["anchor_found"] else "missed") + "_" +
               ("passed" if r["outcome"] == "resolved" else "failed")] += 1
         two_by_two[a] = c
-    rep = {"seed": seed, "runs": len(rows), "checks": checks,
-           "pass": all(c["pass"] for c in checks.values()),
+    v2rep = None
+    if v2:
+        v2rep = {}
+        for a in arms:
+            ar = arm_rows(a)
+            c = [r["v2"]["cycle"] for r in ar]
+            v2rep[a] = {"runs": len(ar), "zero_edit_runs": sum(r["v2"]["zero_edit"] for r in ar),
+                        "turn_cap_runs": sum(r["v2"]["turn_cap"] for r in ar),
+                        "scratch_created": sum(r["v2"]["scratch_created"] for r in ar),
+                        "scratch_runs": sum(r["v2"]["scratch_runs"] for r in ar),
+                        "runs_using_scratch": sum(1 for r in ar if r["v2"]["scratch_created"]),
+                        "cycle_fired": sum(x.get("fired", 0) for x in c),
+                        "cycle_on_compacted": sum(x.get("on_compacted", 0) for x in c),
+                        "cycle_step1": sum(x.get("step1", 0) for x in c),
+                        "cycle_fallback": sum(x.get("fallback", 0) + x.get("cap", 0) for x in c),
+                        "cycle_edit_within_5": sum(x.get("edit_within_5", 0) for x in c),
+                        "move_retargets": [r["v2"]["move_retarget"] for r in ar if r["v2"]["move_retarget"]]}
+        n = len(rows)
+        zero = sum(v["zero_edit_runs"] for v in v2rep.values())
+        cap = sum(v["turn_cap_runs"] for v in v2rep.values())
+        v2rep["bar"] = {"zero_edit_runs": zero, "zero_edit_max": BAR_ZERO_EDIT, "turn_cap_runs": cap,
+                        "turn_cap_max": BAR_TURN_CAP, "runs": n,
+                        "pass": zero <= BAR_ZERO_EDIT and cap <= BAR_TURN_CAP}
+    rep = {"seed": seed, "runs": len(rows), "checks": checks, "v2": v2rep,
+           "pass": all(c["pass"] for c in checks.values()) and (v2rep is None or v2rep["bar"]["pass"]),
            "resources": res_mem, "dense": dense, "tool_latency": lsp,
            "move_audit": {"runs": moves, "u_delete_before_create": sum(m.get("delete_before_create", False)
                                                                        for m in u_moves),
@@ -404,8 +491,27 @@ def markdown(rep: dict) -> str:
         "6_cost": f"mean s/run {c['6_cost']['mean_seconds_per_run']}; projected "
                   f"{c['6_cost']['projected_gpu_hours_152']} GPU-h ({c['6_cost']['projected_sessions']} sessions, "
                   f"{c['6_cost']['projected_gpu_hours_with_setup']} with setup); limit {c['6_cost']['limit']}"}
+    if "hard_max" in c["3_context"]:
+        det["3_context"] += (f"; over {c['3_context']['hard_max']}: {c['3_context']['runs_over_hard_max']} runs; guard "
+                             f"errors {len(c['3_context']['guard_errors'])}; Ollama log truncations "
+                             f"{c['3_context']['ollama_log_truncations']}; min server/harness ratio "
+                             f"{c['3_context']['min_server_ratio']}")
+    det["4_leaks"] += f"; original rule: {len(c['4_leaks'].get('runs_failing_original_rule', []))} runs"
     for k, v in c.items():
         L.append(f"| {k} | {'PASS' if v['pass'] else 'FAIL'} | {det[k]} |")
+    if rep.get("v2"):
+        b = rep["v2"]["bar"]
+        L += ["", f"## Re-smoke bar: **{'PASS' if b['pass'] else 'FAIL'}**", "",
+              f"- zero-edit runs {b['zero_edit_runs']} / {b['runs']} (at most {b['zero_edit_max']})",
+              f"- turn-cap runs {b['turn_cap_runs']} / {b['runs']} (at most {b['turn_cap_max']})", "",
+              "| Arm | zero-edit | turn cap | scratch files | scratch test runs | cycle fired | on compacted read "
+              "| re-sampled | fell back | edit within 5 turns |", "|---|---|---|---|---|---|---|---|---|---|"]
+        for a, v in rep["v2"].items():
+            if a == "bar":
+                continue
+            L.append(f"| {a} | {v['zero_edit_runs']} | {v['turn_cap_runs']} | {v['scratch_created']} | "
+                     f"{v['scratch_runs']} | {v['cycle_fired']} | {v['cycle_on_compacted']} | {v['cycle_step1']} | "
+                     f"{v['cycle_fallback']} | {v['cycle_edit_within_5']} |")
     m = rep["move_audit"]
     L += ["", "## Resources", "", "```", json.dumps(rep["resources"], indent=1), "```", "", "## Dense search", "",
           "```", json.dumps(rep["dense"], indent=1), "```", "", "## Tool latency (s)", "", "```",
@@ -422,9 +528,12 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
     p.add_argument("out")
     p.add_argument("--seed", type=int, default=910)
+    p.add_argument("--v2", action="store_true", help="Phase B v2 checks and the re-smoke bar (§16.12)")
+    p.add_argument("--ids", nargs="*", help="task ids (default: the 16 smoke tasks)")
     a = p.parse_args(argv)
-    from harness.experiments.r4.noanchor.phase_b import smoke_tasks
-    rep = audit(a.out, smoke_tasks(), a.seed)
+    from harness.experiments.r4.noanchor.phase_b import phase_b_tasks, smoke_tasks
+    tasks = [t for t in phase_b_tasks() if t["id"] in a.ids] if a.ids else smoke_tasks()
+    rep = audit(a.out, tasks, a.seed, v2=a.v2)
     print(markdown(rep)[:4000])
     return 0 if rep["pass"] else 7
 

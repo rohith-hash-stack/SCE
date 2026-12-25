@@ -153,6 +153,10 @@ def gate_class():
         def target_status(self):
             return None
 
+        def changed_files(self):
+            from harness.experiments.r4.noanchor.arms import is_scratch
+            return [f for f in super().changed_files() if not is_scratch(f)]
+
         def check(self) -> tuple[bool, str]:
             if not self.changed_files():
                 return False, "Done rejected: no file has been changed yet. Continue."
@@ -249,7 +253,8 @@ def final_def_changes(work: str, start_tree: str) -> list[dict]:
     r = subprocess.run(["git", "diff-tree", "-r", "--no-renames", "--name-status", start_tree, final], cwd=work,
                        capture_output=True, text=True, check=True)
     changed = [ln.split("\t", 1) for ln in r.stdout.splitlines() if "\t" in ln]
-    py = [(st, f) for st, f in changed if f.endswith(".py")]
+    from harness.experiments.r4.noanchor.arms import is_scratch
+    py = [(st, f) for st, f in changed if f.endswith(".py") and not is_scratch(f)]
 
     def old(f):
         x = subprocess.run(["git", "show", f"{start_tree}:{f}"], cwd=work, capture_output=True, text=True,
@@ -293,10 +298,13 @@ def run(task: dict, arm: str, seed: int, clone: str, out: str, cache: str, model
         encoder=None, score_run: bool = True, record_full: bool = False, hygiene: bool = False,
         compact: bool = False, feedback: bool = False, guards: bool = False, edit_fix: bool = False,
         record_final: bool = False, harness_version: int = 3, line_edit: bool | None = None,
-        loop_mask: bool = False, env_factory=None, record_outputs: bool = False) -> dict:
+        loop_mask: bool = False, env_factory=None, record_outputs: bool = False, v2: bool = False) -> dict:
     """r3's `run_task` (`harness/experiments/r3/runner.py`) for BASE_IDE and PRISM_GW_U: the same stages, records and
     scoring; the arm decides only its reference tool(s) and PRISM_GW_U's gateway (the discovery tools are identical).
     `env_factory(clone, rev, work, cache)`: the test environment (default r3's `make_env`).
+    `v2` (Phase B v2, §16.12; both arms): the window ceiling and the scratch-test line (`arms.install(v2=True)`), the
+    cycle trigger on V3's loop breaker (`v2.CycleDetector`), scratch tests removed before review and scoring, and Move
+    Option (a) at scoring (`v2.retarget_move`). The truncation guard is the model client's (`v2.guarded_chat_class`).
     `record_outputs` (the smoke test): every tool answer kept whole in the turn log (not the prompts), and the harness
     texts (`HarnessLog`), the final tree's definition changes and the dense search's latency in the result.
 
@@ -304,7 +312,7 @@ def run(task: dict, arm: str, seed: int, clone: str, out: str, cache: str, model
     counts the hidden fail-to-pass tests (§2.4 rules 1 and 4)."""
     if arm not in ARMS:
         raise ValueError(f"not a no-anchor arm: {arm}")
-    ARMS_MOD.install()
+    ARMS_MOD.install(v2=v2)
     from harness.experiments.r3 import runner as R
     from harness.experiments.r3.attempts import ResumeError, prepare as attempt_prepare
     from harness.experiments.r3.harness_version import config as harness_config, with_line_edit, with_loop_mask
@@ -382,10 +390,21 @@ def run(task: dict, arm: str, seed: int, clone: str, out: str, cache: str, model
                 layer.pre_gateway = gateway.base
                 hlog.wrap_gateway(gateway)
                 stage = "loop"
-            summary = AgentRun(task, arm, seed, model, shared, layer, R.TOKENIZER, turn_cap, gate=gate,
-                               ledger=None, record_full=record_full or record_outputs, hygiene=hygiene,
-                               compact=compact, feedback=feedback, guards=guards, gateway=gateway, harness=hv).run(out)
+            agent = AgentRun(task, arm, seed, model, shared, layer, R.TOKENIZER, turn_cap, gate=gate,
+                             ledger=None, record_full=record_full or record_outputs, hygiene=hygiene,
+                             compact=compact, feedback=feedback, guards=guards, gateway=gateway, harness=hv)
+            cycles = None
+            if v2:
+                if agent.breaker is None:
+                    raise RuntimeError("Phase B v2 needs harness version 3's loop breaker")
+                from harness.experiments.r4.noanchor.v2 import CycleDetector
+                cycles = CycleDetector(agent)
+            summary = agent.run(out)
             result = dict(summary)
+            if cycles is not None:
+                result["cycle"] = cycles.record()
+            if getattr(model, "stats", None) is not None:
+                result["prompt_guard"] = dict(model.stats)
             result["arm_tools"] = sorted(ARMS_MOD.arm_docs(arm))
             if record_outputs:
                 if not record_full:
@@ -406,16 +425,27 @@ def run(task: dict, arm: str, seed: int, clone: str, out: str, cache: str, model
                 from harness.experiments.r4.final_state import record_or_note
                 record_or_note(work, out, run_id, task, arm, seed, start_tree, env=env,
                                post_loop={k: result[k] for k in ("edit_fixes", "history") if k in result})
+        score_task = task
+        if v2:
+            from harness.experiments.r4.noanchor.v2 import remove_scratch, retarget_move
+            stage = "scratch"
+            result["scratch_removed"] = remove_scratch(work, start_tree)
+            if task.get("family") == "move":
+                stage = "move retarget"
+                changes = result.get("def_changes")
+                if changes is None:
+                    changes = final_def_changes(work, start_tree)
+                score_task, result["move_retarget"] = retarget_move(task, changes, work, start_tree)
         final_tree = R.snapshot_tree(work) if task.get("family") == "delete" else None
         if score_run:
             stage = "review"
             try:
                 from harness.experiments.r4.code_review import review
-                result["review"] = review(task, work, start_tree)
+                result["review"] = review(score_task, work, start_tree)
             except Exception as exc:
                 result["review"] = {"error": f"{type(exc).__name__}: {exc}"[:500]}
             stage = "scoring"
-            result["score"] = R.score(task, work, env, start_tree)
+            result["score"] = R.score(score_task, work, env, start_tree)
         result["outcome"] = R.outcome(result)
         if final_tree is not None and score_run:
             stage = "history_eval"
@@ -465,12 +495,14 @@ def main(argv=None) -> int:
     p.add_argument("--record-final", action="store_true")
     p.add_argument("--harness-version", type=int, choices=(2, 3), default=3)
     p.add_argument("--loop-mask", choices=("on", "off"), default="off")
+    p.add_argument("--v2", action="store_true", help="Phase B v2 (§16.12): window ceiling, scratch tests, cycle trigger, "
+                   "truncation guard, Move Option (a)")
     p.add_argument("--record-outputs", action="store_true",
                    help="the smoke test: whole tool answers, harness texts, final definition changes, dense latency")
     a = p.parse_args(argv)
     if a.guards:
         a.feedback = True
-    ARMS_MOD.install()
+    ARMS_MOD.install(v2=a.v2)
     from harness.experiments.r3.harness_version import config as harness_config
     from harness.experiments.r3.loop import ANSWER_TOKENS, OllamaChat, native_tools
     line_edit = harness_config(a.harness_version).line_edit
@@ -478,7 +510,16 @@ def main(argv=None) -> int:
         json.load(open(a.task))
     if a.raw_tools:
         from harness.experiments.r3.mistral_raw import OllamaRawChat
-        chat = OllamaRawChat(a.base_url, a.model, native_tools(a.arm, a.guards, line_edit), answer_tokens=ANSWER_TOKENS)
+        if a.v2:
+            from harness.experiments.r3.runner import TOKENIZER
+            from tokenizers import Tokenizer
+            from harness.experiments.r4.noanchor.v2 import guarded_chat_class
+            tok = Tokenizer.from_file(TOKENIZER)
+            chat = guarded_chat_class()(a.base_url, a.model, native_tools(a.arm, a.guards, line_edit),
+                                        answer_tokens=ANSWER_TOKENS, count=lambda t: len(tok.encode(t).ids))
+        else:
+            chat = OllamaRawChat(a.base_url, a.model, native_tools(a.arm, a.guards, line_edit),
+                                 answer_tokens=ANSWER_TOKENS)
     else:
         chat = OllamaChat(a.base_url, a.model, answer_tokens=ANSWER_TOKENS, stream_cut=a.phase1)
     from harness.experiments.r4.noanchor.dense_index import Encoder
@@ -487,7 +528,7 @@ def main(argv=None) -> int:
     res = run(task, a.arm, a.seed, os.path.abspath(a.clone), a.out, a.cache, chat, a.turn_cap, index_dir=a.index_dir,
               encoder=enc, hygiene=a.phase1, compact=a.phase1, feedback=a.feedback, guards=a.guards,
               edit_fix=a.edit_fix, record_final=a.record_final, harness_version=a.harness_version,
-              loop_mask=a.loop_mask == "on", record_outputs=a.record_outputs)
+              loop_mask=a.loop_mask == "on", record_outputs=a.record_outputs, v2=a.v2)
     print(json.dumps({k: res.get(k) for k in ("run", "turns", "end", "used_tokens", "outcome")}, default=str))
     return 0
 

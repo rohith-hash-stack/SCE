@@ -29,6 +29,7 @@ import ast
 import difflib
 import os
 
+from harness.experiments.r4.noanchor.arms import is_scratch
 from prism.gateway.gateway import (EDIT_TOOLS, MAX_SUGGEST, PREFIX, Decision, Gateway, _find_def, _simulate_edit,
                                    _simulate_line_edit, _tree)
 
@@ -158,7 +159,7 @@ class UGateway:
     def _created_def(self, this_file: str):
         def find(name: str) -> str | None:
             for f, orig in sorted(self.base._orig.items()):
-                if f == this_file or not f.endswith(".py"):
+                if f == this_file or not f.endswith(".py") or is_scratch(f):
                     continue
                 now = self._text(f)
                 if now is not None and _find_def(_tree(now), name)[0] is not None and \
@@ -207,7 +208,7 @@ class UGateway:
         f = str(args.get("path", "")).replace("\\", "/").removeprefix("./")
         before = self._text(f)
         self._pre = (f, before)
-        if before is None or not f.endswith(".py"):
+        if before is None or not f.endswith(".py") or is_scratch(f):   # scratch tests (Phase B v2) are not the code
             return []
         if tool == "edit_lines":
             after = _simulate_line_edit(before, args.get("start"), args.get("end"), str(args.get("expected", "")),
@@ -228,7 +229,7 @@ class UGateway:
         predict (an edit applied with the harness's whitespace fix) become candidates here; every change is logged as
         a `def_change` event (the smoke test's check 5)."""
         f, before = self._pre or (None, None)
-        if f is None or before is None or not f.endswith(".py"):
+        if f is None or before is None or not f.endswith(".py") or is_scratch(f):
             return []
         now = self._text(f)
         if now is None:

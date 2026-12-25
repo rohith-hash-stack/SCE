@@ -1,0 +1,321 @@
+"""Phase B v2 (NO_ANCHOR_DESIGN.md §16.12): the window ceiling and scratch-test line, the cycle trigger on V3's loop
+breaker, the truncation guard, Move Option (a), scratch-test exclusions, the v2 audit and the re-smoke / env-check
+cells. No GPU, no network."""
+import ast
+import json
+import os
+import re
+import subprocess
+
+import pytest
+
+from harness.experiments.r4.noanchor import arms as AR
+from harness.experiments.r4.noanchor import phase_b as B
+from harness.experiments.r4.noanchor import smoke_audit as SA
+from harness.experiments.r4.noanchor import v2 as V
+from harness.experiments.r4.noanchor.ugateway import UGateway
+from tests.test_noanchor_arms import COMMON, FakeEnv, Script, _refs_in
+from tests.test_noanchor_phase_a1 import Fake, repo  # noqa: F401  (the fixture)
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _loop_restored():
+    yield
+    AR.uninstall()
+
+
+# ------------------------------------------------------------------------------------------------ window and prompt
+def test_v2_window_ceiling_keeps_ollamas_num_ctx_and_adds_the_scratch_line_to_both_arms():
+    AR.install(v2=True)
+    from harness.experiments.r3 import loop, mistral_raw
+    assert loop.NUM_CTX == AR.WINDOW_V2 == 28672 and mistral_raw.NUM_CTX == 32768
+    for arm in AR.ARMS:
+        assert loop.system_prompt(arm, False, True, False).endswith(AR.SCRATCH_NOTE)
+    assert AR.SCRATCH_NOTE not in loop.system_prompt("PRISM_GW_R", False, True, False)
+    pi, pu = (loop.system_prompt(a, False, True, False).splitlines() for a in AR.ARMS)
+    strip = lambda ls: [x for x in ls if not x.startswith(("- find_references", "- prism_"))]  # noqa: E731
+    assert strip(pi) == strip(pu)                                          # still only the tool lines differ
+    AR.install()                                                           # v1 again: as the first smoke
+    assert loop.NUM_CTX == 32768 and not loop.system_prompt(AR.ARM_IDE, False, True, False).endswith(AR.SCRATCH_NOTE)
+    AR.uninstall()
+    assert loop.NUM_CTX == 20480 and mistral_raw.NUM_CTX == 20480
+
+
+@pytest.mark.parametrize("path,yes", [("tests/test_scratch_repro.py", True), ("test_scratch_x.py", True),
+                                      ("pkg/tests/test_scratch_a.py", True), ("tests/test_scratchpad.py", False),
+                                      ("tests/test_scratch_x.txt", False), ("src/test_scratch_x/mod.py", False)])
+def test_is_scratch(path, yes):
+    assert AR.is_scratch(path) == yes
+
+
+# ------------------------------------------------------------------------------------------------ cycle trigger
+class _Run:
+    """The parts of `AgentRun` the detector touches: its breaker and `_break_loop`."""
+
+    def __init__(self):
+        from harness.experiments.r3.harness_version import config
+        from harness.experiments.r3.loop_breaker import LoopBreaker
+        self.breaker = LoopBreaker(config(3), 910)
+        self.broke = []
+
+    def _break_loop(self, msgs, turn, est, tool, args, reply0, rule=None):
+        self.broke.append(turn)
+        accepted = self.breaker.judge(("grep", {"pattern": "fresh"}), "x")
+        return reply0, ("grep", {"pattern": "fresh"}) if accepted is None else None, {"outcome": "step1"}, 0
+
+
+def _exec(cd, run, tool, args, turn=1):
+    if run.breaker.stuck(tool, args):
+        run._break_loop([], turn, 0, tool, args, {})
+        return True
+    run.breaker.executed(tool, args)
+    return False
+
+
+def test_cycle_trigger_fires_on_a_repeat_within_the_window_and_resets_on_an_edit():
+    run = _Run()
+    cd = V.CycleDetector(run)
+    pages = [{"path": "a.py", "start": s, "end": s + 49} for s in range(1, 800, 50)]   # a 16-window sweep
+    assert not any(_exec(cd, run, "read_file", p) for p in pages)                    # the first pass is new
+    assert _exec(cd, run, "read_file", {"path": "a.py", "start": 1, "end": 50}, turn=17)   # the second pass: stuck
+    t = cd.record()["triggers"][0]
+    assert t["turn"] == 17 and t["calls_since_match"] == 16 and t["compacted"] and t["outcome"] == "step1"
+    assert _exec(cd, run, "read_file", {"path": "a.py", "start": 10, "end": 20}, turn=18)  # covered by a wider read
+    assert not _exec(cd, run, "read_file", {"path": "b.py", "start": 1, "end": 50})
+    assert not _exec(cd, run, "grep", {"pattern": "log_request_data"})
+    assert _exec(cd, run, "grep", {"pattern": "log_request_data"}, turn=20)          # V3 needed a 4th identical call
+    run.breaker.executed("edit_file", {"path": "a.py"})
+    run.breaker.edited("a.py", b"x", b"y")                                            # an applied edit: new window
+    assert not _exec(cd, run, "read_file", {"path": "a.py", "start": 1, "end": 50})
+    assert not _exec(cd, run, "run_tests", {}) and not _exec(cd, run, "run_tests", {})   # never stuck
+    rec = cd.record()
+    assert rec["fired"] == 3 and rec["step1"] == 3 and rec["on_compacted"] == 2     # both reads matched the 1st pass
+
+
+def test_cycle_trigger_judges_resampled_candidates_and_leaves_old_calls_out_of_the_window():
+    run = _Run()
+    cd = V.CycleDetector(run, window=4)
+    _exec(cd, run, "grep", {"pattern": "fresh"})
+    for i in range(4):
+        _exec(cd, run, "grep", {"pattern": f"p{i}"})
+    assert not run.breaker.stuck("grep", {"pattern": "fresh"})                       # 5 calls ago: out of the window
+    _exec(cd, run, "grep", {"pattern": "fresh"})
+    cd.in_break = True                                                               # as inside `_break_loop`
+    assert run.breaker.judge(("grep", {"pattern": "fresh"}), "other") == "another stuck call"
+    assert run.breaker.judge(("grep", {"pattern": "brand new"}), "other") is None
+    cd.in_break = False
+    assert len(cd.triggers) == 0                                                     # judging records nothing
+
+
+# ------------------------------------------------------------------------------------------------ truncation guard
+def _guarded(monkeypatch, server_tokens):
+    from harness.experiments.r3 import mistral_raw
+    G = V.guarded_chat_class()
+    monkeypatch.setattr(mistral_raw.OllamaRawChat, "__call__",
+                        lambda self, m, s, temperature=None, exclude_tools=None: {"text": "{}", "prompt_tokens":
+                                                                                  server_tokens, "answer_tokens": 1})
+    return G("http://x", "m", [], count=lambda text: 1000)
+
+
+def test_truncation_guard(monkeypatch):
+    msgs = [{"role": "system", "content": "s"}, {"role": "user", "content": "hi"}]
+    assert _guarded(monkeypatch, 1040)(msgs, 1)["prompt_tokens"] == 1040          # a normal 1.04 ratio
+    with pytest.raises(V.PromptShortfall):
+        _guarded(monkeypatch, 900)(msgs, 1)                                        # below 95 % of what was sent
+    g = _guarded(monkeypatch, 30721)
+    g.count = None
+    with pytest.raises(V.PromptOverflow):
+        g(msgs, 1)
+    assert V.PROMPT_HARD_MAX == SA.PROMPT_HARD_MAX == 30720 and V.SHORTFALL_RATIO == 0.95
+
+
+# ------------------------------------------------------------------------------------------------ Move Option (a)
+@pytest.fixture
+def moved(tmp_path):
+    r = tmp_path / "w"
+    (r / "pkg").mkdir(parents=True)
+    (r / "pkg" / "color.py").write_text("def blend(a):\n    return a\n")
+    subprocess.run(["git", "init", "-q", str(r)], check=True)
+    subprocess.run(["git", "-C", str(r), "add", "."], check=True)
+    subprocess.run(["git", "-C", str(r), "-c", "user.email=x@y", "-c", "user.name=x", "commit", "-qm", "1"], check=True)
+    start = subprocess.run(["git", "-C", str(r), "rev-parse", "HEAD^{tree}"], capture_output=True, text=True).stdout.strip()
+    (r / "pkg" / "color.py").write_text("from pkg.mixing import blend\n")
+    (r / "pkg" / "mixing.py").write_text("def blend(a):\n    return a\n")
+    hidden = ("diff --git a/tests/test_m.py b/tests/test_m.py\nnew file mode 100644\n--- /dev/null\n+++ b/tests/test_m.py\n"
+              "@@ -0,0 +1,3 @@\n+from pkg.relocated_ops import blend\n+import pkg.relocated_ops as relocated_ops\n"
+              "+M = 'pkg/relocated_ops.py'\n diff context relocated_ops stays\n")
+    task = {"id": "m", "family": "move", "hidden_patch": hidden,
+            "derived": {"kind": "move", "file": "pkg/color.py", "name": "blend", "new_file": "pkg/relocated_ops.py"}}
+    return r, start, task
+
+
+def test_retarget_move_points_the_hidden_tests_and_the_move_check_at_the_agents_module(moved):
+    r, start, task = moved
+    changes = B.final_def_changes(str(r), start)
+    assert changes == [{"family": "move", "qual": "blend", "line": 1, "new_file": "pkg/mixing.py", "file": "pkg/color.py"}]
+    t, info = V.retarget_move(task, changes, str(r), start)
+    assert info["retargeted"] and info["to"] == "pkg/mixing.py" and info["lines_rewritten"] == 3
+    assert "+from pkg.mixing import blend" in t["hidden_patch"] and "+M = 'pkg/mixing.py'" in t["hidden_patch"]
+    assert "+import pkg.mixing as mixing" in t["hidden_patch"]
+    assert " diff context relocated_ops stays" in t["hidden_patch"]              # context lines are never changed
+    assert t["derived"]["new_file"] == "pkg/mixing.py" and task["derived"]["new_file"] == "pkg/relocated_ops.py"
+
+
+def test_retarget_move_refuses_what_is_not_a_move_into_a_new_module(moved):
+    r, start, task = moved
+    assert V.retarget_move(task, [], str(r), start)[1] == {"retargeted": False, "reason": "the target was not moved",
+                                                           "expected": "pkg/relocated_ops.py"}
+    into_old = [{"family": "move", "qual": "blend", "new_file": "pkg/color.py"}]       # a module of the start tree
+    assert V.retarget_move(task, into_old, str(r), start)[1]["reason"] == "moved into a module that already existed"
+    same = [{"family": "move", "qual": "blend", "new_file": "pkg/relocated_ops.py"}]
+    assert V.retarget_move(task, same, str(r), start)[0] is task
+    assert V.retarget_move({"id": "b", "family": "bugfix"}, [], str(r), start) == ({"id": "b", "family": "bugfix"}, None)
+    assert V.module_of("src/pendulum/shared_ops.py") == "pendulum.shared_ops" and V.module_of("a/b/__init__.py") == "a.b"
+
+
+def test_move_option_a_verified_on_the_four_smoke_move_runs():
+    rows = json.load(open(os.path.join(ROOT, "reports/task_general/phase4/noanchor/phase_b/v2_verify/moves.json")))
+    assert len(rows) == 4 and all(all(r["reconstruct_ok"].values()) for r in rows)
+    assert all(r["retarget"]["retargeted"] and not r["old"]["resolved"] and r["new"]["resolved"]
+               and r["new"]["derived_check"]["ok"] for r in rows)
+
+
+# ------------------------------------------------------------------------------------------------ scratch tests
+def test_scratch_files_are_not_definitions_to_track(tmp_path):
+    root = tmp_path / "g"
+    (root / "pkg").mkdir(parents=True)
+    (root / "tests").mkdir()
+    (root / "pkg" / "__init__.py").write_text("")
+    (root / "pkg" / "a.py").write_text("def area(w, h):\n    return w + h\n")
+    gw = UGateway(str(root), _refs_in(root))
+    src = "def test_repro():\n    assert True\n"
+    for turn, (old, new, out) in enumerate([("", src, "created tests/test_scratch_r.py"),
+                                            (src, "", "edited tests/test_scratch_r.py at line 1")], 1):
+        args = {"path": "tests/test_scratch_r.py", "old": old, "new": new}
+        d = gw.before(turn, "edit_file", args)
+        (root / "tests" / "test_scratch_r.py").write_text(new)
+        gw.after(turn, "edit_file", args, out, d.block)
+    assert gw.finish()["events"] == [] and not gw.before(3, "done", {}).block
+
+
+def test_scratch_tests_verified_on_four_layouts():
+    rows = [json.loads(x) for x in open(os.path.join(ROOT, "reports/task_general/phase4/noanchor/phase_b/v2_verify/"
+                                                           "scratch.jsonl"))]
+    assert {r["task"].rsplit("-", 1)[0] for r in rows} == {"bf-pydantic-ai", "bf-cattrs", "bf-litestar", "bf-sqlglot"}
+    for r in rows:
+        assert r["run_tests"].endswith("1 passed, 0 failed, 0 skipped") and r["removed"] == ["tests/test_scratch_repro.py"]
+        assert r["gate_changed"] == r["def_changes"] == r["review_files"] == r["grading_diff"] == []
+        assert not r["exists_after"]
+
+
+# ------------------------------------------------------------------------------------------------ end to end
+EDITS = [("edit_file", {"path": "tests/test_scratch_repro.py", "old": "",
+                        "new": "def test_repro():\n    assert True\n"}),
+         ("run_tests", {"files": ["tests/test_scratch_repro.py"]}),
+         ("done", {"summary": "only a scratch test"}),                           # nothing changed yet: rejected
+         ("edit_file", {"path": "pkg/clock.py", "old": "def advance(clock, hours):",
+                        "new": "def advance_by(clock, hours):"}),
+         ("edit_file", {"path": "pkg/report.py", "old": "from pkg.clock import advance\n",
+                        "new": "from pkg.clock import advance_by\n"}),
+         ("edit_file", {"path": "pkg/report.py", "old": "return advance(clock, 1)",
+                        "new": "return advance_by(clock, 1)"}),
+         ("done", {"summary": "renamed"})]
+LOOP = [("read_file", {"path": "pkg/clock.py", "start": 1, "end": 3}), ("grep", {"pattern": "hours"}),
+        ("read_file", {"path": "pkg/clock.py", "start": 1, "end": 3})]          # the 2nd read: a cycle
+
+
+@pytest.mark.parametrize("arm", AR.ARMS)
+def test_v2_end_to_end(repo, tmp_path, arm):  # noqa: F811
+    clones, idx, rev = repo
+    out = tmp_path / "out"
+    out.mkdir()
+    (tmp_path / "cache").mkdir()
+    task = {"id": "t1", "repo": "tiny", "parent": rev, "family": "rename_hidden", "prompt": "the reading is off",
+            "visible_tests": [], "explicit_tools": False, "done_gate": True, "noanchor": {"family": "rename_hidden"},
+            "anchor": "pkg/clock.py::advance", "anchor_qname": "pkg.clock.advance"}
+    res = B.run(task, arm, 910, str(clones / "tiny"), str(out), str(tmp_path / "cache"), Script(COMMON + LOOP + EDITS),
+                40, index_dir=str(idx), encoder=Fake(), score_run=False, feedback=True, guards=True,
+                harness_version=3, env_factory=FakeEnv, record_outputs=True, v2=True)
+    from harness.experiments.r3 import loop
+    assert loop.NUM_CTX == 28672
+    log = [json.loads(x) for x in open(out / f"t1__{arm}__910.jsonl")]
+    dones = [r for r in log if r.get("tool") == "done"]
+    assert dones[0]["output"].startswith("Done rejected: no file has been changed yet")   # a scratch file is no change
+    assert res["cycle"]["fired"] >= 1 and res["cycle"]["triggers"][0]["tool"] == "read_file"
+    assert res["scratch_removed"] == ["tests/test_scratch_repro.py"]
+    assert not (clones / "tiny" / "tests" / "test_scratch_repro.py").exists()
+    assert [c["qual"] for c in res["def_changes"]] == ["advance"]
+    if arm == AR.ARM_U:
+        assert not [e for e in res["gateway"]["events"] if "scratch" in json.dumps(e)]
+    json.dump({"rows": [{"id": "t1", "hidden_tests": [], "hidden_files": [], "anchors": ["pkg/clock.py::advance"],
+                         "anchor_spans": {"pkg/clock.py::advance": ["pkg/clock.py", 9, 9, 10]}}]},
+              open(out / "isolation.json", "w"))
+    open(out / SA.OLLAMA_LOG, "w").write("time=x level=INFO msg=load\n")
+    rep = SA.audit(str(out), [task], 910, arms=(arm,), v2=True)
+    v = rep["v2"][arm]
+    assert v["scratch_created"] == 1 and v["scratch_runs"] == 1 and v["cycle_fired"] >= 1
+    assert v["zero_edit_runs"] == 0 and rep["checks"]["3_context"]["ollama_log_truncations"] == 0
+    assert rep["checks"]["2_tools"]["pass"] and rep["checks"]["3_context"]["pass"] and rep["checks"]["4_leaks"]["pass"]
+
+
+def test_v2_audit_fails_on_truncation_in_the_ollama_log_and_on_the_bar(tmp_path):
+    for i, arm in enumerate(("BASE_IDE", "PRISM_GW_U")):
+        for k in range(5):
+            json.dump({"turns": 60, "end": "turn_cap", "outcome": "stuck", "seconds": 600.0},
+                      open(tmp_path / f"t{k}__{arm}__910.score.json", "w"))
+            (tmp_path / f"t{k}__{arm}__910.jsonl").write_text(json.dumps(
+                {"turn": 1, "tool": "read_file", "args": {"path": "a.py"}, "output": "a.py (lines 1-2 of 2)",
+                 "prompt_tokens": 1000}) + "\n")
+    (tmp_path / SA.OLLAMA_LOG).write_text('level=WARN msg="truncating input prompt" limit=16386 prompt=33000\n')
+    tasks = [{"id": f"t{k}", "repo": "r", "noanchor": {"family": "bugfix"}} for k in range(5)]
+    rep = SA.audit(str(tmp_path), tasks, 910, write=False, v2=True)
+    assert rep["checks"]["3_context"]["ollama_log_truncations"] == 1 and not rep["checks"]["3_context"]["pass"]
+    assert rep["v2"]["bar"] == {"zero_edit_runs": 10, "zero_edit_max": 4, "turn_cap_runs": 10, "turn_cap_max": 8,
+                                "runs": 10, "pass": False}
+    assert not rep["pass"]
+
+
+def test_refined_leak_rule_clears_the_smoke_false_positive_and_logs_the_original():
+    rep = SA.audit(os.path.join(ROOT, "reports/task_general/phase4/noanchor/phase_b/smoke"), B.smoke_tasks(), 910,
+                   write=False)
+    assert rep["checks"]["4_leaks"]["pass"]
+    assert rep["checks"]["4_leaks"]["runs_failing_original_rule"] == ["p3-hidden-07-na__PRISM_GW_U__910"]
+
+
+# ------------------------------------------------------------------------------------------------ the cells
+def _consts(path):
+    g = {}
+    for node in ast.parse(open(path).read()).body:
+        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
+            try:
+                g[node.targets[0].id] = ast.literal_eval(node.value)
+            except ValueError:
+                pass
+    return g
+
+
+def test_resmoke_cell():
+    p = os.path.join(ROOT, "kaggle/noanchor_phase_b_resmoke_cell.py")
+    src, g = open(p).read(), _consts(p)
+    bug = [t["id"] for t in B.smoke_tasks() if t["noanchor"]["family"] == "bugfix"]
+    assert g["SMOKE_IDS"] == bug and len(bug) == 8 and "bf-pendulum-0a884dd3" in bug
+    assert g["SEED"] == 910 and g["ARMS"] == ("BASE_IDE", "PRISM_GW_U") and g["TURN_CAP"] == 60
+    assert "--v2" in g["RUN_FLAGS"] and "--ledger" not in g["RUN_FLAGS"]
+    assert g["RESULTS_PATH"].endswith("phase_b/smoke2") and g["OLLAMA_ENV"]["OLLAMA_NUM_PARALLEL"] == "1"
+    assert g["OLLAMA_ENV"]["OLLAMA_CONTEXT_LENGTH"] == "32768" and g["RUST_TOOLCHAIN"] == "1.97.0"
+    assert "ollama_server.log" in src and "ollama\", \"ps\"" in src and '"shift"' not in src
+    assert re.search(r"CODE_COMMIT = \"([0-9a-f]{40}|SET_AT_PIN)\"", src)
+    assert not re.search(r"print\([^\n]*github_token", src)
+
+
+def test_env_check_cell():
+    p = os.path.join(ROOT, "kaggle/noanchor_env_check_cell.py")
+    src, g = open(p).read(), _consts(p)
+    assert g["RUST_TOOLCHAIN"] == _consts(os.path.join(ROOT, "kaggle/noanchor_phase_b_resmoke_cell.py"))[
+        "RUST_TOOLCHAIN"]
+    assert g["PYTHON_PINNED"] == "3.12.13" and g["UV_PINNED"] == "0.13.10"
+    assert g["RESULTS_PATH"].endswith("phase_b/env_check") and g["N_BUGFIX"] == 125
+    assert "harness.experiments.r4.noanchor.env_check" in src and "nvidia-smi" not in src
+    assert not re.search(r"print\([^\n]*github_token", src)

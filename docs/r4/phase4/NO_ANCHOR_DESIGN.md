@@ -2209,3 +2209,60 @@ How each unresolved refactor run failed:
 - `derived_checks.py`'s move check requires the function at the exact `new_file`.
 - Option (a) therefore needs both the hidden tests' imports *and* that check retargeted.
 - No harness creates or cleans temporary test files.
+
+### 16.12 Phase B v2: the fixes, their local verification, and the two cells (user, 2026-12-25)
+
+**Decisions:**
+- **Drop the edit nudge.** V3's own evidence: change the sample, do not add text.
+- **Build the CPU environment check of all 125 bug-fix tasks first.**
+- **Then implement** the reuse / new table of §16.11, Move Option (a), and the 16-run re-smoke.
+- **Unchanged:** r3, `src/prism`, the frozen R4 records, `tasks_bugfix_v1.json`, and temperature 0.2.
+
+**Fixes** (`phase_b.run(..., v2=True)` / `--v2`, the same in both arms; code in the no-anchor modules only):
+
+| Fix | Where | What |
+|---|---|---|
+| Window ceiling | `arms.install(v2=True)` | The loop's window rule trims at **28,672** estimated tokens. Ollama's `num_ctx` stays 32,768. That is ≈27.8K real tokens at the p90 tokenizer ratio, 30.5K at the worst |
+| Truncation guard | `v2.guarded_chat_class` | Reuses M1's **95 % shortfall rule** (server count ÷ the harness's count of the rendered prompt, tool block included). A `prompt_eval_count` above **30,720** raises; the run ends as a model error, failing checks 1 and 3 loudly. `"shift"` is not set (it is unverified against prompt caching) |
+| Ollama log | re-smoke cell | Ollama's server log is saved as `ollama_server.log`, as Phase 1f did; the audit fails check 3 on any `truncating input prompt`. `ollama ps` is recorded after load |
+| Cycle trigger | `v2.CycleDetector` | Wraps the V3 breaker's `stuck()` / `executed()` / `edited()` and `_break_loop` on the instance. A read covered by an earlier read of the same file, or a repeated search / lookup, within the last **24** executed calls since the last applied edit is stuck. V3 Step 1 then re-samples (new seed, 0.7 / 0.85 / 1.0), and its `judge` rejects candidates that are themselves in the cycle. No prompt text is added. Logged per trigger: turn, call, distance, whether the match was past compaction's 6-output window, and the outcome (re-sampled / fell back) |
+| Scratch tests | `arms.SCRATCH_NOTE`, `is_scratch`, `v2.remove_scratch` | One shared system-prompt line. `test_scratch_*.py` files are ignored by U's gateway, the done gate and the final-tree record, and removed before review and scoring |
+| Move Option (a) | `v2.retarget_move` | Moved into a module the run **created** → the hidden patch's added lines (only) and `derived.new_file` point at it. A move into an existing module, or no move, is never retargeted |
+| Check 2 | `smoke_audit --v2` | Every tool executes cleanly when called (no unknown tool, no tool that ended the run); usage reported |
+| Check 4 | `smoke_audit` | Refined: a name in a harness text is not a leak if the agent typed it, or an earlier tool answer showed it, after the agent's first applied edit. Hidden-test names are never exempt. The original rule is logged alongside |
+| Pass bar | `smoke_audit --v2` | All six checks; ≤ 4 / 16 zero-edit runs; ≤ 8 / 16 turn-cap runs; zero truncation, shortfall or > 30,720 prompts. Cycle-trigger and scratch-test counts are reported per arm |
+| Rust | both cells | rustup-init (sha-checked against its published sha256), `--profile minimal --default-toolchain 1.97.0`, on every run's PATH; version, install time and disk are recorded |
+
+**Local verification (0 GPU):**
+- **Move Option (a), on the 4 finished smoke move runs.** Final trees rebuilt from their final-state records; all hashes
+  check. Retargeted:
+  - `bd-move-05` (both arms): 0 / 18 → **18 / 18** hidden tests;
+  - `bd-move-07` (both arms): 0 / 5 → **5 / 5**;
+  - the derived move check passes in all 4.
+  - Files: `phase_b/v2_verify/moves.json`.
+- **Scratch tests, through the agent's real `edit_file` and `run_tests`, on pydantic-ai, cattrs, litestar and sqlglot
+  start states with their real environments.**
+  - Each scratch test runs ("1 passed").
+  - The done gate's changed files, the final-tree definition changes, the review's source files and the grading diff
+    (`file_f1`) are all empty.
+  - The file is gone before scoring.
+  - All 15 repositories have a top-level `tests/` at every start state.
+  - Files: `phase_b/v2_verify/scratch.jsonl`.
+- **Environment check, locally:** cattrs and pendulum (with Rust) set up and pass their visible tests (pendulum in
+  28 s).
+- **Tests:** `tests/test_noanchor_v2.py`, 21 tests:
+  - the window and prompt;
+  - the cycle trigger (a 16-window sweep is caught on its second pass; edits reset it; judged candidates);
+  - the guard;
+  - Move Option (a) and its refusals;
+  - scratch exclusions;
+  - both arms end to end with `v2=True`;
+  - the v2 audit (a log truncation and the bar fail);
+  - the refined leak rule on the real smoke;
+  - both cells' pins.
+- The 181 no-anchor and related tests pass. r3, `src/prism`, the frozen R4 records and `tasks_bugfix_v1.json` are
+  unchanged.
+
+**Order of the Kaggle runs:**
+1. `kaggle/noanchor_env_check_cell.py` (CPU, all 125 bug-fix tasks).
+2. `kaggle/noanchor_phase_b_resmoke_cell.py` (GPU, 16 runs, seed 910, `phase_b/smoke2/`).
