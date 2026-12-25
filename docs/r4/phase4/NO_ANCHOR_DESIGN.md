@@ -2552,3 +2552,85 @@ Before choosing between the refactor tasks and a stronger model or prompt setup,
     - a pilot needs a native-tools client (r3 `loop.OllamaChat` has the mode) plus the guard and the scratch line on it;
     - about 1–2 days, then 6–8 bug-fix tasks × 2 arms.
   - **Pilot GPU:** about 2–4 h with qwen3.8 (devstral-like speed); about 1 h with ornith.
+
+### 16.17 Refactor generator inventory (user, 2026-12-25; CPU only; `refactor_inventory.py`; `reports/task_general/phase4/noanchor/refactor_inventory/`)
+
+**Decisions (user):**
+- Bug-fix v2 is dropped as the main outcome.
+- The stronger-model bug-fix pilot is skipped.
+- Refactors are expanded as the primary benchmark.
+- v1, `r3`, `src/prism` and `tasks_bugfix_v1.json` stay untouched.
+- The pivot itself is recorded once N is locked.
+
+**Method.**
+- **Revisions:** one per repository, each one the frozen v1 set already uses:
+  - v1's refactor revisions for arrow, cattrs, packaging, pendulum, rich and sqlglot;
+  - the R4 phase-2 derivation revisions for aiohttp, fastmcp, instructor, litestar, pydantic, pydantic-ai, scrapy and
+    werkzeug;
+  - marshmallow's latest bug-fix parent.
+- **Generators:** R4's own, unchanged: `derive_scout` and `derive_tasks.ranked` / `build` (rename, signature, move);
+  `hidden_scout` and `hidden_tasks.build` (hidden rename).
+- **Delete:** the mined pool filtered to the 15 repositories, minus v1's commits; then `gate_families --family delete`
+  and `breadth/delete_tasks`.
+- **Environment:** every environment ran on the pinned CPython 3.12.13 (uv 0.13.10). pendulum built with cargo 1.97.0.
+- **Caps:** validation tried the best-ranked 3 candidates per family and repository. The delete gate stopped after 40
+  attempts, at most 3 per repository.
+- **Caller files:** the non-test files that use the target.
+
+**Static pool** (v1's 27 targets excluded):
+
+| Family | Pool | Pilot / held-out repositories | 1 caller file | 2–4 | 5+ |
+|---|---|---|---|---|---|
+| rename (plain) | 1,323 | 655 / 668 | 273 | 831 | 219 |
+| signature | 271 | 118 / 153 | 65 | 152 | 54 |
+| move | 64 | 21 / 43 | 13 | 39 | 12 |
+| hidden rename | 218 | 111 / 107 | 111 | 92 | 15 |
+| delete | 196 | 49 / 147 | 56 (and 45 with none) | 50 | 45 |
+
+**Test-verified** (`validated_<repo>.jsonl`, `delete_tasks.json`):
+
+| Family | Passed / tried | Yield | Caller files of those passed (1 / 2–4 / 5+) |
+|---|---|---|---|
+| rename | 15 / 48 | 31 % | 2 / 10 / 3 |
+| signature | 10 / 44 | 23 % | 1 / 6 / 3 |
+| move | 10 / 24 | 42 % | 1 / 6 / 3 |
+| hidden rename | 13 / 35 | 37 % | 6 / 7 / 0 |
+| delete | 17 / 40 gated, 17 / 17 built | 43 % | 3 / 7 / 2 (5 with none) |
+
+- **Unique new targets:** 60, that is 43 derived (5 targets passed in two families) and 17 delete.
+- **Pilot / held-out:**
+  - derived: 21 / 27;
+  - delete: 6 / 11 (sqlglot 3, marshmallow 2 and aiohttp 1 are pilot; the rest held-out).
+- **Rejections:**
+  - most often a method on a class with an outside base, or "no rewritable signature";
+  - for hidden rename, PRISM's places differing from jedi's;
+  - for noisy names, a gold change that breaks the tests. arrow's `date`, `timestamp` and `tzinfo` collide with
+    `datetime`; the ranking tries the noisiest names first.
+
+**Runtimes.**
+- No chosen revision needs Python 3.11.
+- pendulum needs Rust, built with the pinned cargo 1.97.0.
+
+**Move Option (a)** (`move_retarget.json`):
+- Compatible for 58 of the 64 move candidates. `v2.module_of` equals the import path for `src/` and flat layouts.
+- Not for pydantic-ai's 6. Their nested `pydantic_ai_slim/pydantic_ai/` layout imports as `pydantic_ai.*`, so
+  `module_of` would need the import root. 2 of the 10 validated moves are pydantic-ai.
+
+**Before a v2 build:**
+- New moves and hidden renames must use `rederive.py`'s non-revealing destination and name.
+- New delete ids must not reuse v1's `bd-delete-NN`.
+- One built delete is the commit of bug-fix task `bf-instructor-e9d5b84c`.
+- Two revisions (litestar `d6e5c785`, pydantic `a656b75d`) and the 17 delete parents are new start states for the
+  dense index.
+
+**Full `tests/` suite (the 30-minute "hang"):** no single test hangs.
+- Per file with a 180 s cap (under CPU load from this inventory), 12 PRISM-pipeline files hit the cap while still
+  passing tests:
+  - `test_causal_path`, `test_feature_masks_cache_parity`, `test_fuzzy_seed_suggestion`;
+  - `test_index_cache_consistency`, `test_index_cache_decorated_parity`;
+  - `test_nlq_p0`, `test_nlq_p1`;
+  - `test_prism_selection_regressions`, `test_query_to_evidence`, `test_task_reachability`;
+  - `test_two_pass_benchmark`, `test_two_pass_engine`.
+- The other 302 files take 3,203 s in total.
+- `test_debug_logger.py` fails as before: `prism.mcp.server` has no `upstream_callers_by_hop`, in frozen `src/prism`.
+- The no-anchor tests (124) pass in about 20 s. The guard patch touches none of the slow files.

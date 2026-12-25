@@ -577,3 +577,21 @@ def test_guard_replay_on_smoke_logs():
         pytest.skip("smoke logs not present")
     out = guard_replay.replay(d)
     assert out["pass"] and len(out["killed_runs"]) == 4
+
+
+def test_refactor_inventory_bins_and_table():
+    """§16.17: caller bins and the per-family table (validated subset)."""
+    from harness.experiments.r4.noanchor import refactor_inventory as RI
+    assert [RI.caller_bin(n) for n in (0, 1, 2, 4, 5, 9)] == ["0", "1", "2-4", "2-4", "5+", "5+"]
+    assert len(RI.PILOT) == 9 and len(RI.HELD_OUT) == 6 and not set(RI.PILOT) & set(RI.HELD_OUT)
+    rows = [{"repo": "cattrs", "family": "move", "qname": "a", "callers": 3},
+            {"repo": "fastmcp", "family": "move", "qname": "b", "callers": 1}]
+    t = RI.table(rows, {("cattrs", "move", "a")})
+    assert t["move"]["pilot"] == {"2-4": 1} and t["move"]["held_out"] == {}
+
+
+def test_module_of_vs_import_root():
+    """§16.17: Move Option (a)'s module_of matches the import path for src/ and flat layouts, not nested ones."""
+    assert V.module_of("src/cattrs/relocated_ops.py") == "cattrs.relocated_ops"
+    assert V.module_of("rich/relocated_ops.py") == "rich.relocated_ops"
+    assert V.module_of("pydantic_ai_slim/pydantic_ai/relocated_ops.py") != "pydantic_ai.relocated_ops"   # known gap
