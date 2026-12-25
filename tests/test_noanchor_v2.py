@@ -122,8 +122,19 @@ def _guarded(monkeypatch, server_tokens):
 def test_truncation_guard(monkeypatch):
     msgs = [{"role": "system", "content": "s"}, {"role": "user", "content": "hi"}]
     assert _guarded(monkeypatch, 1040)(msgs, 1)["prompt_tokens"] == 1040          # a normal 1.04 ratio
-    with pytest.raises(V.PromptShortfall):
-        _guarded(monkeypatch, 900)(msgs, 1)                                        # below 95 % of what was sent
+    g = _guarded(monkeypatch, 930)                                                 # §16.16: 0.93 at 1,000 tokens is
+    assert g(msgs, 1)["prompt_tokens"] == 930 and g.stats["shortfall_ungated"] == 1  # no cut: counted, not raised
+    g = _guarded(monkeypatch, 16390)
+    g.count = lambda text: 33500                                                   # an over-long prompt cut to ~16.4K
+    with pytest.raises(V.PromptShortfall, match="estimate 33500"):
+        g(msgs, 1)
+    g = _guarded(monkeypatch, 16390)
+    g.count, g.prev_pt = (lambda text: 19000), 29000                               # estimate too low, but a sudden
+    with pytest.raises(V.PromptShortfall, match="fell 29000 -> 16390"):           # drop into the cut band
+        g(msgs, 1)
+    g = _guarded(monkeypatch, 16390)
+    g.count, g.prev_pt = (lambda text: 19000), 17000                               # no sudden drop: not a cut
+    assert g(msgs, 1)["prompt_tokens"] == 16390
     g = _guarded(monkeypatch, 30721)
     g.count = None
     with pytest.raises(V.PromptOverflow):
@@ -555,3 +566,14 @@ def test_resmoke_cell_runs_stage_1_first():
     g = _consts(os.path.join(ROOT, "kaggle/noanchor_phase_b_resmoke_cell.py"))
     assert g["ENV2_PATH"].endswith("phase_b/env_check2") and g["RESULTS_PATH"].endswith("phase_b/smoke2")
     assert g["PYTHON_311"] == "3.11.18" and "fastmcp" in g["REPO_URLS"]
+
+
+def test_guard_replay_on_smoke_logs():
+    """§16.16: the gated guard clears the 4 re-smoke runs the ungated one killed and still raises on synthetic cuts."""
+    import os
+    from harness.experiments.r4.noanchor import guard_replay
+    d = "reports/task_general/phase4/noanchor/phase_b"
+    if not os.path.isdir(os.path.join(d, "smoke2")):
+        pytest.skip("smoke logs not present")
+    out = guard_replay.replay(d)
+    assert out["pass"] and len(out["killed_runs"]) == 4

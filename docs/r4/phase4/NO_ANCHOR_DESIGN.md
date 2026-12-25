@@ -2428,3 +2428,127 @@ The combined cell (stage 1 + stage 2) is pinned at `ce9aa33f`.
 - **Scratch tests:** used in 6 runs (16 `run_tests` calls). The 2 calls that tried `cd /tmp && python -c …` were refused
   by the path guard.
 - **Reading:** this is the model's convergence under blind bug-fix prompts, not a harness defect left to fix.
+
+### 16.16 Guard fix and the 0-GPU decision audit (user, 2026-12-25; `v2.py`, `guard_replay.py`, `decision_audit.py`)
+
+**Decisions (user):** hold the sweep; the guard fix is approved; Option 3 (a descriptive bug-fix sweep) is dropped.
+Before choosing between the refactor tasks and a stronger model or prompt setup, run a 0-GPU check.
+
+**The guard fix (`v2.cut_suspected`).**
+- **Unchanged:** a run still fails on `prompt_eval_count > 30,720`, and on "truncating input prompt" in Ollama's saved
+  server log.
+- **Changed:** the 95 % shortfall rule now applies only where a `num_ctx/2` cut is possible:
+  - the estimate is ≥ 20,000 tokens; or
+  - the server count fell by ≥ 2,048 since the previous call, to within 600 of 16,386
+    (`32768 − (32768 − 4)/2`).
+- **Elsewhere:** a low ratio is counted (`prompt_guard.shortfall_ungated`), not raised.
+- **Replay (`v2_verify/guard_gate.json`, `tests/test_noanchor_v2.py`):**
+  - The 4 killed re-smoke runs (ratio 0.93–0.95 at 5,072–6,640 tokens) pass the gated guard.
+  - Synthetic cuts still raise: estimate 33,500 → 16,390; and estimate 19,000 with 29,000 → 16,400.
+  - A normal ratio at 24,000 tokens does not raise.
+  - Over all 2,111 logged calls of both smokes, the size gate would have opened on 33 calls (largest server count
+    28,360). The drop band was hit 3 times, all by legitimate compaction drops; with a normal ratio these do not raise.
+
+**1. Bug-fix runs (smoke 14 + re-smoke 16; `v2_verify/decision_audit.json`).**
+- **Gold file / function read:** a `read_file` span, as shown, overlapping the gold function's lines in the start state.
+- **Applied edit:** as in `smoke_audit`, scratch tests excluded.
+
+| Per arm (15 runs each) | BASE_IDE | PRISM_GW_U |
+|---|---|---|
+| Read a gold source file | 10 | 11 |
+| Read a gold function's lines | 9 | 8 |
+| Median turn of that first read | 7 | 2 |
+| Any applied edit / an edit to a gold file | 3 / 3 | 7 / 4 |
+| Resolved | 0 | 0 |
+| `semantic_search` calls (runs using it) | 15 (15) | 17 (15) |
+| `lexical_search` (BM25) | 0 | 0 |
+| `find_references` (IDE only) | 0 | — |
+| `prism_find_references` / `prism_change_context` (U only) | — | 6 / 6 (4 runs each) |
+| `grep` / `read_file` | 214 / 483 | 217 / 412 |
+
+- **Discovery is not the main bottleneck.** About half the runs (17 / 30) read the gold function's lines, yet none
+  resolved.
+- **The reference tools are almost unused.** IDE never called `find_references`, BM25 was never called, and U used
+  its PRISM tools in 4 of 15 runs.
+- **The 9 stalled re-smoke runs** (zero applied edits on the 14 shared tasks; 4 of them guard-killed):
+  - 232 `read_file` calls; 27 re-read lines an earlier read had shown, and 24 of those 27 were past the 6-output
+    compaction window. 6 of the 9 runs did this at least once.
+  - So compaction re-reads exist, but are 10 % of reads. The stalls are mostly new reading and grep: pydantic-ai U made
+    54 greps and 3 reads.
+
+**2. The shape of the 125 bug-fix fixes** (upstream `parent..commit`; tests, docs and changelogs left out; `shape`).
+
+| Shape | Tasks |
+|---|---|
+| One function in one file | 51 |
+| Several functions, one file | 36 |
+| Several source files | 38 (2 files 23, 3+ files 15) |
+| A function's signature changed | 20 |
+| A changed signature or a removed function used from another source file (cross-file contract) | 9 |
+
+- **Single-file with no cross-file contract: 85 / 125 (68 %).**
+- **Multi-file or a contract: 40 (32 %).** Of these, 9 (7 %) are tasks where references to a changed definition must
+  be followed.
+- **The 8 smoke tasks:** 7 single-file; aiohttp is the only multi-file task with a contract.
+
+**3. Cost (the cell's wall seconds per run, `pilot_runs.jsonl`).**
+- **Re-smoke:**
+  - 826 s mean over all 16 runs (the audit's 830 / 821 are per-arm means), median 690;
+  - **983 s mean without the 4 killed runs** (median 861). The killed runs stopped early (211–413 s).
+  - So a full bug-fix run costs about 980 s, and the 69.7 GPU-h projection was about 19 % low.
+- **First smoke:** bug-fix 629 s mean (14 runs); **refactor 427 s mean, 358 median (16 runs)**. By arm: IDE 378 s,
+  U 476 s.
+- **27 refactor tasks:**
+  - 6.6 GPU-h per seed (both arms, family-weighted);
+  - about 8.4 GPU-h with v2's +30 % (re-smoke vs smoke bug-fix);
+  - **3 seeds: 20–26 GPU-h; 5 seeds: 33–43 GPU-h,** plus about 0.5 h set-up per session.
+- **First-smoke refactor outcome, with Move Option (a):**
+  - IDE 3 / 8, U 4 / 8;
+  - 1 discordant task (bd-delete-08, U);
+  - 12.5 % discordance, in line with R4's 13 %.
+
+**4. Power on the refactor tasks** (`docs/r4/phase3/power.py` `simulate`; α 0.05; ICC 0.44 for several seeds).
+- Each cell gives the primary task-level sign-flip test, then the naive pair McNemar in brackets.
+- The naive McNemar is valid only for 1 seed; with clustered seeds it is anti-conservative.
+- "Winner's share" is the share of discordant pairs that go to the winning arm.
+
+| Tasks × seeds | Discordance | Winner's share 75 % | 85 % | 100 % |
+|---|---|---|---|---|
+| 27 × 1 | 13 % | 0.02 | 0.05 | 0.13 |
+| 27 × 1 | 25 % | 0.13 | 0.28 | 0.71 |
+| 27 × 3 | 13 % | 0.13 (0.34) | 0.25 (0.54) | 0.63 (0.90) |
+| 27 × 3 | 20 % | 0.24 (0.47) | 0.49 (0.72) | 0.95 |
+| 27 × 3 | 25 % | 0.33 (0.56) | 0.61 (0.82) | 0.99 |
+| 27 × 5 | 20 % | 0.31 (0.62) | 0.59 (0.87) | 0.99 |
+| 54 × 3 | 20 % | 0.51 | 0.85 | 1.00 |
+| 80 × 3 | 13 % | 0.49 | 0.83 | 1.00 |
+
+- **27 tasks are powered only for an effect where almost every discordant pair goes one way.** R4's anchored study had
+  9 of 12 (75 %) one way.
+- **About 54 tasks × 3 seeds** reach 0.85 at 20 % discordance with an 85 % share.
+
+**5. Adding refactor tasks vs a model pilot.**
+- **More refactor tasks:**
+  - **How they are made:**
+    - rename, signature and move tasks are derived mechanically by `derive_tasks.py`, with no model, from
+      definitions used from 3+ files, and each is validated in its repository's tests;
+    - delete tasks come from the mined pool: `candidates_delete.json` has 397 candidates.
+  - **Then:** blind prompts by the same Kaggle prompt pipeline. That is a new frozen set; v1 is untouched.
+  - **Cost:**
+    - GPU, for the prompts: about 25–60 s per task, plus a Pass 2; about 1 h for 30–50 tasks;
+    - GPU, for the new start states: the dense index;
+    - CPU: isolation and the environment check, as for v1.
+  - **Estimate:** 2–3 days of prep and 2–3 GPU-h.
+- **A stronger model:**
+  - **Measured on this rig** (`r4/MODEL_CAPABILITY_TEST.md` §9–10, Ollama 0.34.0, 2× T4): all four candidates fit at a
+    16K prompt.
+    - `qwen3.8:27b` (think off) passed the tool-loop check like devstral. Hybrid attention gives it a small KV cache;
+      it generates 11.3 tok/s.
+    - `ornith:35b` passed only with native tool calling, at 54.6 tok/s.
+    - `qwen3-coder:30b` stalled with no edit (protocol).
+  - **Harness work:**
+    - the raw client is devstral-specific (`mistral_raw`), and the window estimate and guard assume devstral's
+      template;
+    - a pilot needs a native-tools client (r3 `loop.OllamaChat` has the mode) plus the guard and the scratch line on it;
+    - about 1–2 days, then 6–8 bug-fix tasks × 2 arms.
+  - **Pilot GPU:** about 2–4 h with qwen3.8 (devstral-like speed); about 1 h with ornith.

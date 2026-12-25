@@ -9,9 +9,13 @@ no-anchor modules (r3, `src/prism` and the frozen records are untouched; tempera
   on the instance, so it decides both when V3 re-samples and which re-sampled candidates are accepted (`judge`). No
   text is added to the agent's prompt (V3's rule: "do not add text; change the sample").
 - `GuardedRawChat`: r3's raw Ollama client with M1's truncation guard (`harness/pipeline.py`
-  `server_prompt_shortfall`): a call whose server prompt count is below 95 % of the harness's own count of the rendered
-  prompt (Ollama 0.34.0 cuts an over-long prompt to about num_ctx/2 tokens, `llm/llama_server.go`), or above
-  `PROMPT_HARD_MAX`, raises: the run ends as a model error (check 1 and check 3 fail loudly).
+  `server_prompt_shortfall`): a call whose server prompt count is above `PROMPT_HARD_MAX`, or below 95 % of the
+  harness's own count of the rendered prompt *where a cut is possible* (`cut_suspected`), raises: the run ends as a
+  model error (check 1 and check 3 fail loudly). Ollama 0.34.0 cuts a prompt only when it exceeds num_ctx - 1 tokens,
+  and then to num_ctx - (num_ctx - num_keep)/2 = 16,386 (`llm/llama_server.go`). §16.16: the ungated 95 % rule killed
+  4 re-smoke runs at 5-7K tokens, where devstral legitimately counts 0.93-0.95 of the Qwen estimate; the rule now
+  applies only when the estimate is >= `CUT_POSSIBLE_EST`, or the server count fell suddenly into the band around
+  16,386. Low ratios outside the gate are counted (`stats["shortfall_ungated"]`), not raised.
 - `retarget_move`: Move Option (a). The blind prompts of the 8 move tasks do not name the destination module, which
   the hidden tests import from (`<pkg>.relocated_ops` / `shared_ops`). If the agent moved the target into a module it
   created, the hidden patch's added lines and the derived move check are pointed at that module before scoring.
@@ -30,6 +34,11 @@ CYCLE_WINDOW = 24
 KEEP_RECENT = 6                    # r3 compaction's whole outputs (`compaction.KEEP_RECENT`): older ones are summarised
 PROMPT_HARD_MAX = 30720
 SHORTFALL_RATIO = 0.95             # M1's rule
+OLLAMA_NUM_CTX, OLLAMA_NUM_KEEP = 32768, 4
+CUT_TARGET = OLLAMA_NUM_CTX - (OLLAMA_NUM_CTX - OLLAMA_NUM_KEEP) // 2    # 16,386: what a cut prompt is reduced to
+CUT_BAND = 600                     # server counts within this of CUT_TARGET look like a cut
+CUT_DROP = 2048                    # ... when they also fell at least this much since the previous call
+CUT_POSSIBLE_EST = 20000           # estimates at or above this could exceed num_ctx on the server (max ratio seen 1.19)
 EDIT_TOOLS = ("edit_file", "edit_lines")
 LOOKUP_TOOLS = ("grep", "lexical_search", "semantic_search", "workspace_symbol", "outline", "ast_search",
                 "find_references", "prism_find_references", "prism_change_context", "go_to_definition", "hover",
@@ -137,6 +146,15 @@ class PromptShortfall(RuntimeError):
     pass
 
 
+def cut_suspected(pt: int, est: int, prev_pt: int | None) -> str | None:
+    """Why the shortfall rule applies to this call (None: no cut is possible, so a low ratio is not a cut)."""
+    if est >= CUT_POSSIBLE_EST:
+        return f"estimate {est} >= {CUT_POSSIBLE_EST}"
+    if prev_pt is not None and abs(pt - CUT_TARGET) <= CUT_BAND and prev_pt - pt >= CUT_DROP:
+        return f"server count fell {prev_pt} -> {pt}, near the num_ctx/2 cut ({CUT_TARGET})"
+    return None
+
+
 def guarded_chat_class():
     from harness.experiments.r3.mistral_raw import OllamaRawChat, render
 
@@ -146,7 +164,9 @@ def guarded_chat_class():
         def __init__(self, *a, count=None, **kw):
             super().__init__(*a, **kw)
             self.count = count
-            self.stats = {"calls": 0, "max_prompt": 0, "min_ratio": None}
+            self.prev_pt = None
+            self.stats = {"calls": 0, "max_prompt": 0, "min_ratio": None, "shortfall_ungated": 0,
+                          "gated_calls": 0}
 
         def __call__(self, messages, seed, temperature=None, exclude_tools=None):
             r = super().__call__(messages, seed, temperature=temperature, exclude_tools=exclude_tools)
@@ -155,6 +175,7 @@ def guarded_chat_class():
             self.stats["max_prompt"] = max(self.stats["max_prompt"], pt)
             if pt > PROMPT_HARD_MAX:
                 raise PromptOverflow(f"prompt_eval_count {pt} > {PROMPT_HARD_MAX}")
+            prev, self.prev_pt = self.prev_pt, (pt or self.prev_pt)
             if self.count is not None and pt:
                 shown = self.tools if not exclude_tools else [t for t in self.tools
                                                               if t["function"]["name"] not in exclude_tools]
@@ -163,9 +184,14 @@ def guarded_chat_class():
                 if ratio is not None:
                     m = self.stats["min_ratio"]
                     self.stats["min_ratio"] = round(ratio if m is None else min(m, ratio), 4)
+                    why = cut_suspected(pt, est, prev)
+                    self.stats["gated_calls"] += why is not None
                     if ratio < SHORTFALL_RATIO:
-                        raise PromptShortfall(f"the server counted {pt} prompt tokens, {ratio:.2f} of the "
-                                              f"{est} sent: Ollama cut the prompt")
+                        if why is None:
+                            self.stats["shortfall_ungated"] += 1
+                        else:
+                            raise PromptShortfall(f"the server counted {pt} prompt tokens, {ratio:.2f} of the "
+                                                  f"{est} sent ({why}): Ollama cut the prompt")
             return r
     return GuardedRawChat
 
