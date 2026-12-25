@@ -35,8 +35,8 @@ import urllib.request
 
 # ---------- Config (pinned) ----------
 BRANCH = "feature/option3-contract-axis"
-CODE_COMMIT = "b11d427d62d8af84147594c5e4731ccb584e4f1b"
-CODE_TREES = {"src": "04b21cd5fd068cba284d58bd480be254005eac65", "harness": "8d9826f4eea348f171ba2b6a7f984cab7eaa0cc4"}
+CODE_COMMIT = "54e3378d4f1c3734c67447e7782cff8375c50d0a"
+CODE_TREES = {"src": "04b21cd5fd068cba284d58bd480be254005eac65", "harness": "26cb2f684bebaa4ce7552a64f9b2f572abd1da6f"}
 REPO_URL = "https://github.com/rohith-hash-stack/SCE.git"
 EXPECTED_GITHUB_USER = "rohith-hash-stack"
 HARNESS_VERSION = "3"

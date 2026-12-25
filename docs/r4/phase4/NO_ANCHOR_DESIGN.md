@@ -2331,3 +2331,5 @@ the `run_tests` warning and at the gate verdict.
 - `kaggle/noanchor_env_recheck_cell.py`: CPU, the 15 tasks. Its report joins them with the first check's 110 ready rows.
 - `kaggle/noanchor_phase_b_resmoke_cell.py`: rebuilt with the filter pre-step and `--expected-dir`. It reads nothing
   from the env-check folders.
+
+Both cells are pinned at `54e3378d`: run the re-check, then the re-smoke.
