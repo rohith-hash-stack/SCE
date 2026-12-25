@@ -1,4 +1,15 @@
 # ============================================================
+# STAGE 1 + STAGE 2 IN ONE EXECUTION (NO_ANCHOR_DESIGN.md §16.14; user, 2026-12-25: "merge the 15-task env_recheck into
+# the top of the re-smoke cell so I can run both in one Kaggle execution"):
+#   Stage 1 (CPU, before Ollama or the model is downloaded): the 15-task environment re-check of
+#     kaggle/noanchor_env_recheck_cell.py (harness/experiments/r4/noanchor/env_recheck.py), with the pinned Rust 1.97.0,
+#     uv 0.13.10, CPython 3.12.13 and CPython 3.11.18 (the three 3.11 tasks). Fail-fast: any unexpected failure stops
+#     the cell; the only accepted exception is bf-litestar-90f5e710's pre-existing baseline failure (14/15 clean,
+#     joining to 124/125). Its results are pushed to phase_b/env_check2/ (ENV_CHECK.md, recheck_verdict.json) before
+#     Stage 2 starts. On a rerun, a completed env_check2/ on GitHub skips Stage 1.
+#   Stage 2 (GPU): the 16-run re-smoke below, into phase_b/smoke2/ (SMOKE_AUDIT.md); its pass bar is unchanged.
+# Settings: Accelerator GPU T4 x2, Internet ON, secret GITHUB_TOKEN, input dataset noanchor-index-jina-v2.
+# ============================================================
 # NO-ANCHOR PHASE B RE-SMOKE, v2 FIXES (docs/r4/phase4/NO_ANCHOR_DESIGN.md §16.12; approved by the user 2026-12-25:
 # "Implement the reuse/new table ..., Move Option (a), and the 16-run re-smoke cell (8 smoke bug-fix tasks incl.
 # pendulum x 2 arms, seed 910, new output folder)"). Run it AFTER kaggle/noanchor_env_check_cell.py (CPU) passes.
@@ -73,7 +84,7 @@ EXPECT_VECTORS = 281819
 REPO_URLS = {
     "aiohttp": "https://github.com/aio-libs/aiohttp.git", "arrow": "https://github.com/arrow-py/arrow.git",
     "cattrs": "https://github.com/python-attrs/cattrs.git", "instructor": "https://github.com/567-labs/instructor.git",
-    "litestar": "https://github.com/litestar-org/litestar.git",
+    "litestar": "https://github.com/litestar-org/litestar.git", "fastmcp": "https://github.com/jlowin/fastmcp.git",
     "packaging": "https://github.com/pypa/packaging.git", "pendulum": "https://github.com/sdispater/pendulum.git",
     "pydantic-ai": "https://github.com/pydantic/pydantic-ai.git", "rich": "https://github.com/Textualize/rich.git",
     "scrapy": "https://github.com/scrapy/scrapy.git", "sqlglot": "https://github.com/tobymao/sqlglot.git",
@@ -91,6 +102,9 @@ RESULTS_PATH = "reports/task_general/phase4/noanchor/phase_b/smoke2"
 BIG = "/tmp/nbsmoke2"
 CACHE = f"{BIG}/cache"
 PY_DIR = f"{BIG}/python"
+PY311_DIR = f"{BIG}/python311"
+PYTHON_311 = "3.11.18"
+ENV2_PATH = "reports/task_general/phase4/noanchor/phase_b/env_check2"
 CLONES = f"{BIG}/repos"
 ENC_DIR = f"{BIG}/encoder"
 CELL_START = time.time()
@@ -101,7 +115,7 @@ CONFIG = {"code": CODE_COMMIT, "trees": CODE_TREES, "harness_version": HARNESS_V
           "ollama": OLLAMA_VERSION, "ollama_env": OLLAMA_ENV, "num_ctx": NUM_CTX, "turn_cap": TURN_CAP,
           "budget_tokens": BUDGET_TOKENS, "run_flags": RUN_FLAGS, "python": PYTHON_PINNED, "uv": UV_PINNED,
           "encoder": ENCODER_REPO, "encoder_revision": MODEL_REV, "index": [EXPECT_STATES, EXPECT_VECTORS],
-          "rust": RUST_TOOLCHAIN}
+          "rust": RUST_TOOLCHAIN, "python_311": PYTHON_311}
 CONFIG_SHA = hashlib.sha256(json.dumps(CONFIG, sort_keys=True).encode()).hexdigest()
 print("=" * 64)
 print(f"NO-ANCHOR PHASE B RE-SMOKE (v2): {len(SMOKE_IDS)} tasks x {len(ARMS)} arms, seed {SEED} -> {RESULTS_PATH}")
@@ -264,6 +278,58 @@ def install_rust():
 CARGO_BIN, RUST_INFO = install_rust()
 child_env["PATH"] = CARGO_BIN + os.pathsep + child_env["PATH"]
 print(f"[ok] Rust {RUST_INFO}", flush=True)
+
+# ---------- STAGE 1: the 15-task CPU re-check (§16.14), before Ollama or the model ----------
+from harness.experiments.r4.noanchor import env_recheck as RC  # noqa: E402
+from harness.experiments.r4.noanchor import kaggle_push as KP  # noqa: E402
+from harness.experiments.r4.noanchor import pyruntime311  # noqa: E402
+from harness.experiments.r4.noanchor.phase_b import phase_b_tasks  # noqa: E402
+
+ENV2 = os.path.join(SCE_DIR, ENV2_PATH)
+if KP.restore_dir(SCE_DIR, BRANCH, ENV2_PATH, GIT_ENV):
+    print(f"[resume] restored {ENV2_PATH}", flush=True)
+if RC.completed(ENV2):
+    print("[stage 1] the 15-task re-check is already complete on GitHub: skipped", flush=True)
+else:
+    if pyruntime311.PYTHON != PYTHON_311:
+        stop(f"pyruntime311 pins {pyruntime311.PYTHON}, the cell {PYTHON_311}")
+    os.makedirs(ENV2, exist_ok=True)
+    try:
+        PY311 = pyruntime311.prepare(PY311_DIR, child_env)
+    except RuntimeError as exc:
+        PY311 = {"ok": False, "problems": [str(exc)]}
+    json.dump(PY311, open(os.path.join(ENV2, "python_runtime_311.json"), "w"), indent=1)
+    json.dump(RUST_INFO, open(os.path.join(ENV2, "rust.json"), "w"), indent=1)
+    if not PY311.get("ok"):
+        KP.push_dir(SCE_DIR, PUSH_WT, BRANCH, ENV2, ENV2_PATH, f"noanchor env re-check: STOPPED (Python 3.11) @ "
+                    f"{CODE_COMMIT[:8]}", GIT_ENV)
+        stop(f"stage 1: the Python 3.11 runtime check failed: {PY311.get('problems')}")
+    RC_TASKS = [t for t in phase_b_tasks() if t["id"] in RC.RECHECK_IDS]
+    os.makedirs(CLONES, exist_ok=True)
+    for name in sorted({t["repo"] for t in RC_TASKS}):
+        path = os.path.join(CLONES, name)
+        if not os.path.isdir(f"{path}/.git"):
+            run(["git", "clone", "-q", REPO_URLS[name], path], check=True, env=GIT_ENV)
+        need = {t["parent"] for t in RC_TASKS if t["repo"] == name}
+        if any(run(["git", "-C", path, "cat-file", "-e", c + "^{commit}"], check=False).returncode for c in need):
+            run(["git", "-C", path, "fetch", "-q", "origin"], check=True, env=GIT_ENV)
+    t_rc = time.time()
+    try:
+        VERDICT = RC.run(ENV2, RC_TASKS, CLONES, f"{CACHE}/py", child_env, PY311_DIR,
+                         os.path.join(SCE_DIR, RC.FIRST_ROWS), SCE_DIR, log=lambda m: print(m, flush=True),
+                         extra={"code": CODE_COMMIT, "rust": RUST_INFO, "python_311": PY311.get("python_version")})
+    except RC.RecheckFailed as exc:
+        KP.push_dir(SCE_DIR, PUSH_WT, BRANCH, ENV2, ENV2_PATH, f"noanchor env re-check: STOPPED @ {CODE_COMMIT[:8]}",
+                    GIT_ENV)
+        stop(f"stage 1 (the 15-task re-check) failed: {exc}")
+    VERDICT["seconds"] = round(time.time() - t_rc, 1)
+    json.dump(VERDICT, open(os.path.join(ENV2, RC.VERDICT), "w"), indent=1)
+    if not KP.push_dir(SCE_DIR, PUSH_WT, BRANCH, ENV2, ENV2_PATH,
+                       f"noanchor env re-check: {VERDICT['clean']}/15 clean, {VERDICT['joined_ready']}/"
+                       f"{VERDICT['joined_tasks']} ready @ {CODE_COMMIT[:8]}", GIT_ENV):
+        stop("stage 1: env_check2 could not be pushed")
+    print(open(os.path.join(ENV2, "ENV_CHECK.md")).read()[:6000], flush=True)
+print("[stage 1] done; stage 2: the 16-run re-smoke", flush=True)
 
 TOK_DIR = f"{WORK}/qwen-tokenizer"
 TOKENIZER = f"{TOK_DIR}/package/models/tokenizer.json"

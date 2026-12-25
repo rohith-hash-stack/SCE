@@ -428,3 +428,130 @@ def test_recheck_cell_and_resmoke_pre_step():
     r = open(os.path.join(ROOT, "kaggle/noanchor_phase_b_resmoke_cell.py")).read()
     assert '*RUN_FLAGS, "--expected-dir", EXP_DIR' in r and "harness.experiments.r4.noanchor.env_check" in r
     assert "env_check/" not in r.replace("env_check.py", "")        # Step 2 reads nothing from the env-check folders
+
+
+# ------------------------------------------------------------------------------------------------ §16.14: one execution
+def _rc_tasks():
+    from harness.experiments.r4.noanchor import env_recheck as RC
+    return [t for t in B.phase_b_tasks() if t["id"] in RC.RECHECK_IDS]
+
+
+def _row(tid, **kw):
+    from harness.experiments.r4.noanchor.pyruntime311 import TASKS_311
+    r = {"id": tid, "repo": "r", "ok": True, "setup_ok": True, "visible_ok": True, "visible_files": [],
+         "python": "3.11" if tid in TASKS_311 else "3.12", "dropped_present_failing": [], "expected_filter": {}}
+    r.update(kw)
+    return r
+
+
+LIT = "bf-litestar-90f5e710"
+LIT_ROW = dict(ok=False, visible_ok=False, dropped_present_failing=[
+    {"file": "tests/unit/test_testing/test_test_client.py", "status": "failed",
+     "id": "tests.unit.test_testing.test_test_client::test_client_warns_not_initialized_async"}],
+    visible_files=[{"file": "tests/unit/test_testing/test_test_client.py", "parsed": True, "failed": 17}])
+
+
+def _fake(rows_by_id, calls):
+    def check_one(task, env, rows, expected):
+        calls.append((task["id"], env.get("UV_PYTHON_INSTALL_DIR")))
+        with open(rows, "a") as fh:
+            fh.write(json.dumps(rows_by_id[task["id"]]) + "\n")
+    return check_one
+
+
+def _first_rows(tmp_path):
+    from harness.experiments.r4.noanchor import env_recheck as RC
+    return os.path.join(ROOT, RC.FIRST_ROWS)
+
+
+def test_stage1_fail_fast_stops_at_the_first_unexpected_failure(tmp_path):
+    from harness.experiments.r4.noanchor import env_recheck as RC
+    tasks = _rc_tasks()
+    order = sorted(RC.RECHECK_IDS, key=lambda i: ({t["id"]: t for t in tasks}[i]["repo"], i))
+    rows = {i: _row(i) for i in order}
+    rows[LIT] = _row(LIT, **LIT_ROW)
+    bad = order[4]
+    rows[bad] = _row(bad, ok=False, setup_ok=False, setup_error="SetupError: install failed")
+    calls = []
+    with pytest.raises(RC.RecheckFailed, match=bad):
+        RC.run(str(tmp_path / "e2"), tasks, "c", "k", {"UV_PYTHON_INSTALL_DIR": "/py312"}, "/py311",
+               _first_rows(tmp_path), ROOT, check_one=_fake(rows, calls), log=lambda m: None)
+    assert [c[0] for c in calls] == order[:5]                                   # nothing after the failure ran
+    assert not os.path.exists(tmp_path / "e2" / RC.VERDICT)
+    # an unexpected second failure in litestar's own file is not the documented exception
+    two = dict(LIT_ROW, dropped_present_failing=LIT_ROW["dropped_present_failing"] + [
+        {"file": "x.py", "id": "x::y", "status": "failed"}])
+    assert RC.judge(_row(LIT, **two)) == (False, None) and RC.judge(_row(LIT, **LIT_ROW)) == (True, LIT)
+    assert RC.judge(_row("bf-rich-5a999f49", python="3.12")) == (False, None)       # a 3.11 task on 3.12: refused
+
+
+def test_stage1_completes_routes_python_311_and_resumes(tmp_path):
+    from harness.experiments.r4.noanchor import env_recheck as RC
+    tasks = _rc_tasks()
+    rows = {i: _row(i) for i in RC.RECHECK_IDS}
+    rows[LIT] = _row(LIT, **LIT_ROW)
+    out = tmp_path / "e2"
+    out.mkdir()
+    keep = sorted(RC.RECHECK_IDS)[:3]                                            # a stopped earlier attempt
+    with open(out / "rows.jsonl", "w") as fh:
+        for i in keep:
+            fh.write(json.dumps(rows[i]) + "\n")
+        fh.write(json.dumps(_row("bf-scrapy-0778a741", ok=False, setup_ok=False)) + "\n")   # its failure: re-run
+    calls = []
+    v = RC.run(str(out), tasks, "c", "k", {"UV_PYTHON_INSTALL_DIR": "/py312"}, "/py311", _first_rows(tmp_path), ROOT,
+               check_one=_fake(rows, calls), log=lambda m: None)
+    assert not set(keep) & {c[0] for c in calls} and "bf-scrapy-0778a741" in {c[0] for c in calls}
+    assert {c[0]: c[1] for c in calls}["bf-werkzeug-eef696b1"] == "/py311"
+    assert {c[0]: c[1] for c in calls}["bf-sqlglot-0c79658d"] == "/py312"
+    assert (v["clean"], v["joined_ready"], v["joined_tasks"], v["exceptions"]) == (14, 124, 125, [LIT])
+    assert v["litestar_baseline_failure"]["confirmed"] and v["litestar_baseline_failure"]["status_at_start"] == ["failed"]
+    assert RC.completed(str(out)) and os.path.exists(out / "ENV_CHECK.md")
+    again = RC.run(str(out), tasks, "c", "k", {}, "/py311", _first_rows(tmp_path), ROOT,
+                   check_one=lambda *a: pytest.fail("a completed stage 1 must be skipped"), log=lambda m: None)
+    assert again["joined_ready"] == 124
+
+
+def test_both_output_folders_push_separately_and_restore(tmp_path):
+    from harness.experiments.r4.noanchor import env_recheck as RC
+    from harness.experiments.r4.noanchor import kaggle_push as KP
+    remote, sce, wt = tmp_path / "remote.git", tmp_path / "SCE", tmp_path / "wt"
+    run = lambda *a, cwd=None: subprocess.run(["git", *a], cwd=cwd, check=True, capture_output=True)  # noqa: E731
+    run("init", "-q", "--bare", str(remote))
+    run("clone", "-q", str(remote), str(sce))
+    (sce / "README").write_text("x")
+    run("add", ".", cwd=sce)
+    run("-c", "user.email=x@y", "-c", "user.name=x", "commit", "-qm", "1", cwd=sce)
+    run("push", "-q", "origin", "HEAD:feat", cwd=sce)
+    run("fetch", "-q", "origin", "feat", cwd=sce)
+    run("worktree", "add", "-q", "--detach", str(wt), "origin/feat", cwd=sce)
+    e2, s2 = "reports/x/env_check2", "reports/x/smoke2"
+    (sce / e2).mkdir(parents=True)
+    (sce / e2 / "ENV_CHECK.md").write_text("# 124 / 125")
+    json.dump({"complete": True, "ok": True}, open(sce / e2 / RC.VERDICT, "w"))
+    assert KP.push_dir(str(sce), str(wt), "feat", str(sce / e2), e2, "stage 1", log=lambda m: None)
+    (sce / s2).mkdir(parents=True)
+    (sce / s2 / "SMOKE_AUDIT.md").write_text("# audit")
+    assert KP.push_dir(str(sce), str(wt), "feat", str(sce / s2), s2, "stage 2", log=lambda m: None)
+    tip = subprocess.run(["git", "--git-dir", str(remote), "ls-tree", "-r", "--name-only", "feat"], capture_output=True,
+                         text=True).stdout.split()
+    assert f"{e2}/ENV_CHECK.md" in tip and f"{e2}/{RC.VERDICT}" in tip and f"{s2}/SMOKE_AUDIT.md" in tip
+    log = subprocess.run(["git", "--git-dir", str(remote), "log", "--format=%s", "feat"], capture_output=True,
+                         text=True).stdout.split("\n")
+    assert log[:2] == ["stage 2", "stage 1"]                                     # env_check2 pushed first
+    shutil_rm = __import__("shutil").rmtree
+    shutil_rm(sce / "reports")
+    assert KP.restore_dir(str(sce), "feat", e2) and RC.completed(str(sce / e2))       # the resume skip, from GitHub
+    assert not KP.restore_dir(str(sce), "feat", "reports/x/none")
+
+
+def test_resmoke_cell_runs_stage_1_first():
+    s = open(os.path.join(ROOT, "kaggle/noanchor_phase_b_resmoke_cell.py")).read()
+    order = [s.index("CARGO_BIN, RUST_INFO = install_rust()"), s.index("RC.run(ENV2"),
+             s.index('f"noanchor env re-check: {VERDICT'), s.index("TOKENIZER_URL, f"), s.index("hf_hub_download("),
+             s.index("ollama-linux-amd64"), s.index('"ollama", "pull"'), s.index('noanchor.phase_b", tid')]
+    assert order == sorted(order)
+    assert "if RC.completed(ENV2):" in s and "KP.restore_dir(SCE_DIR, BRANCH, ENV2_PATH" in s
+    assert 'stop(f"stage 1 (the 15-task re-check) failed: {exc}")' in s
+    g = _consts(os.path.join(ROOT, "kaggle/noanchor_phase_b_resmoke_cell.py"))
+    assert g["ENV2_PATH"].endswith("phase_b/env_check2") and g["RESULTS_PATH"].endswith("phase_b/smoke2")
+    assert g["PYTHON_311"] == "3.11.18" and "fastmcp" in g["REPO_URLS"]

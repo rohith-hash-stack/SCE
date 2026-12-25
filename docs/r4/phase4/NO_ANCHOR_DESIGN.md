@@ -2327,9 +2327,56 @@ the `run_tests` warning and at the gate verdict.
   the start but **fails** there, as on Kaggle, with 17 other tests of the same file. The filter drops it from the gate
   (status `failed`) in both arms. The check reports it rather than calling it clean.
 
+**`bf-litestar-90f5e710`: a pre-existing baseline failure.**
+- `test_client_warns_not_initialized_async` fails in the **unmodified start state**, before any agent edit.
+- Seen three times:
+  - in the first Kaggle check, with 17 failures in its file;
+  - in the local re-check;
+  - in the local stage-1 run (`v2_verify/stage1_local/recheck_verdict.json`): `status_at_start: failed`, 17 other
+    failures in the file.
+- It is the only accepted exception. On Kaggle, `env_check2/recheck_verdict.json` records the confirmation
+  (`litestar_baseline_failure.confirmed`).
+- Stage 1 stops the cell if it fails in any other way, or if anything else fails.
+- **Confirmed on Kaggle once `env_check2` completes.**
+
 **Cells:**
 - `kaggle/noanchor_env_recheck_cell.py`: CPU, the 15 tasks. Its report joins them with the first check's 110 ready rows.
 - `kaggle/noanchor_phase_b_resmoke_cell.py`: rebuilt with the filter pre-step and `--expected-dir`. It reads nothing
   from the env-check folders.
 
 Both cells are pinned at `54e3378d`: run the re-check, then the re-smoke.
+
+### 16.14 Stage 1 + stage 2 in one Kaggle execution (user, 2026-12-25)
+
+`kaggle/noanchor_phase_b_resmoke_cell.py` now runs both stages.
+
+**Stage 1 (CPU)**, before the tokenizer, the index, Ollama or the model:
+- **The check:** the 15-task environment re-check (`noanchor/env_recheck.py`; the same checks as
+  `kaggle/noanchor_env_recheck_cell.py`), with the pinned Rust 1.97.0, uv 0.13.10, CPython 3.12.13 and CPython 3.11.18
+  (the three 3.11 tasks).
+- **Fail-fast:** each task is judged as soon as it is checked.
+  - Accepted: set-up succeeded, every expected file ran, no expected test that exists at the start fails, and a 3.11
+    task ran on 3.11.
+  - The only accepted exception: litestar's baseline failure, and only if it is that task's sole present-and-failing
+    test.
+  - Anything else stops the cell at once. `env_check2/` is pushed with the rows so far, and nothing GPU-side starts.
+- **The totals must be 14 / 15, joining to 124 / 125.** 15 / 15 and 125 / 125 are accepted only if litestar passes too.
+- **`env_check2/` is pushed as soon as stage 1 ends,** before stage 2 starts: `ENV_CHECK.md`, `recheck_verdict.json`,
+  `rows.jsonl`, `rows_125.jsonl`, `expected/`, `rust.json`, `python_runtime_311.json`.
+- **Resume:**
+  - The cell restores `env_check2/` from GitHub first. A completed verdict skips stage 1.
+  - A partial one keeps its accepted rows and re-runs the rest, including any row that had failed.
+
+**Stage 2 (GPU):** the 16-run re-smoke, unchanged, into `smoke2/` (`SMOKE_AUDIT.md`). Its pass bar is unchanged.
+
+**Local verification** (`tests/test_noanchor_v2.py`; `v2_verify/stage1_local/`):
+- **Fail-fast:** an unexpected set-up failure in the 5th task stops the stage. Nothing after it runs, and no verdict is
+  written. A second failing test in litestar's file, or a 3.11 task on 3.12, is refused.
+- **Resume:** pre-seeded accepted rows are not re-run; a failed row is. A completed verdict skips the whole stage.
+- **Both output folders** pushed separately to a local bare remote (`kaggle_push.push_dir`): `env_check2/` first, then
+  `smoke2/`. `restore_dir` brings `env_check2/` back, and `completed()` then skips stage 1.
+- **The cell's order, checked in the source:** Rust → stage 1 → push `env_check2/` → tokenizer → index → Ollama → model
+  → runs.
+- **Stage 1 for real on all 15 tasks locally** (uv 0.13.10, the 3.12.13 and 3.11.18 folders): 14 / 15 clean plus the
+  litestar exception, joining to **124 / 125**. The three 3.11 tasks ran on 3.11. A second call skipped the completed
+  stage.
