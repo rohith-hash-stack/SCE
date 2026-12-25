@@ -2380,3 +2380,5 @@ Both cells are pinned at `54e3378d`: run the re-check, then the re-smoke.
 - **Stage 1 for real on all 15 tasks locally** (uv 0.13.10, the 3.12.13 and 3.11.18 folders): 14 / 15 clean plus the
   litestar exception, joining to **124 / 125**. The three 3.11 tasks ran on 3.11. A second call skipped the completed
   stage.
+
+The combined cell (stage 1 + stage 2) is pinned at `ce9aa33f`.
