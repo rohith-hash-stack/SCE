@@ -110,6 +110,34 @@ def _repo_functions() -> dict[str, int]:
     return {r: v["functions_per_state_median"] for r, v in json.load(open(SCOPE))["per_repo"].items()}
 
 
+def start_expected(task: dict, env, work: str) -> dict:
+    """Phase B v2 (§16.13): the expected pass-to-pass tests intersected with the tests that ran and passed on this
+    machine at the start state (each expected file run once). Never replaced wholesale: only tests of the prepared set
+    are kept. Dropped tests are listed with their status (`missing`: absent at the start, e.g. a test or parameter case
+    the withheld test edits add; `failed` etc.: present but not passing here)."""
+    from harness.experiments.r3.runner import id_status
+    before = task.get("visible_start_pass") or {}
+    after, dropped, files = {}, [], []
+    for f, ids in sorted(before.items()):
+        r = env.run_test(f) if os.path.isfile(os.path.join(work, f)) else {"parsed": False}
+        tests = r.get("tests") or {}
+        st = {i: id_status(tests, i, work) for i in ids}
+        keep = [i for i in ids if st[i] == "passed"]
+        if keep:
+            after[f] = keep
+        dropped += [{"file": f, "id": i, "status": st[i]} for i in ids if st[i] != "passed"]
+        files.append({"file": f, "parsed": bool(r.get("parsed")), "passed": r.get("passed"), "failed": r.get("failed")})
+    return {"task": task["id"], "before": sum(map(len, before.values())), "after": sum(map(len, after.values())),
+            "expected": after, "dropped": dropped, "files": files}
+
+
+def apply_expected(task: dict, filt: dict) -> dict:
+    """The task with `visible_start_pass` = the prepared set intersected with `filt["expected"]` (a subset, always)."""
+    keep = {f: [i for i in ids if i in set((filt.get("expected") or {}).get(f, []))]
+            for f, ids in (task.get("visible_start_pass") or {}).items()}
+    return dict(task, visible_start_pass={f: ids for f, ids in keep.items() if ids})
+
+
 def smoke_tasks(tasks: list[dict] | None = None) -> list[dict]:
     """The smoke test / pilot (§16.6, §16.8): 8 bug-fix tasks, one per repository, by a seeded draw, and 2 tasks of each
     refactor family, all A1-scored, so that every tool path and every gateway family is exercised.
@@ -298,10 +326,13 @@ def run(task: dict, arm: str, seed: int, clone: str, out: str, cache: str, model
         encoder=None, score_run: bool = True, record_full: bool = False, hygiene: bool = False,
         compact: bool = False, feedback: bool = False, guards: bool = False, edit_fix: bool = False,
         record_final: bool = False, harness_version: int = 3, line_edit: bool | None = None,
-        loop_mask: bool = False, env_factory=None, record_outputs: bool = False, v2: bool = False) -> dict:
+        loop_mask: bool = False, env_factory=None, record_outputs: bool = False, v2: bool = False,
+        expected_dir: str | None = None) -> dict:
     """r3's `run_task` (`harness/experiments/r3/runner.py`) for BASE_IDE and PRISM_GW_U: the same stages, records and
     scoring; the arm decides only its reference tool(s) and PRISM_GW_U's gateway (the discovery tools are identical).
     `env_factory(clone, rev, work, cache)`: the test environment (default r3's `make_env`).
+    `expected_dir` (v2, §16.13): `<task id>.json` written once per task before both arms (`env_check`'s pre-step,
+    `start_expected`); without it, the filter is computed in this run and flagged `in_run`.
     `v2` (Phase B v2, §16.12; both arms): the window ceiling and the scratch-test line (`arms.install(v2=True)`), the
     cycle trigger on V3's loop breaker (`v2.CycleDetector`), scratch tests removed before review and scoring, and Move
     Option (a) at scoring (`v2.retarget_move`). The truncation guard is the model client's (`v2.guarded_chat_class`).
@@ -345,6 +376,15 @@ def run(task: dict, arm: str, seed: int, clone: str, out: str, cache: str, model
         env.setup()
         if hv.timeout_feedback:
             env.timeout_feedback = True
+        efilter = None
+        if v2 and task.get("visible_start_pass"):
+            stage = "expected tests"
+            pre = os.path.join(expected_dir, task["id"] + ".json") if expected_dir else None
+            if pre and os.path.exists(pre):
+                efilter = dict(json.load(open(pre)), source="pre-step")
+            else:
+                efilter = dict(start_expected(task, env, work), source="in_run")
+            task = apply_expected(task, efilter)
         stage = "index"
         wi = WorkingIndex(work, shadow, incremental=True, lazy_tags=True)       # both arms: arm R's index settings
         R.apply_patch(work, task.get("after_index_patch"))
@@ -401,6 +441,8 @@ def run(task: dict, arm: str, seed: int, clone: str, out: str, cache: str, model
                 cycles = CycleDetector(agent)
             summary = agent.run(out)
             result = dict(summary)
+            if efilter is not None:
+                result["expected_filter"] = {k: efilter[k] for k in ("source", "before", "after", "dropped")}
             if cycles is not None:
                 result["cycle"] = cycles.record()
             if getattr(model, "stats", None) is not None:
@@ -497,6 +539,7 @@ def main(argv=None) -> int:
     p.add_argument("--loop-mask", choices=("on", "off"), default="off")
     p.add_argument("--v2", action="store_true", help="Phase B v2 (§16.12): window ceiling, scratch tests, cycle trigger, "
                    "truncation guard, Move Option (a)")
+    p.add_argument("--expected-dir", help="v2: the per-task expected-test filters written before both arms")
     p.add_argument("--record-outputs", action="store_true",
                    help="the smoke test: whole tool answers, harness texts, final definition changes, dense latency")
     a = p.parse_args(argv)
@@ -528,7 +571,7 @@ def main(argv=None) -> int:
     res = run(task, a.arm, a.seed, os.path.abspath(a.clone), a.out, a.cache, chat, a.turn_cap, index_dir=a.index_dir,
               encoder=enc, hygiene=a.phase1, compact=a.phase1, feedback=a.feedback, guards=a.guards,
               edit_fix=a.edit_fix, record_final=a.record_final, harness_version=a.harness_version,
-              loop_mask=a.loop_mask == "on", record_outputs=a.record_outputs, v2=a.v2)
+              loop_mask=a.loop_mask == "on", record_outputs=a.record_outputs, v2=a.v2, expected_dir=a.expected_dir)
     print(json.dumps({k: res.get(k) for k in ("run", "turns", "end", "used_tokens", "outcome")}, default=str))
     return 0
 

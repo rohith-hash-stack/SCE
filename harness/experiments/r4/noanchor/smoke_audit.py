@@ -103,7 +103,20 @@ def _said(rec: dict) -> str:
 
 
 # ------------------------------------------------------------------------------------------------ one run
-def analyze(run: dict, task: dict, iso: dict | None) -> dict:
+def absent_ids(res: dict, extra: list[str] | None = None) -> list[str]:
+    """§16.13: expected tests absent at the start (the v2 filter's `missing` drops, or `extra` for runs without it):
+    the strings that may never be shown, each test's full id and, for a parametrised one, its `name[case]`."""
+    ids = [d["id"] for d in (res.get("expected_filter") or {}).get("dropped", []) if d.get("status") == "missing"]
+    out = []
+    for i in ids + list(extra or []):
+        out.append(i)
+        last = re.split(r"::|\.(?=test)", i)[-1]
+        if "[" in last:
+            out.append(last)
+    return sorted(set(out))
+
+
+def analyze(run: dict, task: dict, iso: dict | None, extra_hidden: list[str] | None = None) -> dict:
     res, log = run["res"] or {}, run["log"]
     calls = [r for r in log if r.get("tool")]
     out = {"run": run["run"], "task": run["task"], "arm": run["arm"], "family": task["noanchor"]["family"],
@@ -145,6 +158,9 @@ def analyze(run: dict, task: dict, iso: dict | None) -> dict:
     shown = [(r["turn"], r["tool"], _text(r)) for r in calls] + [(h["turn"], h["source"], h["text"]) for h in htexts]
     hidden_hits = sorted({(t, src, n) for t, src, txt in shown for n in hidden if _word(n, txt)})
     named = sorted({r["turn"] for r in calls for n in hidden if _word(n, _said(r))})   # reported, not a failure
+    # §16.13: expected tests (and parameter cases) absent at the start, matched as plain strings
+    absent = absent_ids(res, extra_hidden)
+    hidden_hits += sorted({(t, src, n) for t, src, txt in shown for n in absent if n in txt})
     names = {_short(g) for g in (iso.get("anchors") or [])}
     if task.get("anchor_qname"):
         names.add(_short(task["anchor_qname"]))
@@ -283,7 +299,8 @@ def analyze(run: dict, task: dict, iso: dict | None) -> dict:
 
 
 # ------------------------------------------------------------------------------------------------ the report
-def audit(out_dir: str, tasks: list[dict], seed: int, arms=ARMS, write: bool = True, v2: bool = False) -> dict:
+def audit(out_dir: str, tasks: list[dict], seed: int, arms=ARMS, write: bool = True, v2: bool = False,
+          extra_hidden: dict[str, list[str]] | None = None) -> dict:
     """`v2` (Phase B v2, §16.12): check 2 = every tool executes cleanly (no unknown tool, no tool that ended the run),
     with usage reported; check 3 adds the truncation guards (no prompt above PROMPT_HARD_MAX, no guard error, no
     `truncating input prompt` in the saved Ollama log); check 4 decides on the refined rule (the original is logged);
@@ -294,7 +311,8 @@ def audit(out_dir: str, tasks: list[dict], seed: int, arms=ARMS, write: bool = T
     runs = [r for r in load(out_dir) if r["task"] in by_id and r["seed"] == seed]
     planned = {f"{t}__{a}__{seed}" for t in by_id for a in arms}
     done = {r["run"] for r in runs if r["res"] is not None}
-    rows = [analyze(r, by_id[r["task"]], iso.get(r["task"])) for r in runs if r["res"] is not None]
+    rows = [analyze(r, by_id[r["task"]], iso.get(r["task"]), (extra_hidden or {}).get(r["task"]))
+            for r in runs if r["res"] is not None]
     pilot = {}
     p = os.path.join(out_dir, "pilot_runs.jsonl")
     if os.path.exists(p):
@@ -442,12 +460,26 @@ def audit(out_dir: str, tasks: list[dict], seed: int, arms=ARMS, write: bool = T
                         "cycle_fallback": sum(x.get("fallback", 0) + x.get("cap", 0) for x in c),
                         "cycle_edit_within_5": sum(x.get("edit_within_5", 0) for x in c),
                         "move_retargets": [r["v2"]["move_retarget"] for r in ar if r["v2"]["move_retarget"]]}
+        filt = {}                                     # §16.13: one filter per task, identical across the arms
+        for r in runs:
+            ef = (r["res"] or {}).get("expected_filter")
+            if ef is not None:
+                filt.setdefault(r["task"], []).append(
+                    (r["arm"], ef.get("source"), ef.get("before"), ef.get("after"),
+                     tuple(sorted(d["id"] for d in ef.get("dropped", [])))))
+        v2rep["expected_filter"] = {
+            t: {"sources": sorted({x[1] for x in v}), "before": v[0][2], "after": v[0][3],
+                "dropped": list(v[0][4]), "identical_across_arms": len({x[2:] for x in v}) == 1}
+            for t, v in sorted(filt.items())}
+        v2rep["expected_filter_mismatch"] = [t for t, v in v2rep["expected_filter"].items()
+                                             if not v["identical_across_arms"]]
         n = len(rows)
-        zero = sum(v["zero_edit_runs"] for v in v2rep.values())
-        cap = sum(v["turn_cap_runs"] for v in v2rep.values())
+        zero = sum(v["zero_edit_runs"] for v in v2rep.values() if isinstance(v, dict) and "zero_edit_runs" in v)
+        cap = sum(v["turn_cap_runs"] for v in v2rep.values() if isinstance(v, dict) and "turn_cap_runs" in v)
         v2rep["bar"] = {"zero_edit_runs": zero, "zero_edit_max": BAR_ZERO_EDIT, "turn_cap_runs": cap,
                         "turn_cap_max": BAR_TURN_CAP, "runs": n,
-                        "pass": zero <= BAR_ZERO_EDIT and cap <= BAR_TURN_CAP}
+                        "expected_filter_identical": not v2rep["expected_filter_mismatch"],
+                        "pass": zero <= BAR_ZERO_EDIT and cap <= BAR_TURN_CAP and not v2rep["expected_filter_mismatch"]}
     rep = {"seed": seed, "runs": len(rows), "checks": checks, "v2": v2rep,
            "pass": all(c["pass"] for c in checks.values()) and (v2rep is None or v2rep["bar"]["pass"]),
            "resources": res_mem, "dense": dense, "tool_latency": lsp,
@@ -503,15 +535,20 @@ def markdown(rep: dict) -> str:
         b = rep["v2"]["bar"]
         L += ["", f"## Re-smoke bar: **{'PASS' if b['pass'] else 'FAIL'}**", "",
               f"- zero-edit runs {b['zero_edit_runs']} / {b['runs']} (at most {b['zero_edit_max']})",
-              f"- turn-cap runs {b['turn_cap_runs']} / {b['runs']} (at most {b['turn_cap_max']})", "",
+              f"- turn-cap runs {b['turn_cap_runs']} / {b['runs']} (at most {b['turn_cap_max']})",
+              f"- expected-test filter identical across the arms: {b.get('expected_filter_identical')}", "",
               "| Arm | zero-edit | turn cap | scratch files | scratch test runs | cycle fired | on compacted read "
               "| re-sampled | fell back | edit within 5 turns |", "|---|---|---|---|---|---|---|---|---|---|"]
         for a, v in rep["v2"].items():
-            if a == "bar":
+            if a not in ARMS:
                 continue
             L.append(f"| {a} | {v['zero_edit_runs']} | {v['turn_cap_runs']} | {v['scratch_created']} | "
                      f"{v['scratch_runs']} | {v['cycle_fired']} | {v['cycle_on_compacted']} | {v['cycle_step1']} | "
                      f"{v['cycle_fallback']} | {v['cycle_edit_within_5']} |")
+        L += ["", "### Expected-test filter (one per task; dropped = absent at the start, or failing here)", ""]
+        for t, v in (rep["v2"].get("expected_filter") or {}).items():
+            L.append(f"- `{t}` ({', '.join(v['sources'])}): {v['before']} -> {v['after']}; dropped {v['dropped'][:4]}"
+                     + ("" if v["identical_across_arms"] else " **DIFFERS BETWEEN THE ARMS**"))
     m = rep["move_audit"]
     L += ["", "## Resources", "", "```", json.dumps(rep["resources"], indent=1), "```", "", "## Dense search", "",
           "```", json.dumps(rep["dense"], indent=1), "```", "", "## Tool latency (s)", "", "```",

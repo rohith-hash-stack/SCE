@@ -273,7 +273,7 @@ def test_v2_audit_fails_on_truncation_in_the_ollama_log_and_on_the_bar(tmp_path)
     rep = SA.audit(str(tmp_path), tasks, 910, write=False, v2=True)
     assert rep["checks"]["3_context"]["ollama_log_truncations"] == 1 and not rep["checks"]["3_context"]["pass"]
     assert rep["v2"]["bar"] == {"zero_edit_runs": 10, "zero_edit_max": 4, "turn_cap_runs": 10, "turn_cap_max": 8,
-                                "runs": 10, "pass": False}
+                                "runs": 10, "expected_filter_identical": True, "pass": False}
     assert not rep["pass"]
 
 
@@ -319,3 +319,112 @@ def test_env_check_cell():
     assert g["RESULTS_PATH"].endswith("phase_b/env_check") and g["N_BUGFIX"] == 125
     assert "harness.experiments.r4.noanchor.env_check" in src and "nvidia-smi" not in src
     assert not re.search(r"print\([^\n]*github_token", src)
+
+
+# ------------------------------------------------------------------------------------------------ §16.13
+class _StatusEnv:
+    """run_test answers from a fixed table: {file: {test id: status}}."""
+
+    def __init__(self, table):
+        self.table = table
+
+    def run_test(self, f):
+        t = self.table.get(f)
+        return {"parsed": t is not None, "tests": t or {}, "passed": sum(v == "passed" for v in (t or {}).values()),
+                "failed": sum(v == "failed" for v in (t or {}).values())}
+
+
+def test_start_expected_only_intersects_and_logs_every_drop(tmp_path):
+    (tmp_path / "t.py").write_text("")
+    task = {"id": "x", "visible_start_pass": {"t.py": ["a::ok", "a::case[new]", "a::bad"], "gone.py": ["g::x"]}}
+    env = _StatusEnv({"t.py": {"a::ok": "passed", "a::bad": "failed", "a::extra": "passed"}})
+    f = B.start_expected(task, env, str(tmp_path))
+    assert f["before"] == 4 and f["after"] == 1 and f["expected"] == {"t.py": ["a::ok"]}       # never adds a::extra
+    assert sorted((d["id"], d["status"]) for d in f["dropped"]) == [("a::bad", "failed"), ("a::case[new]", "missing"),
+                                                                     ("g::x", "missing")]
+    t2 = B.apply_expected(task, f)
+    assert t2["visible_start_pass"] == {"t.py": ["a::ok"]} and task["visible_start_pass"]["t.py"][1] == "a::case[new]"
+    assert B.apply_expected(task, {"expected": {"t.py": ["a::ok", "zzz"]}})["visible_start_pass"] == {"t.py": ["a::ok"]}
+
+
+def test_absent_ids_feed_the_leak_check():
+    res = {"expected_filter": {"dropped": [
+        {"id": "tests.test_r.TestP::test_v[===x , != 1.0]", "status": "missing"},
+        {"id": "tests.test_r.TestP::test_failing", "status": "failed"}]}}
+    assert SA.absent_ids(res) == ["test_v[===x , != 1.0]", "tests.test_r.TestP::test_v[===x , != 1.0]"]
+    assert SA.absent_ids({}, ["m.T::test_new"]) == ["m.T::test_new"]                   # a plain one: its full id only
+
+
+def test_widened_leak_check_catches_the_first_smokes_packaging_rejection():
+    rows = {json.loads(x)["id"]: json.loads(x) for x in open(os.path.join(
+        ROOT, "reports/task_general/phase4/noanchor/phase_b/env_check/rows.jsonl"))}
+    extra = {i: [t for f in r.get("visible_files", []) if f["failed"] == 0 for t in f["expected_not_passing"]]
+             for i, r in rows.items()}
+    rep = SA.audit(os.path.join(ROOT, "reports/task_general/phase4/noanchor/phase_b/smoke"), B.smoke_tasks(), 910,
+                   write=False, extra_hidden=extra)
+    fail = {r["run"]: r for r in rep["checks"]["4_leaks"]["runs_failing"]}
+    assert set(fail) == {"bf-packaging-5a7d3386__PRISM_GW_U__910"}
+    hits = fail["bf-packaging-5a7d3386__PRISM_GW_U__910"]["hidden_hits"]
+    assert {h[1] for h in hits} >= {"run_tests", "done"}                            # the warning and the gate verdict
+    assert all("test_nonempty_arbitrary_version[===arbitrarystring , != 1.0]" in h[2] for h in hits)
+
+
+def test_the_filter_clears_the_packaging_leak_on_its_real_start_state():
+    v = json.load(open(os.path.join(ROOT, "reports/task_general/phase4/noanchor/phase_b/v2_verify/"
+                                          "expected_filter_packaging.json")))
+    assert v["before_patch"]["gate_names_case"] and v["before_patch"]["run_tests_names_case"]
+    assert not v["before_patch"]["gate_accepted"]
+    assert v["after_patch"]["gate_accepted"] and not v["after_patch"]["gate_names_case"]
+    assert not v["after_patch"]["run_tests_names_case"]
+    assert (v["filter"]["before"], v["filter"]["after"]) == (1487, 1486)
+    assert [d["status"] for d in v["filter"]["dropped"]] == ["missing"]
+
+
+@pytest.mark.parametrize("arm", AR.ARMS)
+def test_v2_run_reads_the_pre_step_filter_or_flags_its_own(repo, tmp_path, arm):  # noqa: F811
+    clones, idx, rev = repo
+    for pre in (True, False):
+        out = tmp_path / f"out{pre}"
+        out.mkdir()
+        (tmp_path / "cache").mkdir(exist_ok=True)
+        task = {"id": "t1", "repo": "tiny", "parent": rev, "family": "rename_hidden", "prompt": "p", "visible_tests": [],
+                "explicit_tools": False, "noanchor": {"family": "rename_hidden"},
+                "visible_start_pass": {"tests/test_x.py": ["tests.test_x::test_old", "tests.test_x::test_new[a]"]}}
+        exp = tmp_path / "expected"
+        if pre:
+            exp.mkdir(exist_ok=True)
+            json.dump({"task": "t1", "before": 2, "after": 1, "expected": {"tests/test_x.py": ["tests.test_x::test_old"]},
+                       "dropped": [{"file": "tests/test_x.py", "id": "tests.test_x::test_new[a]", "status": "missing"}]},
+                      open(exp / "t1.json", "w"))
+        res = B.run(task, arm, 910, str(clones / "tiny"), str(out), str(tmp_path / "cache"), Script([("done", {})]), 3,
+                    index_dir=str(idx), encoder=Fake(), score_run=False, feedback=True, guards=True,
+                    harness_version=3, env_factory=FakeEnv, v2=True, expected_dir=str(exp) if pre else None)
+        ef = res["expected_filter"]
+        assert ef["source"] == ("pre-step" if pre else "in_run")
+        assert ef["after"] == (1 if pre else 0) and ef["before"] == 2
+
+
+def test_python_311_routing_is_only_for_the_three_tasks():
+    from harness.experiments.r4.noanchor import pyruntime311 as P
+    assert P.PYTHON == "3.11.18" and set(P.TASKS_311) == {"bf-rich-5a999f49", "bf-rich-f7aa3fb7", "bf-werkzeug-eef696b1"}
+    env = {"UV_PYTHON_INSTALL_DIR": "/py312", "X": "1"}
+    assert P.env_for("bf-cattrs-4c20ab73", env, "/py311") is env
+    assert P.env_for("bf-rich-5a999f49", env, "/py311")["UV_PYTHON_INSTALL_DIR"] == "/py311"
+    with pytest.raises(RuntimeError):
+        P.env_for("bf-werkzeug-eef696b1", env, None)
+    T = {t["id"]: t for t in B.phase_b_tasks()}
+    assert [i for i, t in T.items() if (t.get("env") or {}).get("python_version") == "3.11"] == list(P.TASKS_311) or \
+        sorted(i for i, t in T.items() if (t.get("env") or {}).get("python_version") == "3.11") == sorted(P.TASKS_311)
+    v = json.load(open(os.path.join(ROOT, "reports/task_general/phase4/noanchor/phase_b/v2_verify/env_recheck_local/"
+                                          "env_check.json")))
+    assert v["tasks"] == 15 and v["ok"] == 14 and [f["id"] for f in v["failures"]] == ["bf-litestar-90f5e710"]
+
+
+def test_recheck_cell_and_resmoke_pre_step():
+    p = os.path.join(ROOT, "kaggle/noanchor_env_recheck_cell.py")
+    src, g = open(p).read(), _consts(p)
+    assert len(g["RECHECK_IDS"]) == 15 and g["PYTHON_311"] == "3.11.18" and g["RESULTS_PATH"].endswith("env_check2")
+    assert g["RUST_TOOLCHAIN"] == "1.97.0" and "pyruntime311.env_for" in src and "--expected-dir" in src
+    r = open(os.path.join(ROOT, "kaggle/noanchor_phase_b_resmoke_cell.py")).read()
+    assert '*RUN_FLAGS, "--expected-dir", EXP_DIR' in r and "harness.experiments.r4.noanchor.env_check" in r
+    assert "env_check/" not in r.replace("env_check.py", "")        # Step 2 reads nothing from the env-check folders

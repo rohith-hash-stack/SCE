@@ -2268,3 +2268,66 @@ How each unresolved refactor run failed:
 2. `kaggle/noanchor_phase_b_resmoke_cell.py` (GPU, 16 runs, seed 910, `phase_b/smoke2/`).
 
 Both cells are pinned at `b11d427d`.
+
+### 16.13 After the CPU environment check: the expected-test filter, the widened leak check, Python 3.11 (user, 2026-12-25)
+
+**The Kaggle check** (`phase_b/env_check/`, code `b11d427d`, 41 minutes): **110 / 125 ready**.
+- **Rust 1.97.0:** 13.1 s to install, 614 MB; pendulum clean in 11 / 11 tasks.
+- **Set-up time:** median 1.5–58 s per repository.
+- **venv size:** median 36 MB – 874 MB; pydantic-ai 6.1 GB.
+
+**Recorded, not failures (the same in both arms):**
+- **aiohttp:** all 12 tasks build without their C extensions (`*_NO_EXTENSIONS=1`, pybuild's fallback) and run as pure
+  Python.
+- **`bf-litestar-90f5e710`:** 17 tests in `tests/unit/test_testing/test_test_client.py` fail at the start, on Kaggle and
+  locally. The agent sees them if it runs that file.
+- **5 tasks have no visible test file**, so their gate has nothing to compare: `bf-aiohttp-0373445e`,
+  `bf-aiohttp-5d49a2be`, `bf-cattrs-2ec13dd4`, `bf-cattrs-30fb43e1`, `bf-instructor-5e8e2d57`.
+
+**Failure 1: the gate expected tests absent at the start (12 tasks).**
+- `phase_b.prepare()` kept a pass-to-pass id when its *class* existed at the start, or when its function existed but
+  the parameter case was one the withheld test edits add.
+- The gate then reports such a test as "did not run", and rejects every `done`. `run_tests` warns about it by name.
+- **Both name a hidden test case.** The first smoke's `bf-packaging-5a7d3386` U run showed
+  `test_nonempty_arbitrary_version[===arbitrarystring , != 1.0]` at turn 16 (`run_tests`) and turn 30 (the gate).
+  Check 4 missed it: it looked only for absent function *names*.
+
+**Fix (both arms identical; `phase_b.start_expected` / `apply_expected`):**
+- At task start, each expected file is run once. The expected set is **intersected** with the tests that ran and
+  passed there; it is never replaced, and every dropped id is logged with its status.
+- **Computed once per task, before both arms:** `env_check --expected-dir`, the re-smoke cell's CPU pre-step. Both
+  arms' runs read `<task>.json`.
+- A run without the file computes its own and is flagged `in_run`. The audit reports `before -> after`, the dropped
+  ids, and whether the set is identical across the arms; a difference fails the re-smoke bar.
+- **On the real packaging start state** (`v2_verify/expected_filter_packaging.json`):
+
+  | | Expected tests | `run_tests` names the case | Gate |
+  |---|---|---|---|
+  | Before | 1,487 | yes | rejects, naming the case |
+  | After | 1,486 (only that `missing` case dropped) | no | accepts |
+
+**Check 4 widened (`smoke_audit.absent_ids`):** expected tests absent at the start (the filter's `missing` drops,
+or, for older runs, the env check's) are searched as strings in every text the agent was shown: full test id, and
+`name[case]` for parametrised ones. On the first smoke it flags exactly `bf-packaging-5a7d3386__PRISM_GW_U__910`, at
+the `run_tests` warning and at the gate verdict.
+
+**Failure 2: Python 3.11 (3 tasks: `bf-rich-5a999f49`, `bf-rich-f7aa3fb7`, `bf-werkzeug-eef696b1`).**
+- **Cause:** their old `poetry-core` build back-end fails on 3.12 (`No module named 'six.moves'`). The pool gated them
+  on this container's CPython **3.11.18**.
+- **Fix:** `noanchor/pyruntime311.py` pins CPython 3.11.18 in its own folder, fail-closed like R4's check: the probe
+  gives 3.11.18 inside the folder, and 3.12 / 3.13 / 3.10 / 3.11.17 are refused.
+- `env_for` gives that folder to exactly these three tasks. The other 149 keep R4's 3.12.13-only folder, so none of
+  them can fall back to 3.11. R4's check is unchanged.
+
+**Local re-check of the 15** (uv 0.13.10, R4's 3.12.13 folder and the 3.11.18 folder, the patched code;
+`v2_verify/env_recheck_local/`): **14 / 15 clean.**
+- The three 3.11 tasks set up on 3.11.18.
+- Every dropped test of the 12 is `missing` (absent at the start).
+- **The one exception:** `bf-litestar-90f5e710`'s expected test `test_client_warns_not_initialized_async` exists at
+  the start but **fails** there, as on Kaggle, with 17 other tests of the same file. The filter drops it from the gate
+  (status `failed`) in both arms. The check reports it rather than calling it clean.
+
+**Cells:**
+- `kaggle/noanchor_env_recheck_cell.py`: CPU, the 15 tasks. Its report joins them with the first check's 110 ready rows.
+- `kaggle/noanchor_phase_b_resmoke_cell.py`: rebuilt with the filter pre-step and `--expected-dir`. It reads nothing
+  from the env-check folders.

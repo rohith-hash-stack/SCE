@@ -13,7 +13,11 @@
 #   2. a pinned minimal Rust toolchain (rustup, sha-checked; on PATH for every run: pendulum builds with maturin).
 #   3. `ollama ps` recorded after the model loads; Ollama's server log saved with the results (`ollama_server.log`,
 #      as kaggle/r4_phase1f_cell.py did) and searched for `truncating input prompt` by the audit.
-#   4. the tasks (8 bug-fix), the results folder (phase_b/smoke2) and the audit (`smoke_audit --v2`: checks 2 and 4
+#   4. §16.13: the done gate's expected tests filtered once per task, on CPU before either arm runs
+#      (env_check.py --expected-dir: the prepared set intersected with the tests that ran and passed here at the start;
+#      dropped tests logged); both arms' runs read the same file (`--expected-dir`). Python 3.11 tasks (none in this
+#      set) would get the pinned 3.11.18 (noanchor/pyruntime311.py env_for).
+#   5. the tasks (8 bug-fix), the results folder (phase_b/smoke2) and the audit (`smoke_audit --v2`: checks 2 and 4
 #      as redefined, the truncation checks, and the re-smoke bar: <= 4/16 zero-edit runs, <= 8/16 turn-cap runs).
 # Settings: Accelerator GPU T4 x2, Internet ON, secret GITHUB_TOKEN, input dataset noanchor-index-jina-v2.
 # Paste this whole file into ONE cell. Nothing is to be edited. A session stopped early continues when run again.
@@ -356,6 +360,28 @@ if not os.path.exists(iso_path) or not json.load(open(iso_path)).get("pass"):
         stop(f"the isolation audit failed: {[r['id'] for r in rep['failures']]}")
 print(f"[ok] isolation: the hidden tests are unreachable in all {len(SMOKE_IDS)} start states", flush=True)
 
+# ---------- The expected-test filter, once per task before both arms (§16.13; CPU) ----------
+from harness.experiments.r4.noanchor import pyruntime311  # noqa: E402
+
+if set(SMOKE_IDS) & set(pyruntime311.TASKS_311):
+    stop("a Python 3.11 task is in this set: the cell would need pyruntime311.prepare")
+EXP_DIR = os.path.join(OUT, "expected")
+os.makedirs(EXP_DIR, exist_ok=True)
+for tid in SMOKE_IDS:
+    if os.path.exists(os.path.join(EXP_DIR, tid + ".json")):
+        continue
+    r = subprocess.run([sys.executable, "-B", "-m", "harness.experiments.r4.noanchor.env_check", tid, "--clone",
+                        os.path.join(CLONES, TASKS[tid]["repo"]), "--cache", f"{CACHE}/py", "--out",
+                        os.path.join(EXP_DIR, "rows.jsonl"), "--expected-dir", EXP_DIR], cwd=SCE_DIR,
+                       env=pyruntime311.env_for(tid, child_env, None), capture_output=True, text=True, timeout=2400)
+    print(r.stdout.strip()[-300:], flush=True)
+    if not os.path.exists(os.path.join(EXP_DIR, tid + ".json")):
+        stop(f"{tid}: the expected-test filter could not be computed: {(r.stdout + r.stderr)[-800:]}")
+for tid in SMOKE_IDS:
+    f = json.load(open(os.path.join(EXP_DIR, tid + ".json")))
+    print(f"[expected] {tid}: {f['before']} -> {f['after']}; dropped {[(d['status'], d['id'][-70:]) for d in f['dropped']]}",
+          flush=True)
+
 # ---------- The model ----------
 gpu = run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"], check=False, capture=True)
 gpu_lines = [ln.strip() for ln in (gpu.stdout or "").splitlines() if ln.strip()]
@@ -464,13 +490,14 @@ def one_run(tid, arm):
     cmd = [sys.executable, "-B", "-m", "harness.experiments.r4.noanchor.phase_b", tid, arm, str(SEED),
            "--clone", os.path.join(CLONES, TASKS[tid]["repo"]), "--out", OUT, "--cache", f"{CACHE}/py",
            "--index-dir", INDEX_DIR, "--model-dir", ENC_DIR, "--base-url", f"http://127.0.0.1:{PORT}",
-           "--model", MODEL, "--turn-cap", str(TURN_CAP), *RUN_FLAGS]
+           "--model", MODEL, "--turn-cap", str(TURN_CAP), *RUN_FLAGS, "--expected-dir", EXP_DIR]
     print(f"$ {' '.join(cmd)}", flush=True)
     t0 = time.time()
     peak = {"rss": 0.0, "sys": 0.0, "vram": 0}
     o_path, e_path = os.path.join(BIG, "run_stdout.txt"), os.path.join(BIG, "run_stderr.txt")
     with open(o_path, "w") as o_fh, open(e_path, "w") as e_fh:
-        proc = subprocess.Popen(cmd, cwd=SCE_DIR, env=child_env, stdout=o_fh, stderr=e_fh)
+        proc = subprocess.Popen(cmd, cwd=SCE_DIR, env=pyruntime311.env_for(tid, child_env, None), stdout=o_fh,
+                                stderr=e_fh)
         last_push = time.time()
         while proc.poll() is None:
             time.sleep(SAMPLE_S)
