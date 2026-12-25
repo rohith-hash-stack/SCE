@@ -2382,3 +2382,49 @@ Both cells are pinned at `54e3378d`: run the re-check, then the re-smoke.
   stage.
 
 The combined cell (stage 1 + stage 2) is pinned at `ce9aa33f`.
+
+### 16.15 Stage 1 + re-smoke result (Kaggle, 2026-12-25, code `ce9aa33f`)
+
+**Stage 1 (`env_check2/`, 339 s): PASS.**
+- 14 / 15 clean plus the documented exception, joining to **124 / 125**.
+- The three 3.11 tasks ran on CPython 3.11.18.
+- **`bf-litestar-90f5e710`'s `test_client_warns_not_initialized_async` is confirmed on Kaggle as a pre-existing
+  baseline failure** (`recheck_verdict.json`: `confirmed: true`, `status_at_start: failed`, 17 other failures in its
+  file).
+
+**Stage 2 (`smoke2/`, 16 runs): audit FAIL** (checks 1 and 3, and the bar).
+- **`ollama ps`:** 18 GB, 100 % GPU, context 32,768.
+- **Ollama log:** 0 `truncating input prompt`.
+- **Prompts:** maximum 25,853 tokens; 3 stubbed turns.
+- **Leaks:** 0, under both the refined and the original rule.
+- **The expected-test filter worked:** it ran once per task and was identical across the arms. packaging went from
+  1,487 to 1,486 expected tests, the absent `[===arbitrarystring , != 1.0]` case dropped. The other 6 tasks were
+  unchanged; aiohttp has no visible tests.
+- **Cost:** 830 / 821 s per run; projected 69.7 GPU-h (73.2 with set-up).
+
+**Finding 1: the truncation guard's shortfall rule gave 4 false positives.**
+- It ended 4 runs as model errors: `bf-aiohttp-0373445e` IDE, `bf-instructor-e9d5b84c` IDE and U,
+  `bf-litestar-c5133fbd` U.
+- All four were at 5,000–7,000 prompt tokens, with a server ÷ Qwen ratio of 0.93–0.95. Ollama 0.34.0 cuts a prompt only
+  when it exceeds `num_ctx − 1` (§16.11), and the log has 0 truncations.
+- M1's 95 % rule assumed the server counts with the harness's own tokenizer. devstral's count of these prompts is
+  legitimately 5–7 % below Qwen's.
+- Proposed fix (needs approval): apply the shortfall rule only where a cut is possible (estimate ≥ 28,000 tokens, or a
+  server count at Ollama's cut size of about 16,390). Keep the > 30,720 hard limit and the log check.
+
+**Finding 2: the floor remains.**
+
+| | First smoke (same 7 tasks, 14 runs) | Re-smoke (same 14 runs) |
+|---|---|---|
+| Zero-edit runs | 10 | 9 |
+| Exact repeated calls | e.g. aiohttp IDE 31, instructor IDE 33 | aiohttp IDE 1, instructor IDE 0 |
+
+- Across all 16 re-smoke runs: 10 zero-edit, 8 turn-cap; **0 resolved**.
+- **The cycle trigger breaks loops,** but only 13 of 109 triggers were followed by an edit within 5 turns. That is
+  V3 Stage B's recycling (G-4) again.
+- **The agents now explore new material without converging:** about 40 orderings of
+  `description.*stale.*initial…` greps (pydantic-ai U), and new files paged through in 50-line steps (packaging,
+  cattrs).
+- **Scratch tests:** used in 6 runs (16 `run_tests` calls). The 2 calls that tried `cd /tmp && python -c …` were refused
+  by the path guard.
+- **Reading:** this is the model's convergence under blind bug-fix prompts, not a harness defect left to fix.
