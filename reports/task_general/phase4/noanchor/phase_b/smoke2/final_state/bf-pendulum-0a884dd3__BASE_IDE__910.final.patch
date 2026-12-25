@@ -1,0 +1,44 @@
+diff --git a/tests/test_scratch_timezone_transitions.py b/tests/test_scratch_timezone_transitions.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..9b379bbc83fd13e3a07352beccd473d7aa4ca036
+--- /dev/null
++++ b/tests/test_scratch_timezone_transitions.py
+@@ -0,0 +1,37 @@
++from copy import deepcopy
++import pendulum
++
++def test_deepcopy_around_dst_transition():
++    # Test around a DST transition
++    # In Europe/Amsterdam, DST starts on 2024-03-31 at 01:00 UTC
++    # The clock moves from 01:00 to 02:00
++    
++    # Create a datetime just before the DST transition
++    dt_before = pendulum.datetime(2024, 3, 31, 0, 30, 0, tz="Europe/Amsterdam")
++    
++    # Create a copy
++    dt_before_copy = deepcopy(dt_before)
++    
++    # They should be equal
++    assert dt_before == dt_before_copy
++    assert dt_before.utcoffset() == dt_before_copy.utcoffset()
++    
++    # Create a datetime just after the DST transition
++    dt_after = pendulum.datetime(2024, 3, 31, 2, 30, 0, tz="Europe/Amsterdam")
++    
++    # Create a copy
++    dt_after_copy = deepcopy(dt_after)
++    
++    # They should be equal
++    assert dt_after == dt_after_copy
++    assert dt_after.utcoffset() == dt_after_copy.utcoffset()
++    
++    # Create a datetime during the DST transition (ambiguous time)
++    dt_ambiguous = pendulum.datetime(2024, 3, 31, 1, 30, 0, tz="Europe/Amsterdam")
++    
++    # Create a copy
++    dt_ambiguous_copy = deepcopy(dt_ambiguous)
++    
++    # They should be equal
++    assert dt_ambiguous == dt_ambiguous_copy
++    assert dt_ambiguous.utcoffset() == dt_ambiguous_copy.utcoffset()
+\ No newline at end of file
