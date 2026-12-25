@@ -1,0 +1,85 @@
+diff --git a/src/cattrs/strategies/_unions.py b/src/cattrs/strategies/_unions.py
+index 7cc06d81234a52ca776529f5cea0a8fd3e86d408..63badab9244261a22a0e55231bd7d955108772f4 100644
+--- a/src/cattrs/strategies/_unions.py
++++ b/src/cattrs/strategies/_unions.py
+@@ -85,7 +85,10 @@ def configure_tagged_union(
+         _cl_to_tag=cl_to_tag,
+         _tag_name=tag_name,
+     ) -> dict:
++        # Get the unstructured result for the actual class
+         res = _exact_cl_unstruct_hooks[val.__class__](val)
++        
++        # Add the type tag
+         res[_tag_name] = _cl_to_tag[val.__class__]
+         return res
+ 
+diff --git a/tests/test_scratch_recursive_union.py b/tests/test_scratch_recursive_union.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..f29ef707dd95bff6f48e4350adf7ceef93fb905d
+--- /dev/null
++++ b/tests/test_scratch_recursive_union.py
+@@ -0,0 +1,64 @@
++from typing import Union, Optional
++from attrs import define
++from cattrs import BaseConverter
++from cattrs.strategies import configure_tagged_union
++
++
++@define
++class Node:
++    value: int
++    children: Optional[Union['Node', list]] = None
++
++
++def test_recursive_union_unstructure():
++    """Test unstructuring a recursive union type."""
++    converter = BaseConverter()
++    union = Union[Node, list]
++    configure_tagged_union(union, converter)
++
++    # Create a nested structure
++    node = Node(
++        value=1,
++        children=[
++            Node(value=2, children=None),
++            Node(value=3, children=[Node(value=4, children=None)])
++        ]
++    )
++
++    # Unstructure the node
++    result = converter.unstructure(node, union)
++    print("Unstructured result:", result)
++
++    # Expected structure should include type tags for each node
++    assert isinstance(result, dict)
++    assert result['_type'] == 'Node'
++    assert result['value'] == 1
++    assert isinstance(result['children'], list)
++    assert len(result['children']) == 2
++    
++    # Check first child
++    child1 = result['children'][0]
++    assert isinstance(child1, dict)
++    assert child1['_type'] == 'Node'
++    assert child1['value'] == 2
++    assert child1['children'] is None
++    
++    # Check second child
++    child2 = result['children'][1]
++    assert isinstance(child2, dict)
++    assert child2['_type'] == 'Node'
++    assert child2['value'] == 3
++    assert isinstance(child2['children'], list)
++    assert len(child2['children']) == 1
++    
++    # Check grandchild
++    grandchild = child2['children'][0]
++    assert isinstance(grandchild, dict)
++    assert grandchild['_type'] == 'Node'
++    assert grandchild['value'] == 4
++    assert grandchild['children'] is None
++
++
++if __name__ == '__main__':
++    test_recursive_union_unstructure()
++    print("Test passed!")
