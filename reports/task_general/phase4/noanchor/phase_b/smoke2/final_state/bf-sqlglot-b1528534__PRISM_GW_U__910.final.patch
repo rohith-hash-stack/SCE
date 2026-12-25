@@ -1,0 +1,15 @@
+diff --git a/sqlglot/generators/duckdb.py b/sqlglot/generators/duckdb.py
+index 9c7bb93f63ec36e8c19c3323b4437bfdbde5c071..114a53348383df1f7eff148b64b9bf212f9398e7 100644
+--- a/sqlglot/generators/duckdb.py
++++ b/sqlglot/generators/duckdb.py
+@@ -4648,10 +4648,6 @@ class DuckDBGenerator(generator.Generator):
+ 
+         posexplode_sql = self.format_args(gen_subscripts, unnest_sql)
+ 
+-        if isinstance(parent, exp.From) or (parent and isinstance(parent.parent, exp.From)):
+-            # SELECT * FROM POSEXPLODE(col) -> SELECT * FROM (SELECT GENERATE_SUBSCRIPTS(...), UNNEST(...))
+-            return self.sql(exp.Subquery(this=exp.Select(expressions=[posexplode_sql])))
+-
+         return posexplode_sql
+ 
+     def addmonths_sql(self, expression: exp.AddMonths) -> str:
