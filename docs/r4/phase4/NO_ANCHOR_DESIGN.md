@@ -2151,3 +2151,61 @@ How each unresolved refactor run failed:
 - Local toolchain: about 0.9 GB (`~/.rustup` 624 MB, `~/.cargo` 250 MB of which the crate registry is 230 MB).
 - A pendulum environment builds in 33 s with the crates cached. On Kaggle, expect about 1–2 min to install a pinned
   minimal toolchain, plus a one-time crate download and compile at the first pendulum run.
+
+### 16.11 Audit of earlier experiments for reusable fixes (user, 2026-12-25; read-only)
+
+**Correction to §16.10:** the runs were **not** at temperature 0. Every call is at **0.2** with the run's fixed seed
+(`loop.TEMPERATURE`). The loops happened at Mistral's recommended setting.
+
+**1. Token counting and overflow**
+- **Endpoint:** native Ollama. `/api/generate` with `raw: true` (`mistral_raw.OllamaRawChat`), and `options.num_ctx` is
+  honoured. Never `/v1`. M1 (`harness/README_M1.md`) already chose native for that reason.
+- **Prior guard, reusable:** M1's `server_prompt_shortfall` (`harness/pipeline.py:146`). A call where the server counts
+  fewer than 95% of the tokens sent is flagged and never scored. r3/r4 never carried it over.
+- **Prior log capture, reusable:** `kaggle/r4_phase1f_cell.py:407` saved Ollama's server log with the results. The smoke
+  cell did not, so its log cannot be searched.
+- **Never done before:** counting the tool schemas in the window, or calibrating Qwen against devstral. The window rule
+  (r3 `BUILD_PLAN`) counts system, task and history with the Qwen tokenizer only.
+  - The parity check that existed (`harness/tokenizer.py`) was M1's, for Qwen-served models.
+  - `OUTPUT_AUDIT.md` measured the tool definitions per turn (+0.5K for PRISM's) but not against the window.
+- **Ollama v0.34.0's behaviour, from its source** (`llm/llama_server.go:281–330`, tag `v0.34.0`):
+  - If the prompt exceeds `num_ctx − 1` tokens and truncation is on (the default), it keeps the first `num_keep` tokens
+    (default 4, plus BOS). It cuts the prompt to `contextShiftPromptLimit = num_ctx − (num_ctx − num_keep)/2`: about
+    **16,390 tokens** for 32,768. The system prompt, the task and the oldest history go.
+  - It only logs `truncating input prompt`, as a warning. So the `num_ctx/2 + 2` behaviour is still present in 0.34.0.
+  - A request field `truncate: false` skips that cut and passes the full prompt to the llama.cpp server. What that
+    server then does is not settled by this code.
+- **The smoke shows no truncation:** in 1,377 consecutive turn pairs there is no drop of more than 35% without
+  compaction. 9 turns were at or above 24,576 actual tokens.
+- A cut has a clear signature, because the server's count falls to about 16.4K while the estimate is near 30K. A
+  shortfall check detects it.
+
+**2. Loops, sampling and notes: what earlier runs established**
+- **Prose does not move this model.**
+  - After a refusal, the model repeated the identical call 85–92% of the time (`LOOP_NODES_WITH_CODE.md`, V1).
+  - V2's refusal that re-shows the answer kept it at 88.7–91.6% (`V2_RUN_REPORT.md` §3).
+  - The V3 spec's design rule: **"Do not add text … change the sample instead."**
+  - In the smoke, R1's no-progress note fired in 6 episodes, and 3 recovered.
+- **V3 Step 1** (a new seed at 0.7 / 0.85 / 1.0 on the 4th identical call; refused pairs pruned) is the run's current
+  setting. Stage B: refused-repeat turns −77% and turns lost to loops −82% (pass). But 77% of recoveries were
+  recycled (G-4 fail), and **no resolution gain** was claimed.
+  - **Step 2 (`loop_mask`) was dropped permanently** (0 of 2 rescues, 1 mask violation).
+  - Stage B's own proposals, not adopted: per-key escalation and a short ban on the recovered key.
+- **Never used:** cycle or sliding-window detection, an edit nudge, a `min_p`, or a temperature other than 0.2.
+- **Compaction keeps 6 tool outputs whole** (`compaction.KEEP_RECENT`). Older reads become "read again for the text".
+  - V2 found no lost run whose loop started at a summarised read. That was with anchored prompts and a 20K window.
+  - The smoke's cycles have periods of 16–20 calls, longer than 6. That is consistent with compaction re-inviting the
+    reads, but not proven.
+
+**3. Environment and Rust**
+- No earlier cell, setup script or document installs `rustup` or `cargo`, or caches crates.
+- The bug-fix v2 pool was mined and gated in this local container, which happens to have Rust 1.97.0
+  (`BUGFIX_TASKS_V2.md`). **No bug-fix v2 task had run on Kaggle before this smoke.** So pendulum's need for Rust was
+  never seen.
+
+**4. Moves and scratch tests**
+- Nothing earlier rewrites a destination module.
+- `rederive.py` gave the move tasks their fixed names (`MODULE_NAMES`: `relocated_ops`, `shared_ops`, …).
+- `derived_checks.py`'s move check requires the function at the exact `new_file`.
+- Option (a) therefore needs both the hidden tests' imports *and* that check retargeted.
+- No harness creates or cleans temporary test files.
