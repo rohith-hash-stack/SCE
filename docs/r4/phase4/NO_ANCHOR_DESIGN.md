@@ -2634,3 +2634,106 @@ Before choosing between the refactor tasks and a stronger model or prompt setup,
 - The other 302 files take 3,203 s in total.
 - `test_debug_logger.py` fails as before: `prism.mcp.server` has no `upstream_callers_by_hop`, in frozen `src/prism`.
 - The no-anchor tests (124) pass in about 20 s. The guard patch touches none of the slow files.
+
+### 16.18 The pivot to refactors, and the v2 pre-registration (user, 2026-12-25)
+
+**The pivot.**
+- Bug-fix v2 is no longer the main outcome. Refactors are the primary benchmark. Two reasons:
+  - **(a) Structural mismatch (§16.16):**
+    - 68 % of the 125 bug-fix fixes are single-file with no cross-file contract;
+    - only 9 (7 %) change or remove a definition that other source files use.
+    - Those 9 are what PRISM's references and gateway are for. In the bug-fix runs, the reference tools went almost
+      unused.
+  - **(b) The floor:**
+    - devstral-small-2:24b resolved 0 of 30 blind bug-fix runs in either arm (smoke 1 and the re-smoke);
+    - it read the gold function's lines in 17 of them.
+    - A sweep could not show a difference on resolution.
+- **Kept:** the 9 cross-file bug-fix tasks (`decision_audit.json` `shape`) remain an optional follow-up slice. Nothing
+  is run on them now.
+- **Not done:** the stronger-model bug-fix pilot.
+- **Untouched:** v1 (`frozen_prompts_v1.json`), `r3`, `src/prism`, `tasks_bugfix_v1.json`, and the frozen R4 records.
+
+**Pre-registration: N = 72 tasks × 3 seeds, both arms (BASE_IDE, PRISM_GW_U).**
+- **The tasks:** v1's 27 frozen refactor tasks, plus 45 new ones.
+  - The new tasks come from `v2_select.py`, in its pick order (round-robin over rename / signature / move / delete,
+    alternating pilot and held-out repositories).
+  - The first 45 that pass the v2 blind-prompt pass are taken.
+  - There is no 27 × 3 look first.
+- **Primary analysis:** all 72, the task-level sign-flip test (`docs/r4/phase3/power.py`), α 0.05 two-sided.
+- **Sensitivity rows, reported alongside:**
+  - the 45 new, unseen tasks;
+  - the 64 tasks outside smoke 1 (72 minus smoke 1's 8 refactor tasks).
+- **Task rules for the 45 new:**
+  - ≥ 2 non-test caller files;
+  - one task per (repository, target);
+  - `rederive.py`'s non-revealing names for renames and moves;
+  - fresh `v2-*` ids;
+  - no commit shared with a bug-fix task.
+- **v1's 27 by the same caller count** (`refactor_inventory/v1_callers.json`): 21 have ≥ 2 caller files. They stay
+  in, since v1 is frozen.
+  - The 6 that do not: p3-hidden-07-na, p3-hidden-08, bd-signature-01, bd-delete-05, bd-delete-06, bd-delete-10.
+  - Deletes are counted from the developer's diff.
+
+**Power** (13 % discordance, R4's rate and smoke 1's 1 / 8; ICC 0.44; task-level sign-flip):
+
+| Rows | Tasks | Winner's share 75 % | 85 % |
+|---|---|---|---|
+| Primary | 72 × 3 | 0.44 | **0.79** (0.89 at ICC 0.2; 0.71 at ICC 0.6) |
+| Sensitivity: outside smoke 1 | 64 × 3 | 0.38 | 0.75 |
+| Sensitivity: new only | 45 × 3 | 0.29 | 0.54 |
+
+**Budget.**
+- **Runs:** 72 × 3 × 2 = 432 runs at 427–555 s each (smoke 1's refactor mean, up to +30 % for v2), about 51–67 GPU-h.
+- **Prep:** about 2–3 GPU-h for prompts and the index.
+- **Buffer:** set-up and model reload, about 0.5 h per session.
+- **Total:** about 55–74 GPU-h across 5–7 Kaggle sessions. At 30 GPU-h a week that is 2–2.5 weeks.
+
+**Move Option (a), now general** (`v2.module_of(path, work)`):
+- With the working tree, a file's module is its path from the topmost directory that still has an `__init__.py`
+  (`derive_tasks.importable`).
+- So `pydantic_ai_slim/pydantic_ai/x.py` is `pydantic_ai.x`. For `src/` and flat layouts the result is unchanged,
+  so v1's 8 moves score as before.
+- `retarget_move` passes the tree.
+- **Checked over every move candidate and every package file of the 15 repositories** (`move_retarget.json`):
+  - move candidates compatible: 67 of 73 before, 73 of 73 after;
+  - package directories mismatched before the fix: pydantic-ai (21), litestar (45, all under `docs/examples`),
+    fastmcp (11, `examples/`), werkzeug (8, `examples/`), scrapy (2, `templates/`), pydantic (1,
+    `pydantic-core/python/pydantic_core`);
+  - after the fix: 0 everywhere.
+
+**`test_debug_logger.py`, reconciled:**
+- It does not fail on a blocked tokenizer download.
+- Its MCP-server subprocess dies because `prism.debug.recorder` patches `prism.mcp.server.upstream_callers_by_hop`.
+  That name now lives in `prism.packer.candidate_index`.
+- The mismatch is inside frozen `src/prism`, so it predates this work and is left as is.
+- The `openaipublic.blob.core.windows.net` refusals in the logs come from other tests: tiktoken's encoding download
+  is refused immediately, and PRISM falls back to its regex tokenizer.
+
+**Round 2 of the CPU validation** (`refactor_inventory.validate2`, `v2_select.py`; `refactor_inventory/round2/`):
+- **The rules applied:** ≥ 2 non-test caller files, `rederive.py` neutral names, one family per target, v1's targets
+  excluded.
+- **Derived:** 167 attempts, 59 passed:
+  - signature 18 / 66;
+  - move 16 / 33;
+  - rename 11 / 30;
+  - hidden rename 14 / 38.
+- **Deletes:**
+  - a second gate over the ≥ 2-caller pool, without round 1's commits or the colliding `e9d5b84c`: 21 / 50 passed;
+  - 19 of those 21 built.
+  - With round 1's ≥ 2-caller deletes, 27 deletes qualify.
+
+**The qualifying list: 86 candidates, with no duplicate (repository, target).**
+
+| Family | Candidates | Pilot / held-out | 2–4 / 5+ caller files |
+|---|---|---|---|
+| rename (11 plain, 14 hidden) | 25 | 10 / 15 | 21 / 4 |
+| signature | 18 | 6 / 12 | 16 / 2 |
+| move | 16 | 6 / 10 | 10 / 6 |
+| delete | 27 | 6 / 21 | 18 / 9 |
+
+- **By repository:**
+  - pilot: arrow 2, cattrs 7, marshmallow 4, packaging 2, pendulum 2, rich 3, aiohttp 1, scrapy 2, sqlglot 5;
+  - held-out: fastmcp 15, instructor 9, litestar 7, pydantic 6, pydantic-ai 11, werkzeug 10.
+- **The pick order's first 45:** rename 12, signature 11, move 11, delete 11; 24 pilot / 21 held-out.
+- **The first 50:** 13 / 13 / 12 / 12.
+- **Margin:** 86 is about 1.9 × 45, so it covers a prompt-stage loss well beyond 10 %.

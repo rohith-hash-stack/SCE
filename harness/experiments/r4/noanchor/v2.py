@@ -197,7 +197,14 @@ def guarded_chat_class():
 
 
 # ------------------------------------------------------------------------------------------------ moves
-def module_of(path: str) -> str:
+def module_of(path: str, work: str | None = None) -> str:
+    """The module a file is imported as. With `work` (§16.18), the path from the topmost directory that still has an
+    `__init__.py` (`derive_tasks.importable`), so nested layouts such as `pydantic_ai_slim/pydantic_ai/` import as
+    `pydantic_ai.*`; for `src/` and flat layouts this equals the fallback below (a leading `src/` stripped)."""
+    if work is not None and path.endswith(".py") and os.path.isfile(
+            os.path.join(work, os.path.dirname(path), "__init__.py")):
+        from harness.experiments.r4.derive_tasks import importable
+        return importable(work, path)
     p = path[:-3] if path.endswith(".py") else path
     p = p.removeprefix("src/")
     p = p[:-len("/__init__")] if p.endswith("/__init__") else p
@@ -220,7 +227,7 @@ def retarget_move(task: dict, def_changes: list[dict], work: str, start_tree: st
     if existed:
         return task, {"retargeted": False, "reason": "moved into a module that already existed", "expected": exp,
                       "to": new}
-    old_mod, new_mod = module_of(exp), module_of(new)
+    old_mod, new_mod = module_of(exp, work), module_of(new, work)
     old_leaf, new_leaf = old_mod.rsplit(".", 1)[-1], new_mod.rsplit(".", 1)[-1]
     lines, n = [], 0
     for ln in (task.get("hidden_patch") or "").split("\n"):

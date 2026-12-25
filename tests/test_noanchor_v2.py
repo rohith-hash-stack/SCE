@@ -594,4 +594,30 @@ def test_module_of_vs_import_root():
     """§16.17: Move Option (a)'s module_of matches the import path for src/ and flat layouts, not nested ones."""
     assert V.module_of("src/cattrs/relocated_ops.py") == "cattrs.relocated_ops"
     assert V.module_of("rich/relocated_ops.py") == "rich.relocated_ops"
-    assert V.module_of("pydantic_ai_slim/pydantic_ai/relocated_ops.py") != "pydantic_ai.relocated_ops"   # known gap
+    assert V.module_of("pydantic_ai_slim/pydantic_ai/relocated_ops.py") != "pydantic_ai.relocated_ops"   # no tree
+
+
+def test_module_of_nested_layout(tmp_path):
+    """§16.18: with the working tree, a nested layout imports from its package root; src/ and flat layouts unchanged."""
+    for d in ("pydantic_ai_slim/pydantic_ai/profiles", "src/cattrs", "rich"):
+        (tmp_path / d).mkdir(parents=True)
+    for d in ("pydantic_ai_slim/pydantic_ai", "pydantic_ai_slim/pydantic_ai/profiles", "src/cattrs", "rich"):
+        (tmp_path / d / "__init__.py").write_text("")
+    w = str(tmp_path)
+    assert V.module_of("pydantic_ai_slim/pydantic_ai/relocated_ops.py", w) == "pydantic_ai.relocated_ops"
+    assert V.module_of("pydantic_ai_slim/pydantic_ai/profiles/x_ops.py", w) == "pydantic_ai.profiles.x_ops"
+    assert V.module_of("src/cattrs/relocated_ops.py", w) == V.module_of("src/cattrs/relocated_ops.py") == \
+        "cattrs.relocated_ops"
+    assert V.module_of("rich/relocated_ops.py", w) == V.module_of("rich/relocated_ops.py") == "rich.relocated_ops"
+
+
+def test_v2_pick_order_balances_families_and_repos():
+    """§16.18: round-robin over the 4 families, alternating pilot / held-out repositories within a family."""
+    from harness.experiments.r4.noanchor import v2_select as VS
+    rows = [{"repo": r, "family": f, "target": f"{r}.{f}.{i}", "callers": 2}
+            for f in VS.FAMILY_ORDER for r in ("cattrs", "fastmcp", "rich", "werkzeug") for i in range(2)]
+    order = VS.pick_order(rows)
+    assert [r["family"] for r in order[:8]] == list(VS.FAMILY_ORDER) * 2
+    first_moves = [r["repo"] for r in order if r["family"] == "move"][:4]
+    assert first_moves[0] in ("cattrs", "rich") and first_moves[1] in ("fastmcp", "werkzeug")
+    assert len({(r["repo"], r["target"]) for r in order}) == len(rows)

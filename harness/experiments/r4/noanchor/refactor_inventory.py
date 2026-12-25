@@ -185,30 +185,159 @@ def validate(inv: str, repo: str, clones: str, cache: str, scratch: str, cap: in
     D._git(clone, "worktree", "remove", "--force", work)
 
 
-def move_retarget_check(inv: str, clones: str) -> list[dict]:
-    """Move Option (a) (`v2.retarget_move`) rewrites the hidden patch's module path with `v2.module_of`, which strips
-    only a leading `src/`. A move task is compatible when that equals the module the hidden tests import
-    (`derive_tasks.importable`: the path from the topmost directory with an `__init__.py`)."""
+# ------------------------------------------------------------------------------------------------ round 2 (§16.18)
+MIN_CALLERS = 2
+ROUND2_CAPS = {"rename": 2, "signature": 5, "move": 6, "rename_hidden": 4}
+
+
+def callers_of(c: dict, family: str) -> int:
+    if family == "rename_hidden":
+        return len([f for f in _list(c.get("files")) if f != c["file"] and not _is_test(f)])
+    return len(c["dependents"]) - len(c["test_dependents"])
+
+
+def _originals(c: dict) -> list[str]:
+    import re
+    parts = [p for p in re.split(r"[/.]", c["file"]) if p and p != "py"]
+    from harness.experiments.r4 import derive_tasks as D
+    return [*D._qual(c).split("."), *parts]
+
+
+def build_neutral(c: dict, family: str, work: str, env, rev: str) -> dict:
+    """`derive_tasks.build` / `hidden_tasks.build` with `rederive.py`'s non-revealing names (§3, §8): a rename's new
+    name and a move's destination module share no word and no 4-character substring with the target, its class, its
+    module or its path. Signatures have no new name and use `derive_tasks.build` as is."""
+    from harness.experiments.r3.gate import reset_to
+    from harness.experiments.r4 import derive_tasks as D
+    from harness.experiments.r4 import hidden_tasks as H
+    from harness.experiments.r4.noanchor import rederive as RD
+    taken = lambda name: bool(D._git(work, "grep", "-l", "-w", name, "--").stdout.strip())   # noqa: E731
+    if family == "signature":
+        return D.build(c, family, work, env, rev)
+    orig = _originals(c)
+    if family in ("rename", "rename_hidden"):
+        new = RD.neutral(orig, RD.CLASS_NAMES if c["leaf"][:1].isupper() else RD.FUNC_NAMES, taken)
+        if new is None:
+            return {"rejected": "no neutral name free"}
+        saved = D.new_name
+        D.new_name = lambda old, taken_: new
+        try:
+            r = H.build(c, work, env, rev) if family == "rename_hidden" else D.build(c, family, work, env, rev)
+        finally:
+            D.new_name = saved
+        r.setdefault("neutral", {"new_name": new})
+        return r
+    reset_to(work, rev)
+    known = set(env.test_files())
+    tests = [f for f in c["test_dependents"] if f in known][:D.MAX_TEST_FILES]
+    if not tests:
+        return {"rejected": "no runnable test file uses it"}
+    mod = RD.neutral(orig, RD.MODULE_NAMES, lambda n: taken(n) or os.path.exists(
+        os.path.join(work, os.path.dirname(c["file"]), n + ".py")))
+    if mod is None:
+        return {"rejected": "no neutral module name free"}
+    new_file = os.path.join(os.path.dirname(c["file"]), mod + ".py")
+    changed = D.gold_move(work, c, new_file)
+    if changed is None:
+        return {"rejected": "not movable"}
+    details = {"new_file": new_file, "new_module": D.importable(work, new_file)}
+    derived = {"kind": "move", "file": c["file"], "name": c["leaf"], "new_file": new_file}
+    gen_rel = os.path.join(os.path.dirname(tests[0]), f"test_phase2_move_{c['leaf']}.py")
+    gen = D.generated_test("move", D.importable(work, c["file"]), D._qual(c), details)
+    r = D.validate(changed, derived, details, tests, gen_rel, gen, work, env, rev)
+    r.setdefault("neutral", {"new_file": new_file})
+    return r
+
+
+def validate2(inv: str, repo: str, clones: str, cache: str, scratch: str, caps: dict | None = None) -> None:
+    """Round 2: candidates with >= MIN_CALLERS non-test caller files only, neutral names, one family per target
+    (a target that already passed in this round under another family is skipped). `validated2_<repo>.jsonl`."""
     import subprocess
+    from harness.experiments.r4 import derive_tasks as D
+    from harness.experiments.r4 import hidden_tasks as H
+    from harness.experiments.r3.shared_tools import make_env
+    caps = caps or ROUND2_CAPS
+    sys.setrecursionlimit(max(sys.getrecursionlimit(), 10000))
+    scout = json.load(open(os.path.join(inv, "scout.json")))
+    hidden = json.load(open(os.path.join(inv, "hidden_scout.json")))
+    quals, _ = _used(v1_refactors())
+    rev = scout[repo]["rev"]
+    path = os.path.join(inv, f"validated2_{repo}.jsonl")
+    prev = [json.loads(x) for x in open(path)] if os.path.exists(path) else []
+    done = {(x["family"], x["qname"]) for x in prev}
+    passed = {x["qname"] for x in prev if x.get("ok")}
+    plan = []
+    # order: the scarcer families first, so a shared target goes where it is needed most
+    for fam in ("move", "rename_hidden", "signature", "rename"):
+        cands = H.ranked({repo: hidden[repo]}) if fam == "rename_hidden" else D.ranked({repo: scout[repo]}, fam)
+        plan += [(fam, c) for c in cands if c["qname"] not in quals and callers_of(c, fam) >= MIN_CALLERS]
+    clone = os.path.join(clones, repo)
+    work = os.path.join(scratch, f"inv2_{repo}")
+    if not os.path.isdir(work):
+        D._git(clone, "worktree", "prune")
+        subprocess.run(["git", "-C", clone, "worktree", "add", "-q", "--detach", work, rev], check=True)
+    env = make_env(clone, rev, work, cache)
+    try:
+        env.setup()
+    except Exception as exc:
+        with open(path, "a") as fh:
+            fh.write(json.dumps({"family": "setup", "qname": "", "rejected": f"setup failed: {str(exc)[:300]}"}) + "\n")
+        return
+    tried = collections.Counter(x["family"] for x in prev)
+    for fam, c in plan:
+        if (fam, c["qname"]) in done or c["qname"] in passed or tried[fam] >= caps.get(fam, 0):
+            continue
+        tried[fam] += 1
+        t1 = time.time()
+        try:
+            r = build_neutral(c, fam, work, env, rev)
+        except Exception as exc:
+            r = {"rejected": f"{type(exc).__name__}: {str(exc)[:200]}"}
+        rec = {"repo": repo, "family": fam, "qname": c["qname"], "ok": "rejected" not in r,
+               "rejected": r.get("rejected"), "seconds": round(time.time() - t1, 1),
+               "callers": callers_of(c, fam), "neutral": r.get("neutral")}
+        if rec["ok"]:
+            passed.add(c["qname"])
+            rec["derived"] = r.get("derived")
+        with open(path, "a") as fh:
+            fh.write(json.dumps(rec) + "\n")
+        print(repo, fam, c["qname"], "OK" if rec["ok"] else (rec["rejected"] or "")[:100], rec["seconds"], flush=True)
+    D._git(clone, "worktree", "remove", "--force", work)
+
+
+def move_retarget_check(inv: str, clones: str) -> dict:
+    """Move Option (a) (`v2.retarget_move`) rewrites the hidden patch's module path with `v2.module_of`. Compatible
+    when that equals the module the hidden tests import (`derive_tasks.importable`). Checked for every move candidate,
+    and for every non-test source file of each repository at its revision (any nested layout), against a skeleton
+    tree holding the revision's `__init__.py` files; reported with and without the working tree (§16.18 fix)."""
+    import subprocess
+    import tempfile
     from harness.experiments.r4 import derive_tasks as D
     from harness.experiments.r4.noanchor.v2 import module_of
     scout = json.load(open(os.path.join(inv, "scout.json")))
-    out = []
+    rows, layouts = [], {}
     for repo in REPOS:
         rev = scout[repo]["rev"]
-        files = set(subprocess.run(["git", "-C", os.path.join(clones, repo), "ls-tree", "-r", "--name-only", rev],
-                                   capture_output=True, text=True).stdout.split())
-        for c in D.ranked({repo: scout[repo]}, "move"):
-            d = os.path.dirname(c["file"])
-            new_file = os.path.join(d, "relocated_ops.py")         # rederive's no-anchor destination style
-            parts = new_file[:-3].split("/")
-            i = len(parts) - 1
-            while i > 0 and "/".join(parts[:i]) + "/__init__.py" in files:
-                i -= 1
-            imp = ".".join(parts[i:])
-            out.append({"repo": repo, "qname": c["qname"], "file": c["file"], "import_module": imp,
-                        "module_of": module_of(new_file), "compatible": imp == module_of(new_file)})
-    return out
+        files = subprocess.run(["git", "-C", os.path.join(clones, repo), "ls-tree", "-r", "--name-only", rev],
+                               capture_output=True, text=True).stdout.split()
+        with tempfile.TemporaryDirectory() as tree:
+            for f in files:
+                if f.endswith("/__init__.py"):
+                    os.makedirs(os.path.join(tree, os.path.dirname(f)), exist_ok=True)
+                    open(os.path.join(tree, f), "w").close()
+            src = [f for f in files if f.endswith(".py") and not _is_test(f)
+                   and os.path.isfile(os.path.join(tree, os.path.dirname(f), "__init__.py"))]
+            bad_old = sorted({os.path.dirname(f) for f in src if module_of(f) != D.importable(tree, f)})
+            bad_new = sorted({os.path.dirname(f) for f in src if module_of(f, tree) != D.importable(tree, f)})
+            layouts[repo] = {"package_files": len(src), "dirs_mismatched_before_fix": len(bad_old),
+                             "example_before_fix": bad_old[:3], "dirs_mismatched_after_fix": len(bad_new)}
+            for c in D.ranked({repo: scout[repo]}, "move"):
+                new_file = os.path.join(os.path.dirname(c["file"]), "relocated_ops.py")
+                imp = D.importable(tree, new_file)
+                rows.append({"repo": repo, "qname": c["qname"], "file": c["file"], "import_module": imp,
+                             "compatible_before_fix": imp == module_of(new_file),
+                             "compatible": imp == module_of(new_file, tree)})
+    return {"moves": rows, "layouts": layouts}
 
 
 def report(inv: str) -> dict:
@@ -231,7 +360,7 @@ def report(inv: str) -> dict:
 if __name__ == "__main__":
     import argparse
     p = argparse.ArgumentParser()
-    p.add_argument("cmd", choices=("static", "validate", "report"))
+    p.add_argument("cmd", choices=("static", "validate", "validate2", "report"))
     p.add_argument("inv")
     p.add_argument("repo", nargs="?")
     p.add_argument("--clones")
@@ -242,6 +371,8 @@ if __name__ == "__main__":
     a = p.parse_args()
     if a.cmd == "static":
         print(json.dumps(static(a.inv)["table"], indent=1))
+    elif a.cmd == "validate2":
+        validate2(a.inv, a.repo, a.clones, a.cache, a.scratch)
     elif a.cmd == "validate":
         validate(a.inv, a.repo, a.clones, a.cache, a.scratch, a.cap, a.families.split(",") if a.families else None)
     else:
