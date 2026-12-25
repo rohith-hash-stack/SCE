@@ -2266,3 +2266,5 @@ How each unresolved refactor run failed:
 **Order of the Kaggle runs:**
 1. `kaggle/noanchor_env_check_cell.py` (CPU, all 125 bug-fix tasks).
 2. `kaggle/noanchor_phase_b_resmoke_cell.py` (GPU, 16 runs, seed 910, `phase_b/smoke2/`).
+
+Both cells are pinned at `b11d427d`.
