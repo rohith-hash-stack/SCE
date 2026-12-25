@@ -2055,3 +2055,99 @@ turn cap** (only litestar called done). In 10 of the 14 the agent made **no edit
 
 **Agents asked for reproduction:** 6 `python -c` / `python file.py` attempts, all refused by r3's rule. None used the
 `edit_file` + `run_tests` route.
+
+### 16.10 0-GPU diagnostic of the 30 smoke runs (user, 2026-12-25; before any prompt change or Kaggle run)
+
+**Decisions taken by the user:**
+- Hold the full sweep.
+- Rust for pendulum: planned.
+- **Check 2 redefined:** every tool executes cleanly when called, with usage counts reported.
+- **Check 4 refined:** a name in a harness text is not a leak if the agent typed it, or an earlier tool answer showed
+  it. It is logged alongside the original rule. The exemptions are narrow: never for hidden-test names, nor for a
+  target named before the agent's own edit.
+
+**Tool calls (errors), all 30 runs:**
+
+| Tool | BASE_IDE | PRISM_GW_U |
+|---|---|---|
+| read_file | 311 (1) | 308 (0) |
+| grep | 175 | 134 |
+| edit_file | 105 (14 not applied) | 127 (10) |
+| run_tests | 17 | 21 |
+| semantic_search | 15 | 14 |
+| workspace_symbol | 6 | 5 |
+| list_dir | 5 | 4 |
+| outline | 2 | 6 |
+| lexical_search | 1 | 2 |
+| find_references / prism_find_references | 2 (1) | 13 (3, unknown symbol) |
+| prism_change_context | – | 7 |
+| run_shell | 0 | 11 (7: r3's read-only rule) |
+| done | 8 | 46 (38 gateway blocks) |
+| go_to_definition, hover, get_errors, ast_search, edit_lines | 0 | 0 |
+
+Every failed `edit_file` was a not-found `old` (stale or differing text); the error answers worked as designed.
+
+**Outcomes, split by family:**
+- **Bug-fix (7 tasks, 14 runs): 0 resolved in either arm.** 6 + 6 hit the turn cap; litestar called done unresolved in
+  both arms.
+- **Refactor (8 tasks, 16 runs):** BASE_IDE resolved 1 (p3-hidden-10); PRISM_GW_U resolved 2 (p3-hidden-10,
+  bd-delete-08).
+
+How each unresolved refactor run failed:
+
+| Task | BASE_IDE | PRISM_GW_U |
+|---|---|---|
+| bd-move-05, bd-move-07 | **moved correctly, 0 / 18 and 0 / 5 hidden tests** | the same (U: move-05 hit the turn cap) |
+| bd-delete-05 | wrong target (deleted `parse`, not `_coerce_version`) | wrong target (`parse`) |
+| bd-delete-08 | found the target and rewrote its body instead of removing it | resolved |
+| bd-signature-02 | changed the target, missed call sites (4 tests fail) | turn cap; never changed the signature (stuck on edits to `humanize`) |
+| bd-signature-03 | wrong target (`Arrow.to`, not `astimezone`) | wrong target (`Arrow.to`) |
+| p3-hidden-07 | wrong target (renamed `CrawlSpider`, not `Rule`), turn cap | the same |
+
+**A task-validity defect: all 8 move tasks are ungradable as written.**
+- The frozen blind prompts say "a newly created module for relocated / shared operations".
+- The hidden tests import from exactly `<pkg>.relocated_ops` (`pendulum.shared_ops` for bd-move-04). The original
+  anchored prompt named the file (`rich/relocated_ops.py`); the scrubber removed that path with the anchor.
+- In the smoke, both arms moved the right function correctly but to their own module name (`rich/relocated.py`,
+  `rich/blend.py`, `sqlglot/names.py`), so every hidden test failed on its import.
+
+**Why 10 of the 14 bug-fix runs never edited: long-period loops at temperature 0.**
+- **Not the hidden tests:** no run tried to run a hidden test.
+- **Not `python -c`:** one bug-fix run, 1 call.
+- **Mechanical paging:** `read_file` stepping through one file in fixed 10- to 50-line windows, then the whole sweep
+  again. aiohttp BASE_IDE: `payload.py` backwards in 16 windows, three times (56 reads, 2 files). sqlglot BASE_IDE:
+  51 reads of `duckdb.py` in 10-line steps.
+- **Pattern cycles:** instructor BASE_IDE cycles about 20 distinct grep patterns three times. pydantic-ai U greps every
+  ordering of `stale.*cache.*description…`.
+- **Why nothing broke the loops:** each individual call repeats at most three times. So the version-3 loop breaker,
+  which fires on the 4th identical call, triggered **0 times in all 30 runs**. The duplicate notes and the third-call
+  refusals fired and were ignored. The no-progress note came once, late (instructor: turn 49 → note at 54).
+- **Discovery was not the blocker in most runs:** the anchor had surfaced by turn 1–2 in 6 of the 10 stalled runs.
+
+**Edge case 1: a prompt over the window. A real gap.**
+- `loop.window` stubs the oldest tool outputs, then drops the oldest turns, until the *Qwen estimate* + 4,096 ≤ 32,768.
+- That estimate leaves out the tool schemas, which the raw template puts in every prompt: about 1,200 devstral tokens
+  (turn-1 actual 2,091–2,142 vs estimate 876–928).
+- On history text, devstral counts 1.05× the Qwen estimate (median 1.04, p90 1.08, max 1.19; 133 consecutive-turn
+  deltas).
+- So at the window's limit (an estimate of 28,672) the real prompt is about 28,672 × 1.08 + 1,250 ≈ **32,200**, leaving
+  ~570 answer tokens of `num_ctx` 32,768, or overflowing at the 1.19 worst case. Ollama then shifts or truncates the
+  oldest context, starting with the system prompt and the task, with no error.
+- **The smoke never reached it:** 0 stubbed turns, and its maximum (28,360 actual) is an estimate of about 25.8K.
+
+**Edge case 2: a scratch test (`edit_file` with an empty `old`, then `run_tests(files=[...])`).**
+- **Creating it:** no gateway event, and `done` is never blocked.
+- **Emptying it afterwards** (there is no delete tool): `classify` reads it as removing `test_repro`.
+  - With no PRISM definition for it, that is a `target_unresolved`. It would falsely fail check 5, while `done` still
+    is not blocked.
+  - If PRISM had indexed it, a delete target with no places would be committed, which is harmless.
+- **Grading:** a leftover scratch file is never run, because scoring runs only the listed test files. But it would:
+  - count in `file_f1` (secondary);
+  - enter the review's repository-wide static check, which is part of the primary outcome;
+  - break the hidden patch if it had a hidden file's name.
+
+**Rust for pendulum:**
+- 12 of the 13 pendulum start states build with maturin. No other repository needs Rust.
+- Local toolchain: about 0.9 GB (`~/.rustup` 624 MB, `~/.cargo` 250 MB of which the crate registry is 230 MB).
+- A pendulum environment builds in 33 s with the crates cached. On Kaggle, expect about 1–2 min to install a pinned
+  minimal toolchain, plus a one-time crate download and compile at the first pendulum run.
