@@ -2035,3 +2035,23 @@ Paste the whole file into one cell; nothing is edited.
 **Results:** `reports/task_general/phase4/noanchor/phase_b/smoke/`.
 
 **Before the full sweep:** report the audit back. All six checks must pass (§16.6).
+
+### 16.9 Smoke result (Kaggle, 2026-12-24/25, code `e3726436`; `phase_b/smoke/`): **audit FAIL, 3 of 6 checks**
+
+30 of 32 runs scored, in one session.
+
+| Check | Result | What failed, and why |
+|---|---|---|
+| 1 Infrastructure | **FAIL** | Both `bf-pendulum-0a884dd3` runs failed environment set-up, each twice. Pendulum at this revision builds a Rust extension with maturin, and the Kaggle image has no `cargo` ("Cargo metadata failed"). pybuild then fell back to Python 3.11, which the pinned runtime refuses. Reproduced locally by hiding `cargo`; with it, set-up succeeds on 3.12. **12 of pendulum's 13 start states need Rust**, and no other repository's do. An infrastructure gap of the cell, not of the arms |
+| 2 Tools | **FAIL** | `go_to_definition`, `hover` and `get_errors` were never called, in either arm: model behaviour, not plumbing. All three are in both menus (`arm_tools`, pre-flight) and answer correctly in the unit tests and the local dry run. 0 unknown tools, 0 bad arguments. The 7 errored `run_shell` calls are r3's read-only rule (6 × `python`, 1 × `find -exec`); the new path guard refused nothing |
+| 3 Context | PASS | Maximum prompt 28,276 (BASE_IDE) and 28,360 (U), against 28,672; p95 17.6K / 19.5K; 0 stubbed turns |
+| 4 Leaks | **FAIL** (a false positive) | One hit: U's live worklist on `p3-hidden-07-na`, turn 11. It quotes the repository line `from scrapy.spiders.crawl import CrawlSpider, Rule` as a place of the agent's own committed target, `CrawlSpider`. The target `Rule` had already been shown to the agent by its own `read_file` at turn 5 (the anchor log's discovery turn). The rule counted only the agent *naming* a symbol, not having been *shown* it. 0 hidden-name hits; 0 snoop attempts; 5 pass-to-pass answers naming an anchor, logged apart |
+| 5 Gateway | PASS | 15 U runs: 8 definition changes applied, 8 committed, 0 unresolved, 0 missed in the final tree, 0 exceptions. No delete-before-create move (2 U move runs) |
+| 6 Cost | PASS | Mean 506 s (BASE_IDE) / 620 s (U) per run; **projected 47.6 GPU-h for 152 tasks** (5 sessions, 50.1 h with set-up), within the 70 limit. Peak RSS 3.0 GB (pydantic-ai); 18.8 GB GPU memory; system RAM ≤ 12.4 GB. Dense queries 0.1 s; re-embedding ≤ 0.46 s. jedi `workspace_symbol` ≤ 5.8 s |
+
+**Descriptive only; decides nothing.** Resolved: BASE_IDE 1 / 15, U 2 / 15. **13 of the 14 completed bug-fix runs ended at the
+turn cap** (only litestar called done). In 10 of the 14 the agent made **no edit at all**: 60 turns of `read_file` /
+`grep`, often in repeated-call loops. The anchor was surfaced in 12 / 15 runs per arm (2×2: found-and-failed 11 vs 10).
+
+**Agents asked for reproduction:** 6 `python -c` / `python file.py` attempts, all refused by r3's rule. None used the
+`edit_file` + `run_tests` route.
