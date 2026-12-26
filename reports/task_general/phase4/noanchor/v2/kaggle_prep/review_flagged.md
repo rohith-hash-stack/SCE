@@ -1,6 +1,6 @@
 # No-anchor prompts: flagged and rejected
 
-57 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
+55 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
 
 ## v2-delete-03 (delete) - REJECTED
 
@@ -23,24 +23,6 @@ The server has a feature that allows retrieval of a list of available prompts. T
 - violation: names the target `list_prompts` (every word of it)
 - attempts: 2
 
-## v2-delete-16 (delete) - REJECTED
-
-There is a function that determines if a class is a standard library dataclass, excluding those created with a specific framework. It checks if a given class is a dataclass, and then verifies it doesn't have a particular attribute that identifies it as belonging to that framework. It also confirms that the class's declared attributes are consistent with its dataclass fields. Please remove this function, ensuring all tests still pass.
-
-- flag: homonyms: `is_builtin_dataclass` is defined more than once in the repository
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- violation: copies text from the code: if a class is a
-- attempts: 2
-
-## v2-delete-19 (delete) - REJECTED
-
-A component exists that dynamically evaluates a string expression using a potentially unsafe built-in function, within a provided context. This component needs to be removed from the codebase. The removal must not cause any existing tests to fail, indicating that the functionality it provided is no longer needed or is handled elsewhere. The component takes an expression and a context as input and produces an output based on the evaluation.
-
-- flag: homonyms: `evaluate` is defined more than once in the repository
-- flag: little to describe: no docstring and at most 3 body lines
-- violation: names the target `evaluate` (every word of it)
-- attempts: 2
-
 ## v2-delete-24 (delete) - REJECTED
 
 An HTTP response object has a property that provides access to and modification of a specific header related to the range of content being sent. This property returns a dedicated object representing that header's value. Remove this property, ensuring that all existing tests still pass without modification.
@@ -50,33 +32,6 @@ An HTTP response object has a property that provides access to and modification 
 - violation: names the target `Response`
 - violation: names a function that must change: `Response`
 - violation: names a function that must change: `to_header`
-- attempts: 2
-
-## v2-delete-25 (delete) - REJECTED
-
-There is a method that, when called on an object, is supposed to return a mutable mapping. However, it always raises a `NotImplementedError`. Remove this method. The application should continue to function correctly, and all existing tests should still pass after the removal.
-
-- flag: homonyms: `lookup` is defined more than once in the repository
-- flag: little to describe: no docstring and at most 3 body lines
-- scrubber warning: code-like token `NotImplementedError` (not a repository name)
-- violation: backticks
-- attempts: 2
-
-## v2-delete-27 (delete) - REJECTED
-
-The application currently limits the size of incoming request data when it's accessed as a stream, to protect against denial-of-service attacks. Remove this size limitation. The application should continue to process requests without errors, and all existing tests must still pass. Ensure that removing this protection doesn't create new security issues related to handling potentially very large requests.
-
-- violation: names a function that must change: `Request`
-- violation: names a function that must change: `application`
-- violation: names a function that must change: `stream`
-- attempts: 2
-
-## v2-move-15 (move) - REJECTED
-
-There's a function that renders a template file, replacing variables within it and optionally renaming the file if it has a `.tmpl` extension. This function is currently located in a utility module. I need to move this function into a newly created utility module called `scrapy/utils/relocated_ops.py`. After moving it, I need to update all places where this function is imported and used throughout the entire project, including tests and any re-exports, so they point to the new location. The original module should no longer define or expose this function, but may import it from the new module if needed. All existing tests must continue to pass after this change.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- violation: backticks
 - attempts: 2
 
 ## v2-rename-02 (rename) - REJECTED
@@ -89,12 +44,10 @@ The code generates a function to distinguish between different classes based on 
 
 ## v2-rename-03 (rename) - REJECTED
 
-The system authenticates users with a component responsible for handling OAuth flows. This component's name should be updated to `Conduit` everywhere in the codebase. This includes all places where it is referenced: in import statements, class definitions, variable assignments, type hints, and within tests. Ensure all references to the previous name are removed and that all tests continue to pass after this change. The component manages the OAuth process, including opening a browser for authorization and handling the callback.
+The system allows users to log in using an external service. Currently, the internal name for the component managing this login process is too general. Change the internal name of this component to `Conduit` throughout the project. This affects all references to it, including in tests and configuration. A user should still be able to log in without issues, and all automated tests must continue to pass. The change aims to improve the clarity of the codebase by using a more specific name for this functionality.
 
-- violation: names the target `OAuth`
-- violation: names a function that must change: `OAuth`
 - violation: backticks
-- attempts: 2
+- attempts: 3
 
 ## v2-rename-04 (rename_hidden) - REJECTED
 
@@ -107,27 +60,28 @@ Users are sometimes unable to add new instructions to the system. They expect th
 
 ## v2-rename-05 (rename_hidden) - REJECTED
 
-A provider has a method that processes incoming items, which can be either pre-defined data structures or functions intended to be turned into data structures. The method also handles enabling or disabling these items. I need this method's functionality to be renamed to `perform_step`. Update all uses of the method throughout the codebase – calls, references, and tests – to reflect this change. Ensure that all tests pass after the renaming.
+When a user defines a new endpoint, the system uses a specific process to register it with the server, accepting either a function or something that represents a defined endpoint. I need to change how this registration happens: the triggering action should now be called `perform_step` instead of its current name. Please rename the triggering action and update everywhere in the code where it’s used – including tests – so it uses the new name. The user should still be able to define endpoints and have them work as before, but the internal process will be initiated differently.
 
 - flag: homonyms: `add_resource` is defined more than once in the repository
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - violation: backticks
-- attempts: 2
+- attempts: 3
 
 ## v2-rename-06 (rename_hidden) - REJECTED
 
-A provider has a function that incorporates new functionality into its managed components. It can accept pre-built components or process decorated functions to create them, handling configuration details like enabling, disabling, and metadata. I need this function renamed to `perform_step` and all uses of the original name updated across the entire project, including tests and any places where the name appears as a string. The existing functionality should remain unchanged, and all tests must still pass after the renaming.
+Currently, when a user provides a function or a pre-defined item to the system, it's registered for use. This registration process also handles associated settings and whether the item is active. I need this registration process renamed to `perform_step` and all references to the old process updated throughout the system, including automated checks and any text where the process is mentioned. The expectation is that the system behaves identically after this change, simply using a different internal name for this action.
 
 - flag: homonyms: `add_tool` is defined more than once in the repository
 - violation: backticks
-- attempts: 2
+- attempts: 3
 
 ## v2-rename-12 (rename) - REJECTED
 
-There's a function that registers a method to be invoked before data is deserialized. This function currently has a name that suggests it happens before loading, but it's more generally a step in the processing. Rename this function to `perform_step`. Ensure that all references to the old name are updated throughout the codebase, including in tests and any generated files. The functionality should remain exactly the same, and all tests must continue to pass after the change.
+Data is prepared before being used by the application. This preparation is currently identified with a name that implies it happens only before loading data, but it’s a more general processing step. Change the name of this preparation step to `perform_step`. Update all references to the old name throughout the project. A user should experience no functional difference after this change; data processing should continue to work as expected, and all tests must pass.
 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - violation: backticks
-- attempts: 2
+- attempts: 3
 
 ## v2-rename-15 (rename_hidden) - REJECTED
 
@@ -138,12 +92,11 @@ Sometimes, the application doesn't show dates and times in the user's preferred 
 
 ## v2-rename-17 (rename_hidden) - REJECTED
 
-A property retrieves the last configuration wrapper from a stack. This property is used throughout the project, including in tests and potentially in generated code. Rename this property to `perform_step` and update all references to the old name. Ensure all tests pass after the change, and that no instances of the old name remain. Other similarly named elements elsewhere in the codebase should not be modified.
+The application sometimes applies the wrong settings when a user customizes its behavior. This happens because the system isn't consistently retrieving the most recent configuration from its internal settings stack. I need to update how the system gets the latest configuration, giving this process the name `perform_step`. Every place where the system previously retrieved the latest configuration needs to be updated to use this new name, so the correct settings are consistently applied. All tests must continue to pass after this change. It's crucial to only modify the configuration retrieval and not other similar features.
 
 - flag: little to describe: no docstring and at most 3 body lines
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - violation: backticks
-- attempts: 2
+- attempts: 3
 
 ## v2-rename-18 (rename_hidden) - REJECTED
 
@@ -156,12 +109,11 @@ Sometimes, when defining data structures, the resulting definition is incomplete
 
 ## v2-rename-19 (rename_hidden) - REJECTED
 
-A class includes a method that validates a status value, raising an error if it's invalid. This method is called from various parts of the project, and its functionality is also tested. Rename this validation method to `perform_step` and update all calls to it throughout the codebase, including tests, to use the new name. Ensure all tests pass after the change and that no instances of the old method name remain. Only this specific validation method should be renamed; other code using the name `check` should be left as is.
+The application sometimes displays an error message when a process is not in the expected state. This error occurs during a status evaluation. We want to rename this status evaluation to better reflect its purpose. After the change, the application should still correctly identify invalid states and display the error message as before, but the internal process used to assess the state should be called `perform_step`. All tests must continue to pass, and the user experience should not be affected. Ensure all references to the old process name are updated.
 
-- violation: names the target `check`
-- violation: names the target `GraphNodeStatusError`
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - violation: backticks
-- attempts: 2
+- attempts: 3
 
 ## v2-rename-21 (rename) - REJECTED
 
@@ -185,23 +137,20 @@ When a visual style is no longer needed, the system updates the displayed text. 
 
 ## v2-rename-23 (rename_hidden) - REJECTED
 
-A function parses a string, typically from an HTTP header, and constructs an object based on its content. This function is used in several places across the codebase. I need to rename this function to `perform_step` and ensure all calls and references to the original function name are updated accordingly, including within tests and string literals. Other functions with similar names should remain unchanged. All tests must still pass after this change.
+Sometimes when a user revisits a webpage, the server uses a unique identifier to determine if the page content has changed since their last visit. There’s a process that handles this identifier. I need to rename this process to `perform_step` and update everywhere it’s used throughout the project. The expected behavior is that caching continues to work correctly, and all existing tests pass after this change.
 
 - flag: homonyms: `from_header` is defined more than once in the repository
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- violation: names the target `from_header` (every word of it)
 - violation: backticks
-- attempts: 2
+- attempts: 3
 
 ## v2-rename-24 (rename_hidden) - REJECTED
 
-There is a function that adds a rule or factory to a mapping and binds it. This function is used throughout the project, including in tests. I need to rename this function to `perform_step` and update all usages of the old name to the new name. This includes calls, references, and uses within tests, templates, stub files, and strings. All tests must continue to pass after the change. Other functions named `add` elsewhere in the project should remain unchanged.
+When defining routes for the application, a particular process is used to register them. I need to rename this process to `perform_step` and update all places where it’s used. A user should experience no change in how the application handles requests; all existing routes should continue to work as before, and the automated tests must still succeed. Other similar operations within the application should remain unaffected.
 
 - flag: homonyms: `add` is defined more than once in the repository
-- violation: names the target `add`
-- violation: names the target `Map`
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - violation: backticks
-- attempts: 2
+- attempts: 3
 
 ## v2-rename-25 (rename) - REJECTED
 
@@ -229,24 +178,6 @@ There's a function that identifies whether a given type is a generic type. Right
 - scrubber warning: code-like token `some_type` (not a repository name)
 - violation: names the target `is_generic`
 - attempts: 3
-
-## v2-signature-04 (signature) - REJECTED
-
-There is a function that generates a mapping of type variables to actual types. Currently, when calling this function, a dictionary representing an existing mapping can be passed as a positional argument. I need to change this so that the existing mapping must be passed using a keyword, specifically by writing `old_mapping=...`. Update all calls to this function throughout the codebase and its tests to use this keyword argument. Ensure all tests continue to pass after this change.
-
-- flag: signature: the parameter name stays in the request
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- violation: names the target `generate_mapping` (every word of it)
-- violation: backticks
-- attempts: 2
-
-## v2-signature-09 (signature) - REJECTED
-
-There is a function that verifies if a mode is correctly associated with a provider. Currently, the mode can be passed as a standard argument. I need to modify this so the mode must be passed using a keyword, specifically named 'mode'. This change needs to be applied to every call of this function throughout the codebase and tests, and all tests must still pass. The accepted values for the mode are defined by the `mode` enumeration.
-
-- flag: signature: the parameter name stays in the request
-- violation: backticks
-- attempts: 2
 
 ## v2-signature-12 (signature) - REJECTED
 
@@ -318,6 +249,14 @@ A function exists that verifies the number of arguments given when defining a mo
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
 
+## v2-delete-16 (delete)
+
+There is a function that determines whether a class is a standard dataclass. It checks a class’s attributes and annotations. Sometimes, when a user defines a class using the standard library’s dataclass tools, the system incorrectly identifies it. Please remove this function. All existing tests must still pass after the removal, ensuring the system correctly handles standard dataclasses as expected.
+
+- flag: homonyms: `is_builtin_dataclass` is defined more than once in the repository
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 3
+
 ## v2-delete-17 (delete)
 
 There is a function that constructs a dictionary of additional parameters to send to a large language model, based on a user's specified 'thinking' preference and the model's profile. This function handles different model providers like Anthropic, OpenAI, and Qwen, translating the user's preference into the provider's specific parameter format. Remove this function. The rest of the application should continue to work as before, and all existing tests should still pass.
@@ -335,6 +274,14 @@ There is a method on a response object that is intended to provide an iterator o
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
+## v2-delete-19 (delete)
+
+The system allows users to define custom checks using strings. Currently, these strings are processed in a way that could allow malicious code to run. I need to remove the functionality that processes these strings. Users expect to be able to define these checks, but the current implementation is unsafe. Removing this functionality should not break any other part of the system, and all tests should continue to pass.
+
+- flag: homonyms: `evaluate` is defined more than once in the repository
+- flag: little to describe: no docstring and at most 3 body lines
+- attempts: 2
+
 ## v2-delete-20 (delete)
 
 The system includes a feature that converts a series generation expression into SQL compatible with a specific data warehouse. This conversion involves handling the inclusivity or exclusivity of the series' end value. I need to remove this conversion feature completely, ensuring that all existing tests still pass after the removal. The code currently defines a function to perform this conversion.
@@ -349,6 +296,14 @@ The system currently has a function that parses a partitioning specification, ex
 
 - flag: writer: ambiguous (It is not clear how the parsing logic is used elsewhere, or if removing this function requires changes to other parts of the code.)
 - attempts: 1
+
+## v2-delete-25 (delete)
+
+The application sometimes crashes with an error indicating that a required feature is not implemented when trying to access certain data. This happens when the application attempts to retrieve a mapping from an object. Remove the part of the code that causes this error. The application should then work as expected, and all tests should still pass. Users expect to be able to retrieve this data without a crash.
+
+- flag: homonyms: `lookup` is defined more than once in the repository
+- flag: little to describe: no docstring and at most 3 body lines
+- attempts: 2
 
 ## v2-move-02 (move)
 
@@ -386,6 +341,14 @@ There is a function that takes a floating-point number representing a timestamp 
 - flag: signature: the parameter name stays in the request
 - attempts: 1
 
+## v2-signature-04 (signature)
+
+A function builds a mapping between type variables and their concrete types. Currently, when providing a pre-existing mapping to this function, it can be done in two ways: by position or by name. I need to enforce that the pre-existing mapping is always provided by name. A user might currently provide it using just the value, but they should always specify which parameter the value corresponds to. All tests must still succeed after this change.
+
+- flag: signature: the parameter name stays in the request
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
 ## v2-signature-05 (signature)
 
 The authorization check function currently accepts the context as a positional argument. Change this so that the context must be passed as a keyword argument. Update all places where this function is called to use the keyword argument syntax when providing the context. Ensure that all tests continue to pass after this change.
@@ -412,6 +375,13 @@ Currently, when sending a message to the client, the type of message is passed a
 ## v2-signature-08 (signature)
 
 There is a method that stores data associated with a session. Currently, when calling this method to store data, you provide the data as a regular argument. I need to change this so that the data must be passed using a keyword argument. This means you must specify the argument's name when calling the method. Update all places where this method is called to use the keyword argument, ensuring all tests continue to pass. The data being stored is referred to as value.
+
+- flag: signature: the parameter name stays in the request
+- attempts: 2
+
+## v2-signature-09 (signature)
+
+A function validates whether a specific mode is supported by a particular service. Currently, the mode can be specified in a call to this function in either a positional or keyword manner. I need to enforce that the mode is *always* specified using a keyword argument. This change needs to be applied to every call to this function throughout the project and its tests. A user expects to be able to use any supported mode with any service, and all tests should continue to pass after this change.
 
 - flag: signature: the parameter name stays in the request
 - attempts: 2
