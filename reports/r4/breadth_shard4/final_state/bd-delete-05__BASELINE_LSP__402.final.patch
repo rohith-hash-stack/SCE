@@ -1,0 +1,62 @@
+diff --git a/src/packaging/specifiers.py b/src/packaging/specifiers.py
+index 3387c9e07628f73c35d35132bf2dd2214a03755e..f9acf69a48c8e2a33ca85c753845a6517a710c2b 100644
+--- a/src/packaging/specifiers.py
++++ b/src/packaging/specifiers.py
+@@ -76,13 +76,7 @@ UnparsedVersion = Union[Version, str]
+ UnparsedVersionVar = TypeVar("UnparsedVersionVar", bound=UnparsedVersion)
+ 
+ 
+-def _coerce_version(version: UnparsedVersion) -> Version | None:
+-    if not isinstance(version, Version):
+-        try:
+-            version = Version(version)
+-        except InvalidVersion:
+-            return None
+-    return version
++
+ 
+ 
+ # Operators whose result is just a direct Version comparison, given a parsed
+@@ -394,8 +388,9 @@ class Specifier(BaseSpecifier):
+         if self._spec_version is not None and self._spec_version[0] == version:
+             return self._spec_version[1]
+ 
+-        version_specifier = _coerce_version(version)
+-        if version_specifier is None:
++        try:
++            version_specifier = Version(version)
++        except InvalidVersion:
+             return None
+ 
+         self._spec_version = (version, version_specifier)
+@@ -649,8 +644,9 @@ class Specifier(BaseSpecifier):
+         if self._spec[0] == "===":
+             return bool(list(self.filter([item], prereleases=prereleases)))
+ 
+-        parsed = _coerce_version(item)
+-        if parsed is None:
++        try:
++            parsed = Version(item)
++        except InvalidVersion:
+             # Standard operators never match an unparsable input.
+             return False
+ 
+@@ -763,7 +759,17 @@ def _apply_prereleases_filter(
+     return (
+         item
+         for item in matches
+-        if (parsed := _coerce_version(item if key is None else key(item))) is None
++        if (
++            parsed := (
++                item if key is None else key(item)
++            )
++            try:
++                Version(parsed)
++            except InvalidVersion:
++                parsed
++            else:
++                parsed
++        ) is None
+         or not parsed.is_prerelease
+     )
+ 

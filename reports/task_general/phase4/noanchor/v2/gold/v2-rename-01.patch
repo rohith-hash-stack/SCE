@@ -1,0 +1,92 @@
+diff --git a/src/cattr/__init__.py b/src/cattr/__init__.py
+index 50f2a06..baeb41c 100644
+--- a/src/cattr/__init__.py
++++ b/src/cattr/__init__.py
+@@ -10,14 +10,14 @@ __all__ = (
+     "override",
+     "structure",
+     "structure_attrs_fromdict",
+-    "structure_attrs_fromtuple",
++    "perform_step",
+     "unstructure",
+ )
+ from cattrs import global_converter
+ 
+ unstructure = global_converter.unstructure
+ structure = global_converter.structure
+-structure_attrs_fromtuple = global_converter.structure_attrs_fromtuple
++perform_step = global_converter.perform_step
+ structure_attrs_fromdict = global_converter.structure_attrs_fromdict
+ register_structure_hook = global_converter.register_structure_hook
+ register_structure_hook_func = global_converter.register_structure_hook_func
+diff --git a/src/cattrs/__init__.py b/src/cattrs/__init__.py
+index 2252272..be42d39 100644
+--- a/src/cattrs/__init__.py
++++ b/src/cattrs/__init__.py
+@@ -37,7 +37,7 @@ __all__ = [
+     "register_unstructure_hook_func",
+     "structure",
+     "structure_attrs_fromdict",
+-    "structure_attrs_fromtuple",
++    "perform_step",
+     "transform_error",
+     "unstructure",
+ ]
+@@ -47,7 +47,7 @@ global_converter: Final = Converter()
+ 
+ unstructure = global_converter.unstructure
+ structure = global_converter.structure
+-structure_attrs_fromtuple = global_converter.structure_attrs_fromtuple
++perform_step = global_converter.perform_step
+ structure_attrs_fromdict = global_converter.structure_attrs_fromdict
+ register_structure_hook = global_converter.register_structure_hook
+ register_structure_hook_func = global_converter.register_structure_hook_func
+diff --git a/src/cattrs/converters.py b/src/cattrs/converters.py
+index 70c19b4..53877e2 100644
+--- a/src/cattrs/converters.py
++++ b/src/cattrs/converters.py
+@@ -238,7 +238,7 @@ class BaseConverter:
+             self._structure_attrs = self.structure_attrs_fromdict
+         else:
+             self._unstructure_attrs = self.unstructure_attrs_astuple
+-            self._structure_attrs = self.structure_attrs_fromtuple
++            self._structure_attrs = self.perform_step
+ 
+         self._unstructure_func = MultiStrategyDispatch(
+             unstructure_fallback_factory, self
+@@ -783,7 +783,7 @@ class BaseConverter:
+ 
+     # Attrs classes.
+ 
+-    def structure_attrs_fromtuple(self, obj: tuple[Any, ...], cl: type[T]) -> T:
++    def perform_step(self, obj: tuple[Any, ...], cl: type[T]) -> T:
+         """Load an attrs class from a sequence (tuple)."""
+         conv_obj = []  # A list of converter parameters.
+         for a, value in zip(fields(cl), obj):
+diff --git a/tests/test_phase2_rename_structure_attrs_fromtuple.py b/tests/test_phase2_rename_structure_attrs_fromtuple.py
+new file mode 100644
+index 0000000..711483f
+--- /dev/null
++++ b/tests/test_phase2_rename_structure_attrs_fromtuple.py
+@@ -0,0 +1,8 @@
++import importlib
++
++
++def test_phase2_rename_perform_step():
++    owner = importlib.import_module('cattrs.converters')
++    owner = getattr(owner, 'BaseConverter')
++    assert hasattr(owner, 'perform_step')
++    assert not hasattr(owner, 'structure_attrs_fromtuple')
+diff --git a/tests/test_structure_attrs.py b/tests/test_structure_attrs.py
+index 3de7e9f..dbf1560 100644
+--- a/tests/test_structure_attrs.py
++++ b/tests/test_structure_attrs.py
+@@ -72,7 +72,7 @@ def test_structure_tuple(cl_and_vals):
+     """Test loading from a tuple, by registering the loader."""
+     converter = BaseConverter()
+     cl, vals, kwargs = cl_and_vals
+-    converter.register_structure_hook(cl, converter.structure_attrs_fromtuple)
++    converter.register_structure_hook(cl, converter.perform_step)
+     obj = cl(*vals, **kwargs)
+ 
+     dumped = astuple(obj)

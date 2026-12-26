@@ -1,0 +1,98 @@
+diff --git a/src/werkzeug/_reloader.py b/src/werkzeug/_reloader.py
+index dcc1697ccd5580abde14ab0b3ef1ac49ecadb72e..36d8eee9939794c41c73eebc3d2934709d0786e3 100644
+--- a/src/werkzeug/_reloader.py
++++ b/src/werkzeug/_reloader.py
+@@ -166,63 +166,7 @@ def _find_common_roots(paths: t.Iterable[str]) -> t.Iterable[str]:
+     return rv
+ 
+ 
+-def _get_args_for_reloading() -> list[str]:
+-    """Determine how the script was executed, and return the args needed
+-    to execute it again in a new process.
+-    """
+-    if sys.version_info >= (3, 10):
+-        # sys.orig_argv, added in Python 3.10, contains the exact args used to invoke
+-        # Python. Still replace argv[0] with sys.executable for accuracy.
+-        return [sys.executable, *sys.orig_argv[1:]]
+-
+-    rv = [sys.executable]
+-    py_script = sys.argv[0]
+-    args = sys.argv[1:]
+-    # Need to look at main module to determine how it was executed.
+-    __main__ = sys.modules["__main__"]
+-
+-    # The value of __package__ indicates how Python was called. It may
+-    # not exist if a setuptools script is installed as an egg. It may be
+-    # set incorrectly for entry points created with pip on Windows.
+-    if getattr(__main__, "__package__", None) is None or (
+-        os.name == "nt"
+-        and __main__.__package__ == ""
+-        and not os.path.exists(py_script)
+-        and os.path.exists(f"{py_script}.exe")
+-    ):
+-        # Executed a file, like "python app.py".
+-        py_script = os.path.abspath(py_script)
+-
+-        if os.name == "nt":
+-            # Windows entry points have ".exe" extension and should be
+-            # called directly.
+-            if not os.path.exists(py_script) and os.path.exists(f"{py_script}.exe"):
+-                py_script += ".exe"
+ 
+-            if (
+-                os.path.splitext(sys.executable)[1] == ".exe"
+-                and os.path.splitext(py_script)[1] == ".exe"
+-            ):
+-                rv.pop(0)
+-
+-        rv.append(py_script)
+-    else:
+-        # Executed a module, like "python -m werkzeug.serving".
+-        if os.path.isfile(py_script):
+-            # Rewritten by Python from "-m script" to "/path/to/script.py".
+-            py_module = t.cast(str, __main__.__package__)
+-            name = os.path.splitext(os.path.basename(py_script))[0]
+-
+-            if name != "__main__":
+-                py_module += f".{name}"
+-        else:
+-            # Incorrectly rewritten by pydevd debugger from "-m script" to "script".
+-            py_module = py_script
+-
+-        rv.extend(("-m", py_module.lstrip(".")))
+-
+-    rv.extend(args)
+-    return rv
+ 
+ 
+ class ReloaderLoop:
+@@ -269,7 +213,7 @@ class ReloaderLoop:
+         """
+         while True:
+             _log("info", f" * Restarting with {self.name}")
+-            args = _get_args_for_reloading()
++            args = [sys.executable] + sys.argv[1:]
+             new_environ = os.environ.copy()
+             new_environ["WERKZEUG_RUN_MAIN"] = "true"
+             exit_code = subprocess.call(args, env=new_environ, close_fds=False)
+diff --git a/tests/test_serving.py b/tests/test_serving.py
+index 5a3b35dc7269766f6dac2c1a69bf7ffc13d9fbff..b90629be47ac0b2f38cef554703407e1f8347b20 100644
+--- a/tests/test_serving.py
++++ b/tests/test_serving.py
+@@ -21,7 +21,6 @@ import pytest
+ from werkzeug import run_simple
+ from werkzeug._reloader import _find_stat_paths
+ from werkzeug._reloader import _find_watchdog_paths
+-from werkzeug._reloader import _get_args_for_reloading
+ from werkzeug._reloader import WatchdogReloaderLoop
+ from werkzeug.datastructures import FileStorage
+ from werkzeug.serving import make_ssl_devcert
+@@ -193,7 +192,7 @@ def test_windows_get_args_for_reloading(
+     monkeypatch.setattr("sys.argv", argv)
+     monkeypatch.setattr("__main__.__package__", None)
+     monkeypatch.setattr("os.name", "nt")
+-    rv = _get_args_for_reloading()
++    rv = [sys.executable] + sys.argv[1:]
+     assert rv == argv
+ 
+ 

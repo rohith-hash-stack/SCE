@@ -1,0 +1,105 @@
+diff --git a/src/werkzeug/_header_property.py b/src/werkzeug/_header_property.py
+index d0e0bf64..2956b9c4 100644
+--- a/src/werkzeug/_header_property.py
++++ b/src/werkzeug/_header_property.py
+@@ -265,7 +265,7 @@ def make_set_header_set(
+         if isinstance(value, HeaderSet):
+             response.headers[key] = value.to_header()
+         else:
+-            response.headers[key] = dump_header(value)
++            response.headers[key] = dump_header(iterable=value)
+ 
+     return set_header_set
+ 
+diff --git a/src/werkzeug/datastructures/auth.py b/src/werkzeug/datastructures/auth.py
+index 54f01463..2bd0eaa3 100644
+--- a/src/werkzeug/datastructures/auth.py
++++ b/src/werkzeug/datastructures/auth.py
+@@ -178,7 +178,7 @@ class Authorization:
+         if self.token is not None:
+             return f"{self.type.title()} {self.token}"
+ 
+-        return f"{self.type.title()} {dump_header(self.parameters)}"
++        return f"{self.type.title()} {dump_header(iterable=self.parameters)}"
+ 
+     def __str__(self) -> str:
+         return self.to_header()
+@@ -447,7 +447,7 @@ class WWWAuthenticate:
+ 
+             return f"Digest {', '.join(items)}"
+ 
+-        return f"{self.type.title()} {dump_header(self.parameters)}"
++        return f"{self.type.title()} {dump_header(iterable=self.parameters)}"
+ 
+     def __bool__(self) -> bool:
+         return self._type != ""
+diff --git a/src/werkzeug/datastructures/cache_control.py b/src/werkzeug/datastructures/cache_control.py
+index 6e77c2f6..ddc42e6c 100644
+--- a/src/werkzeug/datastructures/cache_control.py
++++ b/src/werkzeug/datastructures/cache_control.py
+@@ -142,7 +142,7 @@ class _CacheControl(cabc.Mapping[str, str | None]):
+ 
+     def to_header(self) -> str:
+         """Convert to a ``Cache-Control`` header value."""
+-        return dump_header(self._data)
++        return dump_header(iterable=self._data)
+ 
+     def __str__(self) -> str:
+         return self.to_header()
+diff --git a/src/werkzeug/datastructures/set.py b/src/werkzeug/datastructures/set.py
+index 75a67442..72ed58c5 100644
+--- a/src/werkzeug/datastructures/set.py
++++ b/src/werkzeug/datastructures/set.py
+@@ -143,7 +143,7 @@ class HeaderSet(cabc.MutableSet[str]):
+ 
+     def to_header(self) -> str:
+         """Convert to a header value."""
+-        return dump_header(self._order)
++        return dump_header(iterable=self._order)
+ 
+     def __getitem__(self, idx: t.SupportsIndex) -> str:
+         return self._order[idx]
+diff --git a/src/werkzeug/http.py b/src/werkzeug/http.py
+index 02e9f839..5d341604 100644
+--- a/src/werkzeug/http.py
++++ b/src/werkzeug/http.py
+@@ -293,7 +293,7 @@ def dump_options_header(header: str | None, options: t.Mapping[str, t.Any]) -> s
+     return "; ".join(segments)
+ 
+ 
+-def dump_header(iterable: cabc.Mapping[str, t.Any] | cabc.Iterable[t.Any]) -> str:
++def dump_header(*, iterable: cabc.Mapping[str, t.Any] | cabc.Iterable[t.Any]) -> str:
+     """Produce a header value from a list of items or ``key=value`` pairs, separated by
+     commas ``,``.
+ 
+diff --git a/tests/test_http.py b/tests/test_http.py
+index 08fa4256..0bb797ce 100644
+--- a/tests/test_http.py
++++ b/tests/test_http.py
+@@ -377,9 +377,9 @@ class TestHTTPUtility:
+         assert "fizz" not in http.dump_options_header("foo", {"bar": 42, "fizz": None})
+ 
+     def test_dump_header(self):
+-        assert http.dump_header([1, 2, 3]) == "1, 2, 3"
+-        assert http.dump_header({"foo": "bar"}) == "foo=bar"
+-        assert http.dump_header({"foo*": "UTF-8''bar"}) == "foo*=UTF-8''bar"
++        assert http.dump_header(iterable=[1, 2, 3]) == "1, 2, 3"
++        assert http.dump_header(iterable={"foo": "bar"}) == "foo=bar"
++        assert http.dump_header(iterable={"foo*": "UTF-8''bar"}) == "foo*=UTF-8''bar"
+ 
+     def test_parse_cookie(self):
+         cookies = http.parse_cookie(
+diff --git a/tests/test_phase2_signature_dump_header.py b/tests/test_phase2_signature_dump_header.py
+new file mode 100644
+index 00000000..a71404ac
+--- /dev/null
++++ b/tests/test_phase2_signature_dump_header.py
+@@ -0,0 +1,8 @@
++import importlib
++import inspect
++
++
++def test_phase2_keyword_only_iterable():
++    owner = importlib.import_module('werkzeug.http')
++    p = inspect.signature(getattr(owner, 'dump_header')).parameters['iterable']
++    assert p.kind is inspect.Parameter.KEYWORD_ONLY

@@ -1,0 +1,66 @@
+diff --git a/src/cattrs/cols.py b/src/cattrs/cols.py
+index bd1e9631e82dd93d6ceec2fedf1fabdc4959b5dc..9f9b02caca7a54f1569ba20635843fbbf72e1ddf 100644
+--- a/src/cattrs/cols.py
++++ b/src/cattrs/cols.py
+@@ -73,15 +73,7 @@ def is_abstract_set(type) -> bool:
+     return type is AbcSet or (getattr(type, "__origin__", None) is AbcSet)
+ 
+ 
+-def is_namedtuple(type: Any) -> bool:
+-    """A predicate function for named tuples."""
+-
+-    if is_subclass(type, tuple):
+-        for cl in type.mro():
+-            orig_bases = cl.__dict__.get("__orig_bases__", ())
+-            if NamedTuple in orig_bases:
+-                return True
+-    return False
++
+ 
+ 
+ def _is_passthrough(type: type[tuple], converter: BaseConverter) -> bool:
+diff --git a/src/cattrs/cols_is_namedtuple.py b/src/cattrs/cols_is_namedtuple.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..68becfa9dc22663e84497b5d01f5fe821ae0f60f
+--- /dev/null
++++ b/src/cattrs/cols_is_namedtuple.py
+@@ -0,0 +1,16 @@
++from typing import Any
++
++from typing_extensions import NamedTuple
++
++from .gen import is_subclass
++
++
++def is_namedtuple(type: Any) -> bool:
++    """A predicate function for named tuples."""
++
++    if is_subclass(type, tuple):
++        for cl in type.mro():
++            orig_bases = cl.__dict__.get("__orig_bases__", ())
++            if NamedTuple in orig_bases:
++                return True
++    return False
+\ No newline at end of file
+diff --git a/src/cattrs/converters.py b/src/cattrs/converters.py
+index 70c19b449fe1b2e3c0f0b43f3b73c21fbbe31e48..a2cec47d1baea897d91934543dbc016a39752311 100644
+--- a/src/cattrs/converters.py
++++ b/src/cattrs/converters.py
+@@ -65,15 +65,15 @@ from .cols import (
+     homogenous_tuple_structure_factory,
+     is_abstract_set,
+     is_defaultdict,
+-    is_namedtuple,
+     is_sequence,
+     iterable_unstructure_factory,
+     list_structure_factory,
+     mapping_structure_factory,
+     mapping_unstructure_factory,
+     namedtuple_structure_factory,
+-    namedtuple_unstructure_factory,
+ )
++from .cols_is_namedtuple import is_namedtuple
++from .cols import namedtuple_unstructure_factory)
+ from .disambiguators import create_default_dis_func, is_supported_union
+ from .dispatch import (
+     HookFactory,

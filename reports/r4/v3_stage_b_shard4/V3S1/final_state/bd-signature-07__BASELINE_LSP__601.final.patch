@@ -1,0 +1,153 @@
+diff --git a/src/packaging/dependency_groups.py b/src/packaging/dependency_groups.py
+index ec8f2c49eac18617ee2f390a4e622281907351c5..5d2f5308736a0f7cb998a084c10d752b36a79a42 100644
+--- a/src/packaging/dependency_groups.py
++++ b/src/packaging/dependency_groups.py
+@@ -200,7 +200,7 @@ class DependencyGroupResolver:
+                 # presence of errors
+                 if include_group in self._include_graph_ancestors.get(group, ()):
+                     errors.error(
+-                        CyclicDependencyGroup(
++                        error=CyclicDependencyGroup(
+                             requested_group, group, item.include_group
+                         )
+                     )
+@@ -237,13 +237,13 @@ class DependencyGroupResolver:
+             return self._parsed_groups[group]
+ 
+         if group not in self.dependency_groups:
+-            errors.error(LookupError(f"Dependency group '{group}' not found"))
++            errors.error(error=LookupError(f"Dependency group '{group}' not found"))
+             return ()
+ 
+         raw_group = self.dependency_groups[group]
+         if isinstance(raw_group, str):
+             errors.error(
+-                TypeError(
++                error=TypeError(
+                     f"Dependency group {group!r} contained a string rather than a list."
+                 )
+             )
+@@ -251,7 +251,7 @@ class DependencyGroupResolver:
+ 
+         if not isinstance(raw_group, Sequence):
+             errors.error(
+-                TypeError(f"Dependency group {group!r} is not a sequence type.")
++                error=TypeError(f"Dependency group {group!r} is not a sequence type.")
+             )
+             return ()
+ 
+@@ -267,8 +267,8 @@ class DependencyGroupResolver:
+             elif isinstance(item, Mapping):
+                 if tuple(item.keys()) != ("include-group",):
+                     errors.error(
+-                        InvalidDependencyGroupObject(
+-                            f"Invalid dependency group item: {item!r}"
++                        error=InvalidDependencyGroupItem(
++                            group, item, message
+                         )
+                     )
+                 else:
+@@ -278,13 +278,13 @@ class DependencyGroupResolver:
+                             "Dependency group include-group value is not a string: "
+                             f"{item!r}"
+                         )
+-                        errors.error(TypeError(msg))
++                        errors.error(error=TypeError(msg))
+                     else:
+                         elements.append(
+                             DependencyGroupInclude(include_group=include_group)
+                         )
+             else:
+-                errors.error(TypeError(f"Invalid dependency group item: {item!r}"))
++                errors.error(error=TypeError(f"Invalid dependency group item: {item!r}"))
+ 
+         # If errors were detected while parsing this group, present the
+         # group as empty and do not cache the result.
+@@ -343,7 +343,7 @@ def _normalize_group_names(
+     for normed_name, names in original_names.items():
+         if len(names) > 1:
+             errors.error(
+-                DuplicateGroupNames(
++                error=DuplicateGroupNames(
+                     "Duplicate dependency group names: "
+                     f"{normed_name} ({', '.join(names)})"
+                 )
+diff --git a/src/packaging/errors.py b/src/packaging/errors.py
+index 912da38366447e5d212525c9a6270d4304670392..2498250c11d2c7fa75838b95cc4fc0529b91349f 100644
+--- a/src/packaging/errors.py
++++ b/src/packaging/errors.py
+@@ -88,6 +88,7 @@ class _ErrorCollector:
+ 
+     def error(
+         self,
++        *, 
+         error: Exception,
+     ) -> None:
+         """Add an error to the list."""
+diff --git a/src/packaging/metadata.py b/src/packaging/metadata.py
+index b94c2a2ea7722b0c9dfefeda3d9d32cf70ff5bb8..f5b9e5f506229bc9a357734ac9de57680a3ee657 100644
+--- a/src/packaging/metadata.py
++++ b/src/packaging/metadata.py
+@@ -863,7 +863,7 @@ class Metadata:
+                             field_metadata_version = cls.__dict__[key].added
+                         except KeyError:
+                             exc = InvalidMetadata(key, f"unrecognized field: {key!r}")
+-                            collector.error(exc)
++                            collector.error(error=exc)
+                             continue
+                         field_age = _VALID_METADATA_VERSIONS.index(
+                             field_metadata_version
+@@ -875,11 +875,11 @@ class Metadata:
+                                 f"{field} introduced in metadata version "
+                                 f"{field_metadata_version}, not {metadata_version}",
+                             )
+-                            collector.error(exc)
++                            collector.error(error=exc)
+                             continue
+                     getattr(ins, key)
+                 except InvalidMetadata as exc:
+-                    collector.error(exc)
++                    collector.error(error=exc)
+ 
+             collector.finalize("invalid metadata")
+ 
+@@ -901,7 +901,7 @@ class Metadata:
+                         message = f"{unparsed_key!r} has invalid data"
+                     else:
+                         message = f"unrecognized field: {unparsed_key!r}"
+-                    collector.error(InvalidMetadata(unparsed_key, message))
++                    collector.error(error=InvalidMetadata(unparsed_key, message))
+                 try:
+                     validated = cls.from_raw(raw, validate=validate)
+                 except ExceptionGroup as exc_group:
+@@ -915,7 +915,7 @@ class Metadata:
+                             and exc.field in unparsed
+                             and _EMAIL_TO_RAW_MAPPING.get(exc.field) not in raw
+                         ):
+-                            collector.error(exc)
++                            collector.error(error=exc)
+                 else:
+                     if not collector.errors:  # pragma: no branch
+                         return validated
+diff --git a/tests/test_errors.py b/tests/test_errors.py
+index 7a543dd88bf433abaca83c86c8098e9cd2ca3636..36bf9b5db734faf61e748eda780cc6718c2e518c 100644
+--- a/tests/test_errors.py
++++ b/tests/test_errors.py
+@@ -12,7 +12,7 @@ def test_error_collector_collect() -> None:
+     with collector.collect():
+         raise KeyError("second error")
+ 
+-    collector.error(TypeError("third error"))
++    collector.error(error=TypeError("third error"))
+ 
+     with pytest.raises(packaging.errors.ExceptionGroup) as exc_info:
+         collector.finalize("collected errors")
+@@ -65,7 +65,7 @@ def test_error_collector_on_exit() -> None:
+         pytest.raises(packaging.errors.ExceptionGroup) as exc_info,
+         collector.on_exit("exiting"),
+     ):
+-        collector.error(ValueError("an error"))
++        collector.error(error=ValueError("an error"))
+ 
+     exception_group = exc_info.value
+     assert exception_group.message == "exiting"

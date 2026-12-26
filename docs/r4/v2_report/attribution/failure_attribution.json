@@ -1,0 +1,6510 @@
+{
+ "rules": "Failure attribution for the breadth study's 192 runs (retrospective; descriptive; never re-scores or reclassifies).\n\n    python -B -m harness.experiments.r4.retrospective.attribution\n\nInput: `reports/r4/retrospective_audit/run_features.json` and `discovery_coverage.json` (this package), the frozen score\nfiles and the frozen quality evaluator's per-run metrics. Output: `failure_attribution.json` / `.csv` in the same\ndirectory. A run's resolved/unresolved status is the frozen primary's, unchanged.\n\n**Remaining places** are the scorer's: the derived check's per-file counts beyond the answer key's, outside the\ntest files the scorer restores (validated: equal to every score file's `remaining`). Two documented look-alike files\nare set apart as **task/scorer artifacts**, not agent failures (`ARTIFACTS`, with their evidence); delete tasks have\nno derived check, so their remaining references are the files still using the target's name beyond the answer key's\ntree, minus look-alikes.\n\n**Contributing causes (multi-label, per unresolved run):**\n- `incomplete_discovery`: places remain that the agent had no evidence of: for PRISM_GW_C, places remain while the\n  gateway's own tracking ends with 0 pending (they were never in PRISM's list) and the agent made no text search for\n  the name; for BASELINE_LSP, places remain and the agent neither asked `find_references` about the target nor made\n  a text search for its name; or a manual judgement in `MANUAL` (with evidence).\n- `discovered_not_completed`: places remain that were visible to the agent (PRISM: the gateway still listed them as\n  pending at the end; baseline: its find_references or text search covered them) when the run ended.\n- `incorrect_repair`: no remaining places (or the delete target gone) but the scored tests fail, or the definition\n  is not as asked (`facts`); i.e. the change is in the right places and wrong in behaviour.\n- `missing_behavioural_feedback`: scored tests fail at the end and no `run_tests` came after the last applied edit.\n- `feedback_not_effective`: scored tests fail at the end, and `run_tests` after the last edit showed failures (or no\n  results), which the run did not fix; `feedback_degraded` when those runs only timed out or produced no results.\n- `failures_not_visible`: every failing scored test is hidden from the agent: in a hidden test file, or a test the\n  hidden scoring patch adds or rewrites inside a visible file; the agent's own test runs could not show it.\n- `premature_completion`: the harness accepted `done` while the run is unresolved.\n- `premature_done_attempt`: `done` was rejected (gate) or blocked (gateway) at least once (caught by the harness).\n- `inadequate_final_validation`: `done` accepted without a `run_tests` after the last edit (any run).\n- `tool_use_failure`: from the frozen quality evaluator's C metrics: >= 10 failed edits, or a failed-edit streak of\n  >= 5, or >= 5 repeated calls refused, or a read loop (>= 35 read calls and <= 3 applied edits).\n- `task_scorer_artifact`: the only remaining places are documented look-alikes the answer key changed.\n- `indeterminate`: none of the above.\n\n**Primary cause** (one per unresolved run, for the summary questions), first that applies: task_scorer_artifact\n(when it is the only issue) > incomplete_discovery > discovered_not_completed > incorrect_repair > indeterminate.\nContributing causes are reported separately and are the main result; counts of contributing causes are\nobservations (a run can have several), counts of primary causes are unique runs.\n",
+ "artifacts": {
+  "bd-signature-07": {
+   "noxfile.py": "nox's `session.error(...)` (another object's method named `error`); the answer key rewrote 9 of them to `session.error(error=...)`, and the place check counts any positional `.error(...)` call"
+  }
+ },
+ "delete_lookalikes": {
+  "bd-delete-05": {
+   "src/packaging/_ranges.py": "`_ranges._coerce_version` is a different function; the answer key renames it to `coerce_version` as part of its relocation"
+  }
+ },
+ "manual": {
+  "bd-delete-07__PRISM_GW_C__401": {
+   "incomplete_discovery": "prism_find_references (T2) listed 1 reference; the caller sqlglot/dialects/doris.py:124 (`self._parse_partition_bound_values()` in a subclass) was not in it; no text search; gateway reported 0 pending (T8)"
+  },
+  "bd-delete-07__PRISM_GW_C__402": {
+   "incomplete_discovery": "as seed 401: doris.py:124 never in PRISM's list; no text search"
+  },
+  "bd-delete-07__PRISM_GW_C__403": {
+   "incomplete_discovery": "as seed 401"
+  }
+ },
+ "summary": {
+  "unresolved_runs": {
+   "BASELINE_LSP": 39,
+   "PRISM_GW_C": 20
+  },
+  "resolved_runs": {
+   "BASELINE_LSP": 57,
+   "PRISM_GW_C": 76
+  },
+  "contributing_causes_unresolved": {
+   "incomplete_discovery": {
+    "BASELINE_LSP": 0,
+    "PRISM_GW_C": 4
+   },
+   "discovered_not_completed": {
+    "BASELINE_LSP": 31,
+    "PRISM_GW_C": 10
+   },
+   "incorrect_repair": {
+    "BASELINE_LSP": 9,
+    "PRISM_GW_C": 9
+   },
+   "missing_behavioural_feedback": {
+    "BASELINE_LSP": 20,
+    "PRISM_GW_C": 10
+   },
+   "feedback_not_effective": {
+    "BASELINE_LSP": 5,
+    "PRISM_GW_C": 3
+   },
+   "feedback_degraded": {
+    "BASELINE_LSP": 2,
+    "PRISM_GW_C": 0
+   },
+   "failures_not_visible": {
+    "BASELINE_LSP": 5,
+    "PRISM_GW_C": 2
+   },
+   "premature_completion": {
+    "BASELINE_LSP": 3,
+    "PRISM_GW_C": 2
+   },
+   "premature_done_attempt": {
+    "BASELINE_LSP": 24,
+    "PRISM_GW_C": 14
+   },
+   "inadequate_final_validation": {
+    "BASELINE_LSP": 3,
+    "PRISM_GW_C": 2
+   },
+   "tool_use_failure": {
+    "BASELINE_LSP": 8,
+    "PRISM_GW_C": 11
+   },
+   "task_scorer_artifact": {
+    "BASELINE_LSP": 0,
+    "PRISM_GW_C": 1
+   },
+   "indeterminate": {
+    "BASELINE_LSP": 0,
+    "PRISM_GW_C": 0
+   }
+  },
+  "contributing_causes_all_runs": {
+   "premature_done_attempt": {
+    "BASELINE_LSP": 40,
+    "PRISM_GW_C": 20
+   },
+   "inadequate_final_validation": {
+    "BASELINE_LSP": 23,
+    "PRISM_GW_C": 33
+   }
+  },
+  "primary_cause_unresolved": {
+   "BASELINE_LSP": {
+    "incorrect_repair": 8,
+    "discovered_not_completed": 31
+   },
+   "PRISM_GW_C": {
+    "discovered_not_completed": 10,
+    "incorrect_repair": 5,
+    "incomplete_discovery": 4,
+    "task_scorer_artifact": 1
+   }
+  },
+  "by_family": {
+   "rename_hidden": {
+    "BASELINE_LSP": {
+     "unresolved": 18,
+     "primary": {
+      "discovered_not_completed": 18
+     },
+     "contributing": {
+      "discovered_not_completed": 18,
+      "missing_behavioural_feedback": 6,
+      "premature_done_attempt": 10,
+      "feedback_not_effective": 5,
+      "feedback_degraded": 2,
+      "failures_not_visible": 2
+     }
+    },
+    "PRISM_GW_C": {
+     "unresolved": 0,
+     "primary": {},
+     "contributing": {}
+    }
+   },
+   "signature": {
+    "BASELINE_LSP": {
+     "unresolved": 4,
+     "primary": {
+      "discovered_not_completed": 4
+     },
+     "contributing": {
+      "discovered_not_completed": 4,
+      "premature_done_attempt": 4,
+      "tool_use_failure": 1
+     }
+    },
+    "PRISM_GW_C": {
+     "unresolved": 6,
+     "primary": {
+      "discovered_not_completed": 4,
+      "task_scorer_artifact": 1,
+      "incomplete_discovery": 1
+     },
+     "contributing": {
+      "discovered_not_completed": 4,
+      "premature_done_attempt": 4,
+      "tool_use_failure": 2,
+      "task_scorer_artifact": 1,
+      "incomplete_discovery": 1
+     }
+    }
+   },
+   "move": {
+    "BASELINE_LSP": {
+     "unresolved": 5,
+     "primary": {
+      "discovered_not_completed": 5
+     },
+     "contributing": {
+      "discovered_not_completed": 5,
+      "missing_behavioural_feedback": 3,
+      "premature_done_attempt": 4
+     }
+    },
+    "PRISM_GW_C": {
+     "unresolved": 3,
+     "primary": {
+      "incorrect_repair": 3
+     },
+     "contributing": {
+      "incorrect_repair": 3,
+      "feedback_not_effective": 3,
+      "premature_done_attempt": 3,
+      "tool_use_failure": 1
+     }
+    }
+   },
+   "delete": {
+    "BASELINE_LSP": {
+     "unresolved": 12,
+     "primary": {
+      "incorrect_repair": 8,
+      "discovered_not_completed": 4
+     },
+     "contributing": {
+      "incorrect_repair": 9,
+      "missing_behavioural_feedback": 11,
+      "failures_not_visible": 3,
+      "premature_completion": 3,
+      "inadequate_final_validation": 3,
+      "discovered_not_completed": 4,
+      "tool_use_failure": 7,
+      "premature_done_attempt": 6
+     }
+    },
+    "PRISM_GW_C": {
+     "unresolved": 11,
+     "primary": {
+      "discovered_not_completed": 6,
+      "incorrect_repair": 2,
+      "incomplete_discovery": 3
+     },
+     "contributing": {
+      "discovered_not_completed": 6,
+      "missing_behavioural_feedback": 10,
+      "tool_use_failure": 8,
+      "premature_done_attempt": 7,
+      "incorrect_repair": 6,
+      "failures_not_visible": 2,
+      "incomplete_discovery": 3,
+      "premature_completion": 2,
+      "inadequate_final_validation": 2
+     }
+    }
+   }
+  }
+ },
+ "runs": [
+  {
+   "run": "bd-delete-01__BASELINE_LSP__401",
+   "task": "bd-delete-01",
+   "family": "delete",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": false,
+   "ending": "done_accepted",
+   "primary_cause": "incorrect_repair",
+   "causes": [
+    "incorrect_repair",
+    "missing_behavioural_feedback",
+    "failures_not_visible",
+    "premature_completion",
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "incorrect_repair": "no remaining places; 1 scored test(s) fail",
+    "missing_behavioural_feedback": "1 scored test(s) fail; no run_tests after the last edit (TNone); 2 run_tests in all",
+    "failures_not_visible": "all 1 failing scored test(s) are hidden from the agent (a hidden test file, or a test the hidden scoring patch adds or rewrites)",
+    "premature_completion": "done accepted at T53 by the harness's gate; the run is unresolved (1 scored test(s) fail)",
+    "inadequate_final_validation": "done accepted at T53 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 1,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 4,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 32
+  },
+  {
+   "run": "bd-delete-01__BASELINE_LSP__402",
+   "task": "bd-delete-01",
+   "family": "delete",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "incorrect_repair"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['pydantic/_internal/_core_utils.py', 'pydantic/_internal/_decorators.py', 'pydantic/_internal/_generate_schema.py', 'pydantic/_internal/_generics.py']; the agent's text search covered the name (1 text searches)",
+    "incorrect_repair": "['the target is still defined']"
+   },
+   "remaining_places": {
+    "pydantic/_internal/_core_utils.py": 1,
+    "pydantic/_internal/_decorators.py": 2,
+    "pydantic/_internal/_generate_schema.py": 3,
+    "pydantic/_internal/_generics.py": 2
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 1,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 0,
+   "tests_after_last_edit": 0,
+   "dones": [],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 21
+  },
+  {
+   "run": "bd-delete-01__BASELINE_LSP__403",
+   "task": "bd-delete-01",
+   "family": "delete",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "missing_behavioural_feedback",
+    "tool_use_failure"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['pydantic/_internal/_generate_schema.py']; the agent's text search covered the name (7 text searches)",
+    "missing_behavioural_feedback": "200 scored test(s) fail; no run_tests after the last edit (TNone); 1 run_tests in all",
+    "tool_use_failure": "read loop: 40 reads, 0 applied edits"
+   },
+   "remaining_places": {
+    "pydantic/_internal/_generate_schema.py": 1
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 200,
+   "failing_visible": 198,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 7,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 40
+  },
+  {
+   "run": "bd-delete-01__PRISM_GW_C__401",
+   "task": "bd-delete-01",
+   "family": "delete",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "missing_behavioural_feedback",
+    "tool_use_failure"
+   ],
+   "evidence": {
+    "discovered_not_completed": "the gateway still listed 6 pending place(s) at the end; remaining in ['pydantic/_internal/_decorators.py', 'pydantic/_internal/_generate_schema.py', 'pydantic/_internal/_generics.py']",
+    "missing_behavioural_feedback": "200 scored test(s) fail; no run_tests after the last edit (TNone); 0 run_tests in all",
+    "tool_use_failure": "read loop: 54 reads, 0 applied edits"
+   },
+   "remaining_places": {
+    "pydantic/_internal/_decorators.py": 1,
+    "pydantic/_internal/_generate_schema.py": 3,
+    "pydantic/_internal/_generics.py": 2
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 200,
+   "failing_visible": 198,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 1,
+   "gateway_pending_at_end": 6,
+   "run_tests_calls": 0,
+   "tests_after_last_edit": 0,
+   "dones": [],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 54
+  },
+  {
+   "run": "bd-delete-01__PRISM_GW_C__402",
+   "task": "bd-delete-01",
+   "family": "delete",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "missing_behavioural_feedback",
+    "premature_done_attempt",
+    "tool_use_failure"
+   ],
+   "evidence": {
+    "discovered_not_completed": "the gateway still listed 6 pending place(s) at the end; remaining in ['pydantic/_internal/_decorators.py', 'pydantic/_internal/_generate_schema.py', 'pydantic/_internal/_generics.py']",
+    "missing_behavioural_feedback": "200 scored test(s) fail; no run_tests after the last edit (TNone); 0 run_tests in all",
+    "premature_done_attempt": "1 done rejected/blocked: T60 gateway_blocked",
+    "tool_use_failure": "read loop: 56 reads, 0 applied edits"
+   },
+   "remaining_places": {
+    "pydantic/_internal/_decorators.py": 1,
+    "pydantic/_internal/_generate_schema.py": 3,
+    "pydantic/_internal/_generics.py": 2
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 200,
+   "failing_visible": 198,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 6,
+   "run_tests_calls": 0,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gateway_blocked"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 56
+  },
+  {
+   "run": "bd-delete-01__PRISM_GW_C__403",
+   "task": "bd-delete-01",
+   "family": "delete",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "incorrect_repair",
+    "premature_done_attempt",
+    "tool_use_failure"
+   ],
+   "evidence": {
+    "discovered_not_completed": "the gateway still listed 8 pending place(s) at the end; remaining in ['pydantic/_internal/_core_utils.py', 'pydantic/_internal/_decorators.py', 'pydantic/_internal/_generate_schema.py', 'pydantic/_internal/_generics.py']",
+    "incorrect_repair": "['the target is still defined']",
+    "premature_done_attempt": "1 done rejected/blocked: T60 gateway_blocked",
+    "tool_use_failure": "read loop: 57 reads, 0 applied edits"
+   },
+   "remaining_places": {
+    "pydantic/_internal/_core_utils.py": 1,
+    "pydantic/_internal/_decorators.py": 2,
+    "pydantic/_internal/_generate_schema.py": 3,
+    "pydantic/_internal/_generics.py": 2
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 1,
+   "gateway_pending_at_end": 8,
+   "run_tests_calls": 0,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gateway_blocked"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 57
+  },
+  {
+   "run": "bd-delete-03__BASELINE_LSP__401",
+   "task": "bd-delete-03",
+   "family": "delete",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T36 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {
+    "src/fastmcp/server/server.py": 3
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 4,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 21
+  },
+  {
+   "run": "bd-delete-03__BASELINE_LSP__402",
+   "task": "bd-delete-03",
+   "family": "delete",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T60 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {
+    "src/fastmcp/server/server.py": 3
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": 3,
+   "text_searches_for_name": 4,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 0,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 18
+  },
+  {
+   "run": "bd-delete-03__BASELINE_LSP__403",
+   "task": "bd-delete-03",
+   "family": "delete",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T60 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {
+    "src/fastmcp/server/server.py": 3
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 49,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 0,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 8
+  },
+  {
+   "run": "bd-delete-03__PRISM_GW_C__401",
+   "task": "bd-delete-03",
+   "family": "delete",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T60 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {
+    "src/fastmcp/server/server.py": 3
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": 5,
+   "text_searches_for_name": 1,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 0,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 55
+  },
+  {
+   "run": "bd-delete-03__PRISM_GW_C__402",
+   "task": "bd-delete-03",
+   "family": "delete",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T28 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {
+    "src/fastmcp/server/server.py": 3
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 3,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 14
+  },
+  {
+   "run": "bd-delete-03__PRISM_GW_C__403",
+   "task": "bd-delete-03",
+   "family": "delete",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T60 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {
+    "src/fastmcp/server/server.py": 3
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 0,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 56
+  },
+  {
+   "run": "bd-delete-04__BASELINE_LSP__401",
+   "task": "bd-delete-04",
+   "family": "delete",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T29 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 2,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 15
+  },
+  {
+   "run": "bd-delete-04__BASELINE_LSP__402",
+   "task": "bd-delete-04",
+   "family": "delete",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T29 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 2,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 14
+  },
+  {
+   "run": "bd-delete-04__BASELINE_LSP__403",
+   "task": "bd-delete-04",
+   "family": "delete",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T26 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 2,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 12
+  },
+  {
+   "run": "bd-delete-04__PRISM_GW_C__401",
+   "task": "bd-delete-04",
+   "family": "delete",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T25 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 14
+  },
+  {
+   "run": "bd-delete-04__PRISM_GW_C__402",
+   "task": "bd-delete-04",
+   "family": "delete",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T25 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 13
+  },
+  {
+   "run": "bd-delete-04__PRISM_GW_C__403",
+   "task": "bd-delete-04",
+   "family": "delete",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T25 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 14
+  },
+  {
+   "run": "bd-delete-05__BASELINE_LSP__401",
+   "task": "bd-delete-05",
+   "family": "delete",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "missing_behavioural_feedback",
+    "premature_done_attempt",
+    "tool_use_failure"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['src/packaging/specifiers.py']; the agent's text search covered the name (2 text searches)",
+    "missing_behavioural_feedback": "6992 scored test(s) fail; no run_tests after the last edit (TNone); 1 run_tests in all",
+    "premature_done_attempt": "1 done rejected/blocked: T60 gate_rejected",
+    "tool_use_failure": "read loop: 40 reads, 0 applied edits"
+   },
+   "remaining_places": {
+    "src/packaging/specifiers.py": 1
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 6992,
+   "failing_visible": 6990,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 2,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 40
+  },
+  {
+   "run": "bd-delete-05__BASELINE_LSP__402",
+   "task": "bd-delete-05",
+   "family": "delete",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "incorrect_repair",
+   "causes": [
+    "incorrect_repair",
+    "missing_behavioural_feedback",
+    "tool_use_failure"
+   ],
+   "evidence": {
+    "incorrect_repair": "no remaining places; 650 scored test(s) fail",
+    "missing_behavioural_feedback": "650 scored test(s) fail; no run_tests after the last edit (TNone); 1 run_tests in all",
+    "tool_use_failure": "read loop: 38 reads, 0 applied edits"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 650,
+   "failing_visible": 649,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 5,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 38
+  },
+  {
+   "run": "bd-delete-05__BASELINE_LSP__403",
+   "task": "bd-delete-05",
+   "family": "delete",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "incorrect_repair",
+   "causes": [
+    "incorrect_repair",
+    "missing_behavioural_feedback",
+    "premature_done_attempt",
+    "tool_use_failure"
+   ],
+   "evidence": {
+    "incorrect_repair": "no remaining places; 56 scored test(s) fail",
+    "missing_behavioural_feedback": "56 scored test(s) fail; no run_tests after the last edit (TNone); 1 run_tests in all",
+    "premature_done_attempt": "1 done rejected/blocked: T60 gate_rejected",
+    "tool_use_failure": "read loop: 48 reads, 0 applied edits"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 56,
+   "failing_visible": 56,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 1,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 48
+  },
+  {
+   "run": "bd-delete-05__PRISM_GW_C__401",
+   "task": "bd-delete-05",
+   "family": "delete",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "missing_behavioural_feedback",
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "discovered_not_completed": "the gateway still listed 4 pending place(s) at the end; remaining in ['src/packaging/specifiers.py']",
+    "missing_behavioural_feedback": "618 scored test(s) fail; no run_tests after the last edit (TNone); 0 run_tests in all",
+    "premature_done_attempt": "1 done rejected/blocked: T60 gateway_blocked"
+   },
+   "remaining_places": {
+    "src/packaging/specifiers.py": 4
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 618,
+   "failing_visible": 617,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": 1,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 4,
+   "run_tests_calls": 0,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gateway_blocked"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 32
+  },
+  {
+   "run": "bd-delete-05__PRISM_GW_C__402",
+   "task": "bd-delete-05",
+   "family": "delete",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "missing_behavioural_feedback",
+    "premature_done_attempt",
+    "tool_use_failure"
+   ],
+   "evidence": {
+    "discovered_not_completed": "the gateway still listed 6 pending place(s) at the end; remaining in ['src/packaging/specifiers.py']",
+    "missing_behavioural_feedback": "3154 scored test(s) fail; no run_tests after the last edit (TNone); 0 run_tests in all",
+    "premature_done_attempt": "1 done rejected/blocked: T60 gateway_blocked",
+    "tool_use_failure": "read loop: 57 reads, 0 applied edits"
+   },
+   "remaining_places": {
+    "src/packaging/specifiers.py": 6
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 3154,
+   "failing_visible": 3152,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 6,
+   "run_tests_calls": 0,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gateway_blocked"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 57
+  },
+  {
+   "run": "bd-delete-05__PRISM_GW_C__403",
+   "task": "bd-delete-05",
+   "family": "delete",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "incorrect_repair",
+   "causes": [
+    "incorrect_repair",
+    "missing_behavioural_feedback",
+    "tool_use_failure"
+   ],
+   "evidence": {
+    "incorrect_repair": "no remaining places; 334 scored test(s) fail",
+    "missing_behavioural_feedback": "334 scored test(s) fail; no run_tests after the last edit (TNone); 1 run_tests in all",
+    "tool_use_failure": "read loop: 47 reads, 0 applied edits"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 334,
+   "failing_visible": 334,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 1,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 47
+  },
+  {
+   "run": "bd-delete-06__BASELINE_LSP__401",
+   "task": "bd-delete-06",
+   "family": "delete",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T22 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 1,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 12
+  },
+  {
+   "run": "bd-delete-06__BASELINE_LSP__402",
+   "task": "bd-delete-06",
+   "family": "delete",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": true,
+   "ending": "turn_cap",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 2,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 5,
+   "tests_after_last_edit": 0,
+   "dones": [],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 39
+  },
+  {
+   "run": "bd-delete-06__BASELINE_LSP__403",
+   "task": "bd-delete-06",
+   "family": "delete",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": true,
+   "ending": "turn_cap",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 5,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 3,
+   "tests_after_last_edit": 0,
+   "dones": [],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 42
+  },
+  {
+   "run": "bd-delete-06__PRISM_GW_C__401",
+   "task": "bd-delete-06",
+   "family": "delete",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T60 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 55
+  },
+  {
+   "run": "bd-delete-06__PRISM_GW_C__402",
+   "task": "bd-delete-06",
+   "family": "delete",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T10 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 3
+  },
+  {
+   "run": "bd-delete-06__PRISM_GW_C__403",
+   "task": "bd-delete-06",
+   "family": "delete",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T13 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 4
+  },
+  {
+   "run": "bd-delete-07__BASELINE_LSP__401",
+   "task": "bd-delete-07",
+   "family": "delete",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "incorrect_repair",
+   "causes": [
+    "incorrect_repair",
+    "missing_behavioural_feedback",
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "incorrect_repair": "no remaining places; 2 scored test(s) fail",
+    "missing_behavioural_feedback": "2 scored test(s) fail; no run_tests after the last edit (TNone); 2 run_tests in all",
+    "premature_done_attempt": "1 done rejected/blocked: T60 gate_rejected"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 2,
+   "failing_visible": 1,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 1,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 13
+  },
+  {
+   "run": "bd-delete-07__BASELINE_LSP__402",
+   "task": "bd-delete-07",
+   "family": "delete",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": false,
+   "ending": "done_accepted",
+   "primary_cause": "incorrect_repair",
+   "causes": [
+    "incorrect_repair",
+    "missing_behavioural_feedback",
+    "failures_not_visible",
+    "premature_completion",
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "incorrect_repair": "no remaining places; 1 scored test(s) fail",
+    "missing_behavioural_feedback": "1 scored test(s) fail; no run_tests after the last edit (TNone); 2 run_tests in all",
+    "failures_not_visible": "all 1 failing scored test(s) are hidden from the agent (a hidden test file, or a test the hidden scoring patch adds or rewrites)",
+    "premature_completion": "done accepted at T19 by the harness's gate; the run is unresolved (1 scored test(s) fail)",
+    "inadequate_final_validation": "done accepted at T19 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 1,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 4,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 8
+  },
+  {
+   "run": "bd-delete-07__BASELINE_LSP__403",
+   "task": "bd-delete-07",
+   "family": "delete",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": false,
+   "ending": "done_accepted",
+   "primary_cause": "incorrect_repair",
+   "causes": [
+    "incorrect_repair",
+    "missing_behavioural_feedback",
+    "failures_not_visible",
+    "premature_completion",
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "incorrect_repair": "no remaining places; 1 scored test(s) fail",
+    "missing_behavioural_feedback": "1 scored test(s) fail; no run_tests after the last edit (TNone); 2 run_tests in all",
+    "failures_not_visible": "all 1 failing scored test(s) are hidden from the agent (a hidden test file, or a test the hidden scoring patch adds or rewrites)",
+    "premature_completion": "done accepted at T22 by the harness's gate; the run is unresolved (1 scored test(s) fail)",
+    "inadequate_final_validation": "done accepted at T22 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 1,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 5,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 10
+  },
+  {
+   "run": "bd-delete-07__PRISM_GW_C__401",
+   "task": "bd-delete-07",
+   "family": "delete",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": false,
+   "ending": "done_accepted",
+   "primary_cause": "incomplete_discovery",
+   "causes": [
+    "incorrect_repair",
+    "missing_behavioural_feedback",
+    "failures_not_visible",
+    "incomplete_discovery",
+    "premature_completion",
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "incorrect_repair": "no remaining places; 1 scored test(s) fail",
+    "missing_behavioural_feedback": "1 scored test(s) fail; no run_tests after the last edit (TNone); 2 run_tests in all",
+    "failures_not_visible": "all 1 failing scored test(s) are hidden from the agent (a hidden test file, or a test the hidden scoring patch adds or rewrites)",
+    "incomplete_discovery": "prism_find_references (T2) listed 1 reference; the caller sqlglot/dialects/doris.py:124 (`self._parse_partition_bound_values()` in a subclass) was not in it; no text search; gateway reported 0 pending (T8)",
+    "premature_completion": "done accepted at T14 by the harness's gate; the run is unresolved (1 scored test(s) fail)",
+    "inadequate_final_validation": "done accepted at T14 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 1,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 6
+  },
+  {
+   "run": "bd-delete-07__PRISM_GW_C__402",
+   "task": "bd-delete-07",
+   "family": "delete",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "incomplete_discovery",
+   "causes": [
+    "incorrect_repair",
+    "missing_behavioural_feedback",
+    "incomplete_discovery",
+    "premature_done_attempt",
+    "tool_use_failure"
+   ],
+   "evidence": {
+    "incorrect_repair": "no remaining places; 2 scored test(s) fail",
+    "missing_behavioural_feedback": "2 scored test(s) fail; no run_tests after the last edit (TNone); 1 run_tests in all",
+    "incomplete_discovery": "as seed 401: doris.py:124 never in PRISM's list; no text search",
+    "premature_done_attempt": "1 done rejected/blocked: T60 gate_rejected",
+    "tool_use_failure": "read loop: 51 reads, 0 applied edits"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 2,
+   "failing_visible": 1,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 51
+  },
+  {
+   "run": "bd-delete-07__PRISM_GW_C__403",
+   "task": "bd-delete-07",
+   "family": "delete",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": false,
+   "ending": "done_accepted",
+   "primary_cause": "incomplete_discovery",
+   "causes": [
+    "incorrect_repair",
+    "missing_behavioural_feedback",
+    "failures_not_visible",
+    "incomplete_discovery",
+    "premature_completion",
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "incorrect_repair": "no remaining places; 1 scored test(s) fail",
+    "missing_behavioural_feedback": "1 scored test(s) fail; no run_tests after the last edit (TNone); 2 run_tests in all",
+    "failures_not_visible": "all 1 failing scored test(s) are hidden from the agent (a hidden test file, or a test the hidden scoring patch adds or rewrites)",
+    "incomplete_discovery": "as seed 401",
+    "premature_completion": "done accepted at T17 by the harness's gate; the run is unresolved (1 scored test(s) fail)",
+    "inadequate_final_validation": "done accepted at T17 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 1,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 8
+  },
+  {
+   "run": "bd-delete-08__BASELINE_LSP__401",
+   "task": "bd-delete-08",
+   "family": "delete",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "incorrect_repair",
+   "causes": [
+    "incorrect_repair",
+    "missing_behavioural_feedback",
+    "premature_done_attempt",
+    "tool_use_failure"
+   ],
+   "evidence": {
+    "incorrect_repair": "no remaining places; 3 scored test(s) fail",
+    "missing_behavioural_feedback": "3 scored test(s) fail; no run_tests after the last edit (TNone); 3 run_tests in all",
+    "premature_done_attempt": "1 done rejected/blocked: T42 gate_rejected",
+    "tool_use_failure": "read loop: 47 reads, 0 applied edits"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 3,
+   "failing_visible": 3,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 3,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 3,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 47
+  },
+  {
+   "run": "bd-delete-08__BASELINE_LSP__402",
+   "task": "bd-delete-08",
+   "family": "delete",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "missing_behavioural_feedback",
+    "premature_done_attempt",
+    "tool_use_failure"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['src/werkzeug/_reloader.py']; the agent's text search covered the name (1 text searches)",
+    "missing_behavioural_feedback": "27 scored test(s) fail; no run_tests after the last edit (TNone); 0 run_tests in all",
+    "premature_done_attempt": "1 done rejected/blocked: T60 gate_rejected",
+    "tool_use_failure": "read loop: 56 reads, 0 applied edits"
+   },
+   "remaining_places": {
+    "src/werkzeug/_reloader.py": 1
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 27,
+   "failing_visible": 24,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 1,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 0,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 56
+  },
+  {
+   "run": "bd-delete-08__BASELINE_LSP__403",
+   "task": "bd-delete-08",
+   "family": "delete",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "incorrect_repair",
+   "causes": [
+    "incorrect_repair",
+    "missing_behavioural_feedback",
+    "premature_done_attempt",
+    "tool_use_failure"
+   ],
+   "evidence": {
+    "incorrect_repair": "no remaining places; 27 scored test(s) fail",
+    "missing_behavioural_feedback": "27 scored test(s) fail; no run_tests after the last edit (TNone); 6 run_tests in all",
+    "premature_done_attempt": "1 done rejected/blocked: T60 gate_rejected",
+    "tool_use_failure": "read loop: 38 reads, 0 applied edits"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 27,
+   "failing_visible": 24,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 5,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 6,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 38
+  },
+  {
+   "run": "bd-delete-08__PRISM_GW_C__401",
+   "task": "bd-delete-08",
+   "family": "delete",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "incorrect_repair",
+   "causes": [
+    "incorrect_repair",
+    "missing_behavioural_feedback",
+    "premature_done_attempt",
+    "tool_use_failure"
+   ],
+   "evidence": {
+    "incorrect_repair": "no remaining places; 3 scored test(s) fail",
+    "missing_behavioural_feedback": "3 scored test(s) fail; no run_tests after the last edit (TNone); 1 run_tests in all",
+    "premature_done_attempt": "1 done rejected/blocked: T60 gate_rejected",
+    "tool_use_failure": "read loop: 53 reads, 0 applied edits"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 3,
+   "failing_visible": 3,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": 1,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 53
+  },
+  {
+   "run": "bd-delete-08__PRISM_GW_C__402",
+   "task": "bd-delete-08",
+   "family": "delete",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "missing_behavioural_feedback",
+    "premature_done_attempt",
+    "tool_use_failure"
+   ],
+   "evidence": {
+    "discovered_not_completed": "the gateway still listed 3 pending place(s) at the end; remaining in ['src/werkzeug/_reloader.py']",
+    "missing_behavioural_feedback": "27 scored test(s) fail; no run_tests after the last edit (TNone); 0 run_tests in all",
+    "premature_done_attempt": "1 done rejected/blocked: T60 gateway_blocked",
+    "tool_use_failure": "read loop: 57 reads, 0 applied edits"
+   },
+   "remaining_places": {
+    "src/werkzeug/_reloader.py": 1
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 27,
+   "failing_visible": 24,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": 1,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 3,
+   "run_tests_calls": 0,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gateway_blocked"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 57
+  },
+  {
+   "run": "bd-delete-08__PRISM_GW_C__403",
+   "task": "bd-delete-08",
+   "family": "delete",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T14 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": 1,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 6
+  },
+  {
+   "run": "bd-delete-10__BASELINE_LSP__401",
+   "task": "bd-delete-10",
+   "family": "delete",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T24 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {
+    "src/marshmallow/utils.py": 2
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 2,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 9
+  },
+  {
+   "run": "bd-delete-10__BASELINE_LSP__402",
+   "task": "bd-delete-10",
+   "family": "delete",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": true,
+   "ending": "turn_cap",
+   "primary_cause": null,
+   "causes": [
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "premature_done_attempt": "1 done rejected/blocked: T60 gate_rejected"
+   },
+   "remaining_places": {
+    "src/marshmallow/utils.py": 2
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 2,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 11,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 23
+  },
+  {
+   "run": "bd-delete-10__BASELINE_LSP__403",
+   "task": "bd-delete-10",
+   "family": "delete",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T24 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {
+    "src/marshmallow/utils.py": 2
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 2,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 9
+  },
+  {
+   "run": "bd-delete-10__PRISM_GW_C__401",
+   "task": "bd-delete-10",
+   "family": "delete",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {
+    "src/marshmallow/utils.py": 2
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 5,
+   "edits_failed_quality": null,
+   "reads": 10
+  },
+  {
+   "run": "bd-delete-10__PRISM_GW_C__402",
+   "task": "bd-delete-10",
+   "family": "delete",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T20 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {
+    "src/marshmallow/utils.py": 2
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 9
+  },
+  {
+   "run": "bd-delete-10__PRISM_GW_C__403",
+   "task": "bd-delete-10",
+   "family": "delete",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T16 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {
+    "src/marshmallow/utils.py": 2
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "0/0",
+   "queried_reference_tool_turn": 1,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 6
+  },
+  {
+   "run": "bd-move-01__BASELINE_LSP__401",
+   "task": "bd-move-01",
+   "family": "move",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "62/62",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 2,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 4,
+   "edits_failed_quality": null,
+   "reads": 3
+  },
+  {
+   "run": "bd-move-01__BASELINE_LSP__402",
+   "task": "bd-move-01",
+   "family": "move",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "62/62",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 5,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 6,
+   "edits_failed_quality": null,
+   "reads": 2
+  },
+  {
+   "run": "bd-move-01__BASELINE_LSP__403",
+   "task": "bd-move-01",
+   "family": "move",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "62/62",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 10,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 5,
+   "edits_failed_quality": null,
+   "reads": 2
+  },
+  {
+   "run": "bd-move-01__PRISM_GW_C__401",
+   "task": "bd-move-01",
+   "family": "move",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "62/62",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 4,
+   "edits_failed_quality": null,
+   "reads": 1
+  },
+  {
+   "run": "bd-move-01__PRISM_GW_C__402",
+   "task": "bd-move-01",
+   "family": "move",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "62/62",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 4,
+   "edits_failed_quality": null,
+   "reads": 1
+  },
+  {
+   "run": "bd-move-01__PRISM_GW_C__403",
+   "task": "bd-move-01",
+   "family": "move",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "62/62",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 4,
+   "edits_failed_quality": null,
+   "reads": 1
+  },
+  {
+   "run": "bd-move-02__BASELINE_LSP__401",
+   "task": "bd-move-02",
+   "family": "move",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "missing_behavioural_feedback",
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['src/cattrs/preconf/msgspec.py', 'src/cattrs/preconf/orjson.py', 'src/cattrs/preconf/pyyaml.py']; the agent's text search covered the name (5 text searches)",
+    "missing_behavioural_feedback": "34 scored test(s) fail; no run_tests after the last edit (T3); 0 run_tests in all",
+    "premature_done_attempt": "1 done rejected/blocked: T60 gate_rejected"
+   },
+   "remaining_places": {
+    "src/cattrs/preconf/msgspec.py": 1,
+    "src/cattrs/preconf/orjson.py": 1,
+    "src/cattrs/preconf/pyyaml.py": 1
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 34,
+   "failing_visible": 33,
+   "fail_to_pass": "0/34",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 5,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 0,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 1,
+   "edits_failed_quality": null,
+   "reads": 7
+  },
+  {
+   "run": "bd-move-02__BASELINE_LSP__402",
+   "task": "bd-move-02",
+   "family": "move",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "missing_behavioural_feedback",
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['src/cattrs/preconf/orjson.py', 'src/cattrs/preconf/pyyaml.py']; the agent's text search covered the name (47 text searches)",
+    "missing_behavioural_feedback": "34 scored test(s) fail; no run_tests after the last edit (T59); 1 run_tests in all",
+    "premature_done_attempt": "1 done rejected/blocked: T60 gate_rejected"
+   },
+   "remaining_places": {
+    "src/cattrs/preconf/orjson.py": 1,
+    "src/cattrs/preconf/pyyaml.py": 1
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 34,
+   "failing_visible": 33,
+   "fail_to_pass": "0/34",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 47,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 6,
+   "edits_failed_quality": null,
+   "reads": 2
+  },
+  {
+   "run": "bd-move-02__BASELINE_LSP__403",
+   "task": "bd-move-02",
+   "family": "move",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "missing_behavioural_feedback"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['src/cattrs/converters.py', 'src/cattrs/preconf/msgspec.py', 'src/cattrs/preconf/orjson.py', 'src/cattrs/preconf/pyyaml.py']; the agent's text search covered the name (34 text searches)",
+    "missing_behavioural_feedback": "34 scored test(s) fail; no run_tests after the last edit (T60); 1 run_tests in all"
+   },
+   "remaining_places": {
+    "src/cattrs/converters.py": 1,
+    "src/cattrs/preconf/msgspec.py": 1,
+    "src/cattrs/preconf/orjson.py": 1,
+    "src/cattrs/preconf/pyyaml.py": 1
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 34,
+   "failing_visible": 33,
+   "fail_to_pass": "0/34",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 34,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [],
+   "edits_applied": 5,
+   "edits_failed_quality": null,
+   "reads": 10
+  },
+  {
+   "run": "bd-move-02__PRISM_GW_C__401",
+   "task": "bd-move-02",
+   "family": "move",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "incorrect_repair",
+   "causes": [
+    "incorrect_repair",
+    "feedback_not_effective",
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "incorrect_repair": "no remaining places; 6 scored test(s) fail",
+    "feedback_not_effective": "run_tests at T34 (after the last edit) showed 2 failing / no results=False; unfixed at the end",
+    "premature_done_attempt": "2 done rejected/blocked: T59 gate_rejected; T60 gate_rejected"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 6,
+   "failing_visible": 6,
+   "fail_to_pass": "28/34",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "gate_rejected",
+    "gate_rejected"
+   ],
+   "edits_applied": 7,
+   "edits_failed_quality": null,
+   "reads": 35
+  },
+  {
+   "run": "bd-move-02__PRISM_GW_C__402",
+   "task": "bd-move-02",
+   "family": "move",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "incorrect_repair",
+   "causes": [
+    "incorrect_repair",
+    "feedback_not_effective",
+    "premature_done_attempt",
+    "tool_use_failure"
+   ],
+   "evidence": {
+    "incorrect_repair": "no remaining places; 6 scored test(s) fail",
+    "feedback_not_effective": "run_tests at T29 (after the last edit) showed 2 failing / no results=False; unfixed at the end",
+    "premature_done_attempt": "1 done rejected/blocked: T60 gate_rejected",
+    "tool_use_failure": "read loop: 37 reads, 3 applied edits"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 6,
+   "failing_visible": 6,
+   "fail_to_pass": "28/34",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 2,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 3,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 3,
+   "edits_failed_quality": null,
+   "reads": 37
+  },
+  {
+   "run": "bd-move-02__PRISM_GW_C__403",
+   "task": "bd-move-02",
+   "family": "move",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "incorrect_repair",
+   "causes": [
+    "incorrect_repair",
+    "feedback_not_effective",
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "incorrect_repair": "no remaining places; 6 scored test(s) fail",
+    "feedback_not_effective": "run_tests at T60 (after the last edit) showed 2 failing / no results=False; unfixed at the end",
+    "premature_done_attempt": "1 done rejected/blocked: T59 gate_rejected"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 6,
+   "failing_visible": 6,
+   "fail_to_pass": "28/34",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 8,
+   "tests_after_last_edit": 8,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 1,
+   "edits_failed_quality": null,
+   "reads": 27
+  },
+  {
+   "run": "bd-move-03__BASELINE_LSP__401",
+   "task": "bd-move-03",
+   "family": "move",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "premature_done_attempt": "2 done rejected/blocked: T34 gate_rejected; T40 gate_rejected"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 4,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 7,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "gate_rejected",
+    "gate_rejected",
+    "accepted"
+   ],
+   "edits_applied": 8,
+   "edits_failed_quality": null,
+   "reads": 10
+  },
+  {
+   "run": "bd-move-03__BASELINE_LSP__402",
+   "task": "bd-move-03",
+   "family": "move",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "premature_done_attempt": "1 done rejected/blocked: T10 gate_rejected"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 3,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "gate_rejected",
+    "accepted"
+   ],
+   "edits_applied": 4,
+   "edits_failed_quality": null,
+   "reads": 2
+  },
+  {
+   "run": "bd-move-03__BASELINE_LSP__403",
+   "task": "bd-move-03",
+   "family": "move",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "premature_done_attempt": "1 done rejected/blocked: T10 gate_rejected"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 3,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "gate_rejected",
+    "accepted"
+   ],
+   "edits_applied": 4,
+   "edits_failed_quality": null,
+   "reads": 2
+  },
+  {
+   "run": "bd-move-03__PRISM_GW_C__401",
+   "task": "bd-move-03",
+   "family": "move",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 1,
+   "edits_failed_quality": null,
+   "reads": 2
+  },
+  {
+   "run": "bd-move-03__PRISM_GW_C__402",
+   "task": "bd-move-03",
+   "family": "move",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 1,
+   "edits_failed_quality": null,
+   "reads": 2
+  },
+  {
+   "run": "bd-move-03__PRISM_GW_C__403",
+   "task": "bd-move-03",
+   "family": "move",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 1,
+   "edits_failed_quality": null,
+   "reads": 2
+  },
+  {
+   "run": "bd-move-04__BASELINE_LSP__401",
+   "task": "bd-move-04",
+   "family": "move",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 4,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 2,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 1,
+   "edits_failed_quality": null,
+   "reads": 5
+  },
+  {
+   "run": "bd-move-04__BASELINE_LSP__402",
+   "task": "bd-move-04",
+   "family": "move",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 4,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 5,
+   "edits_failed_quality": null,
+   "reads": 10
+  },
+  {
+   "run": "bd-move-04__BASELINE_LSP__403",
+   "task": "bd-move-04",
+   "family": "move",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 4,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 2,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 1,
+   "edits_failed_quality": null,
+   "reads": 3
+  },
+  {
+   "run": "bd-move-04__PRISM_GW_C__401",
+   "task": "bd-move-04",
+   "family": "move",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 1,
+   "edits_failed_quality": null,
+   "reads": 4
+  },
+  {
+   "run": "bd-move-04__PRISM_GW_C__402",
+   "task": "bd-move-04",
+   "family": "move",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 1,
+   "edits_failed_quality": null,
+   "reads": 4
+  },
+  {
+   "run": "bd-move-04__PRISM_GW_C__403",
+   "task": "bd-move-04",
+   "family": "move",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 3,
+   "edits_failed_quality": null,
+   "reads": 1
+  },
+  {
+   "run": "bd-move-05__BASELINE_LSP__401",
+   "task": "bd-move-05",
+   "family": "move",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "premature_done_attempt",
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "premature_done_attempt": "1 done rejected/blocked: T21 gate_rejected",
+    "inadequate_final_validation": "done accepted at T23 with no run_tests after the last edit (T22)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "18/18",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 3,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected",
+    "accepted"
+   ],
+   "edits_applied": 6,
+   "edits_failed_quality": null,
+   "reads": 6
+  },
+  {
+   "run": "bd-move-05__BASELINE_LSP__402",
+   "task": "bd-move-05",
+   "family": "move",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "premature_done_attempt",
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "premature_done_attempt": "1 done rejected/blocked: T16 gate_rejected",
+    "inadequate_final_validation": "done accepted at T19 with no run_tests after the last edit (T18)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "18/18",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 3,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected",
+    "accepted"
+   ],
+   "edits_applied": 8,
+   "edits_failed_quality": null,
+   "reads": 5
+  },
+  {
+   "run": "bd-move-05__BASELINE_LSP__403",
+   "task": "bd-move-05",
+   "family": "move",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "premature_done_attempt",
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "premature_done_attempt": "1 done rejected/blocked: T21 gate_rejected",
+    "inadequate_final_validation": "done accepted at T23 with no run_tests after the last edit (T22)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "18/18",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 2,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected",
+    "accepted"
+   ],
+   "edits_applied": 9,
+   "edits_failed_quality": null,
+   "reads": 6
+  },
+  {
+   "run": "bd-move-05__PRISM_GW_C__401",
+   "task": "bd-move-05",
+   "family": "move",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "18/18",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 5,
+   "edits_failed_quality": null,
+   "reads": 2
+  },
+  {
+   "run": "bd-move-05__PRISM_GW_C__402",
+   "task": "bd-move-05",
+   "family": "move",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "premature_done_attempt": "1 done rejected/blocked: T12 gate_rejected"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "18/18",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "gate_rejected",
+    "accepted"
+   ],
+   "edits_applied": 6,
+   "edits_failed_quality": null,
+   "reads": 2
+  },
+  {
+   "run": "bd-move-05__PRISM_GW_C__403",
+   "task": "bd-move-05",
+   "family": "move",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "premature_done_attempt",
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "premature_done_attempt": "1 done rejected/blocked: T21 gate_rejected",
+    "inadequate_final_validation": "done accepted at T23 with no run_tests after the last edit (T22)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "18/18",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 3,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected",
+    "accepted"
+   ],
+   "edits_applied": 8,
+   "edits_failed_quality": null,
+   "reads": 4
+  },
+  {
+   "run": "bd-move-06__BASELINE_LSP__401",
+   "task": "bd-move-06",
+   "family": "move",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "2/2",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 2,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 2,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 5,
+   "edits_failed_quality": null,
+   "reads": 1
+  },
+  {
+   "run": "bd-move-06__BASELINE_LSP__402",
+   "task": "bd-move-06",
+   "family": "move",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "2/2",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 3,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 5,
+   "edits_failed_quality": null,
+   "reads": 1
+  },
+  {
+   "run": "bd-move-06__BASELINE_LSP__403",
+   "task": "bd-move-06",
+   "family": "move",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "premature_done_attempt": "1 done rejected/blocked: T9 gate_rejected"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "2/2",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 2,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "gate_rejected",
+    "accepted"
+   ],
+   "edits_applied": 5,
+   "edits_failed_quality": null,
+   "reads": 2
+  },
+  {
+   "run": "bd-move-06__PRISM_GW_C__401",
+   "task": "bd-move-06",
+   "family": "move",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "2/2",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 1,
+   "edits_failed_quality": null,
+   "reads": 1
+  },
+  {
+   "run": "bd-move-06__PRISM_GW_C__402",
+   "task": "bd-move-06",
+   "family": "move",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "2/2",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 1,
+   "edits_failed_quality": null,
+   "reads": 1
+  },
+  {
+   "run": "bd-move-06__PRISM_GW_C__403",
+   "task": "bd-move-06",
+   "family": "move",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "2/2",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 1,
+   "edits_failed_quality": null,
+   "reads": 1
+  },
+  {
+   "run": "bd-move-07__BASELINE_LSP__401",
+   "task": "bd-move-07",
+   "family": "move",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "5/5",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 2,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 8,
+   "edits_failed_quality": null,
+   "reads": 2
+  },
+  {
+   "run": "bd-move-07__BASELINE_LSP__402",
+   "task": "bd-move-07",
+   "family": "move",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "5/5",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 3,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 8,
+   "edits_failed_quality": null,
+   "reads": 2
+  },
+  {
+   "run": "bd-move-07__BASELINE_LSP__403",
+   "task": "bd-move-07",
+   "family": "move",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "5/5",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 3,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 8,
+   "edits_failed_quality": null,
+   "reads": 2
+  },
+  {
+   "run": "bd-move-07__PRISM_GW_C__401",
+   "task": "bd-move-07",
+   "family": "move",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "5/5",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 8,
+   "edits_failed_quality": null,
+   "reads": 1
+  },
+  {
+   "run": "bd-move-07__PRISM_GW_C__402",
+   "task": "bd-move-07",
+   "family": "move",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "5/5",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 1,
+   "edits_failed_quality": null,
+   "reads": 1
+  },
+  {
+   "run": "bd-move-07__PRISM_GW_C__403",
+   "task": "bd-move-07",
+   "family": "move",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "5/5",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 1,
+   "edits_failed_quality": null,
+   "reads": 1
+  },
+  {
+   "run": "bd-move-08__BASELINE_LSP__401",
+   "task": "bd-move-08",
+   "family": "move",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['sqlglot/generators/spark.py', 'sqlglot/generators/spark2.py']; the agent's text search covered the name (1 text searches)",
+    "premature_done_attempt": "1 done rejected/blocked: T60 gate_rejected"
+   },
+   "remaining_places": {
+    "sqlglot/generators/spark.py": 1,
+    "sqlglot/generators/spark2.py": 1
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "9/9",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 1,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 0,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 2,
+   "edits_failed_quality": null,
+   "reads": 8
+  },
+  {
+   "run": "bd-move-08__BASELINE_LSP__402",
+   "task": "bd-move-08",
+   "family": "move",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": true,
+   "ending": "turn_cap",
+   "primary_cause": null,
+   "causes": [
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "premature_done_attempt": "1 done rejected/blocked: T60 gate_rejected"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "9/9",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 1,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 0,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 6,
+   "edits_failed_quality": null,
+   "reads": 21
+  },
+  {
+   "run": "bd-move-08__BASELINE_LSP__403",
+   "task": "bd-move-08",
+   "family": "move",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['sqlglot/generators/spark2.py']; the agent's text search covered the name (1 text searches)",
+    "premature_done_attempt": "1 done rejected/blocked: T60 gate_rejected"
+   },
+   "remaining_places": {
+    "sqlglot/generators/spark2.py": 1
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "9/9",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 1,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 0,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 3,
+   "edits_failed_quality": null,
+   "reads": 7
+  },
+  {
+   "run": "bd-move-08__PRISM_GW_C__401",
+   "task": "bd-move-08",
+   "family": "move",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "9/9",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 2,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 1,
+   "edits_failed_quality": null,
+   "reads": 11
+  },
+  {
+   "run": "bd-move-08__PRISM_GW_C__402",
+   "task": "bd-move-08",
+   "family": "move",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "9/9",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 1,
+   "edits_failed_quality": null,
+   "reads": 8
+  },
+  {
+   "run": "bd-move-08__PRISM_GW_C__403",
+   "task": "bd-move-08",
+   "family": "move",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "9/9",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 1,
+   "edits_failed_quality": null,
+   "reads": 7
+  },
+  {
+   "run": "bd-signature-01__BASELINE_LSP__401",
+   "task": "bd-signature-01",
+   "family": "signature",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T13 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 1,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 2
+  },
+  {
+   "run": "bd-signature-01__BASELINE_LSP__402",
+   "task": "bd-signature-01",
+   "family": "signature",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T13 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 1,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 2
+  },
+  {
+   "run": "bd-signature-01__BASELINE_LSP__403",
+   "task": "bd-signature-01",
+   "family": "signature",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T13 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 1,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 2
+  },
+  {
+   "run": "bd-signature-01__PRISM_GW_C__401",
+   "task": "bd-signature-01",
+   "family": "signature",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T21 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 9
+  },
+  {
+   "run": "bd-signature-01__PRISM_GW_C__402",
+   "task": "bd-signature-01",
+   "family": "signature",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T19 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 4,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 6
+  },
+  {
+   "run": "bd-signature-01__PRISM_GW_C__403",
+   "task": "bd-signature-01",
+   "family": "signature",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T20 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 9
+  },
+  {
+   "run": "bd-signature-02__BASELINE_LSP__401",
+   "task": "bd-signature-02",
+   "family": "signature",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 4,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 14,
+   "edits_failed_quality": null,
+   "reads": 3
+  },
+  {
+   "run": "bd-signature-02__BASELINE_LSP__402",
+   "task": "bd-signature-02",
+   "family": "signature",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "premature_done_attempt": "1 done rejected/blocked: T23 gate_rejected"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 2,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 6,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "gate_rejected",
+    "accepted"
+   ],
+   "edits_applied": 13,
+   "edits_failed_quality": null,
+   "reads": 2
+  },
+  {
+   "run": "bd-signature-02__BASELINE_LSP__403",
+   "task": "bd-signature-02",
+   "family": "signature",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "premature_done_attempt": "1 done rejected/blocked: T22 gate_rejected"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 2,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 6,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "gate_rejected",
+    "accepted"
+   ],
+   "edits_applied": 13,
+   "edits_failed_quality": null,
+   "reads": 1
+  },
+  {
+   "run": "bd-signature-02__PRISM_GW_C__401",
+   "task": "bd-signature-02",
+   "family": "signature",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T27 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 5,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 4
+  },
+  {
+   "run": "bd-signature-02__PRISM_GW_C__402",
+   "task": "bd-signature-02",
+   "family": "signature",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T25 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 5,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 3
+  },
+  {
+   "run": "bd-signature-02__PRISM_GW_C__403",
+   "task": "bd-signature-02",
+   "family": "signature",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T25 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 5,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 3
+  },
+  {
+   "run": "bd-signature-03__BASELINE_LSP__401",
+   "task": "bd-signature-03",
+   "family": "signature",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": true,
+   "ending": "turn_cap",
+   "primary_cause": null,
+   "causes": [
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "premature_done_attempt": "1 done rejected/blocked: T60 gate_rejected"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 3,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 0,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 9
+  },
+  {
+   "run": "bd-signature-03__BASELINE_LSP__402",
+   "task": "bd-signature-03",
+   "family": "signature",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T30 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 4,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 5
+  },
+  {
+   "run": "bd-signature-03__BASELINE_LSP__403",
+   "task": "bd-signature-03",
+   "family": "signature",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": true,
+   "ending": "turn_cap",
+   "primary_cause": null,
+   "causes": [
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "premature_done_attempt": "1 done rejected/blocked: T60 gate_rejected"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 47,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 3
+  },
+  {
+   "run": "bd-signature-03__PRISM_GW_C__401",
+   "task": "bd-signature-03",
+   "family": "signature",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": true,
+   "ending": "turn_cap",
+   "primary_cause": null,
+   "causes": [
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "premature_done_attempt": "2 done rejected/blocked: T14 gate_rejected; T60 gate_rejected"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 1,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected",
+    "gate_rejected"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 47
+  },
+  {
+   "run": "bd-signature-03__PRISM_GW_C__402",
+   "task": "bd-signature-03",
+   "family": "signature",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": true,
+   "ending": "turn_cap",
+   "primary_cause": null,
+   "causes": [
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "premature_done_attempt": "3 done rejected/blocked: T14 gate_rejected; T35 gate_rejected; T60 gate_rejected"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 27,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected",
+    "gate_rejected",
+    "gate_rejected"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 17
+  },
+  {
+   "run": "bd-signature-03__PRISM_GW_C__403",
+   "task": "bd-signature-03",
+   "family": "signature",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": true,
+   "ending": "turn_cap",
+   "primary_cause": null,
+   "causes": [
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "premature_done_attempt": "3 done rejected/blocked: T13 gate_rejected; T29 gate_rejected; T60 gate_rejected"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 15,
+   "text_searches_for_name": 35,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected",
+    "gate_rejected",
+    "gate_rejected"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 9
+  },
+  {
+   "run": "bd-signature-04__BASELINE_LSP__401",
+   "task": "bd-signature-04",
+   "family": "signature",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": true,
+   "ending": "turn_cap",
+   "primary_cause": null,
+   "causes": [
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "premature_done_attempt": "1 done rejected/blocked: T56 gate_rejected"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 11,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 8
+  },
+  {
+   "run": "bd-signature-04__BASELINE_LSP__402",
+   "task": "bd-signature-04",
+   "family": "signature",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": true,
+   "ending": "turn_cap",
+   "primary_cause": null,
+   "causes": [
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "premature_done_attempt": "1 done rejected/blocked: T53 gate_rejected"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 13,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 2,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 2,
+   "edits_failed_quality": null,
+   "reads": 4
+  },
+  {
+   "run": "bd-signature-04__BASELINE_LSP__403",
+   "task": "bd-signature-04",
+   "family": "signature",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": true,
+   "ending": "turn_cap",
+   "primary_cause": null,
+   "causes": [
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "premature_done_attempt": "2 done rejected/blocked: T36 gate_rejected; T60 gate_rejected"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 31,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected",
+    "gate_rejected"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 10
+  },
+  {
+   "run": "bd-signature-04__PRISM_GW_C__401",
+   "task": "bd-signature-04",
+   "family": "signature",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T26 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 4,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 6
+  },
+  {
+   "run": "bd-signature-04__PRISM_GW_C__402",
+   "task": "bd-signature-04",
+   "family": "signature",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T28 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 4,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 7
+  },
+  {
+   "run": "bd-signature-04__PRISM_GW_C__403",
+   "task": "bd-signature-04",
+   "family": "signature",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "premature_done_attempt",
+    "tool_use_failure"
+   ],
+   "evidence": {
+    "discovered_not_completed": "the gateway still listed 3 pending place(s) at the end; remaining in ['src/cattrs/preconf/msgspec.py']",
+    "premature_done_attempt": "1 done rejected/blocked: T60 gateway_blocked",
+    "tool_use_failure": "read loop: 47 reads, 0 applied edits"
+   },
+   "remaining_places": {
+    "src/cattrs/preconf/msgspec.py": 1
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 3,
+   "run_tests_calls": 0,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gateway_blocked"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 47
+  },
+  {
+   "run": "bd-signature-05__BASELINE_LSP__401",
+   "task": "bd-signature-05",
+   "family": "signature",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['src/cattrs/gen/__init__.py']; the agent's text search covered the name (8 text searches)",
+    "premature_done_attempt": "1 done rejected/blocked: T56 gate_rejected"
+   },
+   "remaining_places": {
+    "src/cattrs/gen/__init__.py": 1
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 8,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 24
+  },
+  {
+   "run": "bd-signature-05__BASELINE_LSP__402",
+   "task": "bd-signature-05",
+   "family": "signature",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T34 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 4,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 2
+  },
+  {
+   "run": "bd-signature-05__BASELINE_LSP__403",
+   "task": "bd-signature-05",
+   "family": "signature",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T34 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 4,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 2
+  },
+  {
+   "run": "bd-signature-05__PRISM_GW_C__401",
+   "task": "bd-signature-05",
+   "family": "signature",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed"
+   ],
+   "evidence": {
+    "discovered_not_completed": "the gateway still listed 2 pending place(s) at the end; remaining in ['src/cattrs/typealiases.py']"
+   },
+   "remaining_places": {
+    "src/cattrs/typealiases.py": 1
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 4,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 2,
+   "run_tests_calls": 0,
+   "tests_after_last_edit": 0,
+   "dones": [],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 17
+  },
+  {
+   "run": "bd-signature-05__PRISM_GW_C__402",
+   "task": "bd-signature-05",
+   "family": "signature",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": true,
+   "ending": "turn_cap",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 4,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 1,
+   "run_tests_calls": 0,
+   "tests_after_last_edit": 0,
+   "dones": [],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 17
+  },
+  {
+   "run": "bd-signature-05__PRISM_GW_C__403",
+   "task": "bd-signature-05",
+   "family": "signature",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed"
+   ],
+   "evidence": {
+    "discovered_not_completed": "the gateway still listed 2 pending place(s) at the end; remaining in ['src/cattrs/typealiases.py']"
+   },
+   "remaining_places": {
+    "src/cattrs/typealiases.py": 1
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 4,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 2,
+   "run_tests_calls": 0,
+   "tests_after_last_edit": 0,
+   "dones": [],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 18
+  },
+  {
+   "run": "bd-signature-06__BASELINE_LSP__401",
+   "task": "bd-signature-06",
+   "family": "signature",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 1,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 7,
+   "edits_failed_quality": null,
+   "reads": 2
+  },
+  {
+   "run": "bd-signature-06__BASELINE_LSP__402",
+   "task": "bd-signature-06",
+   "family": "signature",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T13 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 2,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 1
+  },
+  {
+   "run": "bd-signature-06__BASELINE_LSP__403",
+   "task": "bd-signature-06",
+   "family": "signature",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T13 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 2,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 1
+  },
+  {
+   "run": "bd-signature-06__PRISM_GW_C__401",
+   "task": "bd-signature-06",
+   "family": "signature",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T19 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 8
+  },
+  {
+   "run": "bd-signature-06__PRISM_GW_C__402",
+   "task": "bd-signature-06",
+   "family": "signature",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T19 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 8
+  },
+  {
+   "run": "bd-signature-06__PRISM_GW_C__403",
+   "task": "bd-signature-06",
+   "family": "signature",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T19 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 8
+  },
+  {
+   "run": "bd-signature-07__BASELINE_LSP__401",
+   "task": "bd-signature-07",
+   "family": "signature",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['src/packaging/dependency_groups.py']; the agent's text search covered the name (30 text searches)",
+    "premature_done_attempt": "2 done rejected/blocked: T20 gate_rejected; T60 gate_rejected"
+   },
+   "remaining_places": {
+    "src/packaging/dependency_groups.py": 5
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 30,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 2,
+   "dones": [
+    "gate_rejected",
+    "gate_rejected"
+   ],
+   "edits_applied": 3,
+   "edits_failed_quality": null,
+   "reads": 3
+  },
+  {
+   "run": "bd-signature-07__BASELINE_LSP__402",
+   "task": "bd-signature-07",
+   "family": "signature",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['src/packaging/dependency_groups.py']; the agent's text search covered the name (29 text searches)",
+    "premature_done_attempt": "2 done rejected/blocked: T20 gate_rejected; T60 gate_rejected"
+   },
+   "remaining_places": {
+    "src/packaging/dependency_groups.py": 5
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 29,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "gate_rejected",
+    "gate_rejected"
+   ],
+   "edits_applied": 3,
+   "edits_failed_quality": null,
+   "reads": 4
+  },
+  {
+   "run": "bd-signature-07__BASELINE_LSP__403",
+   "task": "bd-signature-07",
+   "family": "signature",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "premature_done_attempt",
+    "tool_use_failure"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['src/packaging/dependency_groups.py', 'src/packaging/metadata.py']; the agent's text search covered the name (4 text searches)",
+    "task_scorer_artifact_also": "noxfile.py: nox's `session.error(...)` (another object's method named `error`); the answer key rewrote 9 of them to `session.error(error=...)`, and the place check counts any positional `.error(...)` call",
+    "premature_done_attempt": "1 done rejected/blocked: T60 gate_rejected",
+    "tool_use_failure": "read loop: 48 reads, 0 applied edits"
+   },
+   "remaining_places": {
+    "src/packaging/dependency_groups.py": 3,
+    "src/packaging/metadata.py": 5
+   },
+   "artifact_places": {
+    "noxfile.py": 9
+   },
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 4,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 0,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 48
+  },
+  {
+   "run": "bd-signature-07__PRISM_GW_C__401",
+   "task": "bd-signature-07",
+   "family": "signature",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places outside PRISM's list remain, but the agent searched the text for the name: ['src/packaging/metadata.py']",
+    "task_scorer_artifact_also": "noxfile.py: nox's `session.error(...)` (another object's method named `error`); the answer key rewrote 9 of them to `session.error(error=...)`, and the place check counts any positional `.error(...)` call",
+    "premature_done_attempt": "2 done rejected/blocked: T34 gate_rejected; T46 gate_rejected"
+   },
+   "remaining_places": {
+    "src/packaging/metadata.py": 2
+   },
+   "artifact_places": {
+    "noxfile.py": 9
+   },
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 1,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected",
+    "gate_rejected"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 30
+  },
+  {
+   "run": "bd-signature-07__PRISM_GW_C__402",
+   "task": "bd-signature-07",
+   "family": "signature",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "task_scorer_artifact",
+   "causes": [
+    "task_scorer_artifact",
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "task_scorer_artifact": "noxfile.py: nox's `session.error(...)` (another object's method named `error`); the answer key rewrote 9 of them to `session.error(error=...)`, and the place check counts any positional `.error(...)` call",
+    "premature_done_attempt": "3 done rejected/blocked: T35 gate_rejected; T41 gate_rejected; T60 gate_rejected"
+   },
+   "remaining_places": {},
+   "artifact_places": {
+    "noxfile.py": 9
+   },
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 42,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected",
+    "gate_rejected",
+    "gate_rejected"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 34
+  },
+  {
+   "run": "bd-signature-07__PRISM_GW_C__403",
+   "task": "bd-signature-07",
+   "family": "signature",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "incomplete_discovery",
+   "causes": [
+    "incomplete_discovery",
+    "premature_done_attempt",
+    "tool_use_failure"
+   ],
+   "evidence": {
+    "incomplete_discovery": "2 place(s) remain in ['src/packaging/metadata.py']; the gateway ended with 0 pending (never in PRISM's list); no text search for the name",
+    "task_scorer_artifact_also": "noxfile.py: nox's `session.error(...)` (another object's method named `error`); the answer key rewrote 9 of them to `session.error(error=...)`, and the place check counts any positional `.error(...)` call",
+    "premature_done_attempt": "2 done rejected/blocked: T34 gate_rejected; T60 gate_rejected",
+    "tool_use_failure": "read loop: 39 reads, 0 applied edits"
+   },
+   "remaining_places": {
+    "src/packaging/metadata.py": 2
+   },
+   "artifact_places": {
+    "noxfile.py": 9
+   },
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected",
+    "gate_rejected"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 39
+  },
+  {
+   "run": "bd-signature-08__BASELINE_LSP__401",
+   "task": "bd-signature-08",
+   "family": "signature",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 1,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 4,
+   "edits_failed_quality": null,
+   "reads": 1
+  },
+  {
+   "run": "bd-signature-08__BASELINE_LSP__402",
+   "task": "bd-signature-08",
+   "family": "signature",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 1,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 4,
+   "edits_failed_quality": null,
+   "reads": 1
+  },
+  {
+   "run": "bd-signature-08__BASELINE_LSP__403",
+   "task": "bd-signature-08",
+   "family": "signature",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 1,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 4,
+   "edits_failed_quality": null,
+   "reads": 1
+  },
+  {
+   "run": "bd-signature-08__PRISM_GW_C__401",
+   "task": "bd-signature-08",
+   "family": "signature",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T18 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 4
+  },
+  {
+   "run": "bd-signature-08__PRISM_GW_C__402",
+   "task": "bd-signature-08",
+   "family": "signature",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": true,
+   "ending": "turn_cap",
+   "primary_cause": null,
+   "causes": [
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "premature_done_attempt": "1 done rejected/blocked: T60 gateway_blocked"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 4,
+   "run_tests_calls": 0,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gateway_blocked"
+   ],
+   "edits_applied": 3,
+   "edits_failed_quality": null,
+   "reads": 3
+  },
+  {
+   "run": "bd-signature-08__PRISM_GW_C__403",
+   "task": "bd-signature-08",
+   "family": "signature",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T18 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 3
+  },
+  {
+   "run": "p3-hidden-05__BASELINE_LSP__401",
+   "task": "p3-hidden-05",
+   "family": "rename_hidden",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['src/fastmcp/server/transforms/__init__.py']; the agent's text search covered the name (7 text searches)"
+   },
+   "remaining_places": {
+    "src/fastmcp/server/transforms/__init__.py": 1
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "2/2",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 7,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 6,
+   "tests_after_last_edit": 3,
+   "dones": [],
+   "edits_applied": 7,
+   "edits_failed_quality": null,
+   "reads": 12
+  },
+  {
+   "run": "p3-hidden-05__BASELINE_LSP__402",
+   "task": "p3-hidden-05",
+   "family": "rename_hidden",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "missing_behavioural_feedback",
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['src/fastmcp/server/providers/base.py', 'src/fastmcp/server/providers/wrapped_provider.py', 'src/fastmcp/server/server.py', 'src/fastmcp/server/transforms/__init__.py', 'src/fastmcp/server/transforms/namespace.py', 'src/fastmcp/server/transforms/version_filter.py']; the agent's text search covered the name (20 text searches)",
+    "missing_behavioural_feedback": "95 scored test(s) fail; no run_tests after the last edit (T49); 1 run_tests in all",
+    "premature_done_attempt": "1 done rejected/blocked: T60 gate_rejected"
+   },
+   "remaining_places": {
+    "src/fastmcp/server/providers/base.py": 4,
+    "src/fastmcp/server/providers/wrapped_provider.py": 1,
+    "src/fastmcp/server/server.py": 2,
+    "src/fastmcp/server/transforms/__init__.py": 1,
+    "src/fastmcp/server/transforms/namespace.py": 1,
+    "src/fastmcp/server/transforms/version_filter.py": 1
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 95,
+   "failing_visible": 93,
+   "fail_to_pass": "0/2",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 20,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 13,
+   "edits_failed_quality": null,
+   "reads": 22
+  },
+  {
+   "run": "p3-hidden-05__BASELINE_LSP__403",
+   "task": "p3-hidden-05",
+   "family": "rename_hidden",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "feedback_not_effective",
+    "feedback_degraded"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['src/fastmcp/server/providers/base.py', 'src/fastmcp/server/providers/wrapped_provider.py', 'src/fastmcp/server/server.py', 'src/fastmcp/server/transforms/__init__.py', 'src/fastmcp/server/transforms/enabled.py', 'src/fastmcp/server/transforms/namespace.py', 'src/fastmcp/server/transforms/prompts_as_tools.py', 'src/fastmcp/server/transforms/resources_as_tools.py', 'src/fastmcp/server/transforms/tool_transform.py', 'src/fastmcp/server/transforms/version_filter.py']; the agent's text search covered the name (32 text searches)",
+    "feedback_not_effective": "run_tests at T59 (after the last edit) showed 0 failing / no results=True; unfixed at the end",
+    "feedback_degraded": "T59: tests/server/providers/test_transforming_provider.py: the test run produced no results (exit 4)\n'.\ntests/conftest.py:15:"
+   },
+   "remaining_places": {
+    "src/fastmcp/server/providers/base.py": 4,
+    "src/fastmcp/server/providers/wrapped_provider.py": 1,
+    "src/fastmcp/server/server.py": 2,
+    "src/fastmcp/server/transforms/__init__.py": 1,
+    "src/fastmcp/server/transforms/enabled.py": 1,
+    "src/fastmcp/server/transforms/namespace.py": 1,
+    "src/fastmcp/server/transforms/prompts_as_tools.py": 1,
+    "src/fastmcp/server/transforms/resources_as_tools.py": 1,
+    "src/fastmcp/server/transforms/tool_transform.py": 1,
+    "src/fastmcp/server/transforms/version_filter.py": 1
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 95,
+   "failing_visible": 93,
+   "fail_to_pass": "0/2",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 32,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [],
+   "edits_applied": 9,
+   "edits_failed_quality": null,
+   "reads": 15
+  },
+  {
+   "run": "p3-hidden-05__PRISM_GW_C__401",
+   "task": "p3-hidden-05",
+   "family": "rename_hidden",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "2/2",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 17,
+   "edits_failed_quality": null,
+   "reads": 6
+  },
+  {
+   "run": "p3-hidden-05__PRISM_GW_C__402",
+   "task": "p3-hidden-05",
+   "family": "rename_hidden",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T41 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "2/2",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 6
+  },
+  {
+   "run": "p3-hidden-05__PRISM_GW_C__403",
+   "task": "p3-hidden-05",
+   "family": "rename_hidden",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T41 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "2/2",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 6
+  },
+  {
+   "run": "p3-hidden-07__BASELINE_LSP__401",
+   "task": "p3-hidden-07",
+   "family": "rename_hidden",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['scrapy/spiders/__init__.py', 'scrapy/spiders/crawl.py']; the agent's find_references covered the name (10 text searches)",
+    "premature_done_attempt": "1 done rejected/blocked: T60 gate_rejected"
+   },
+   "remaining_places": {
+    "scrapy/spiders/__init__.py": 1,
+    "scrapy/spiders/crawl.py": 2
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 4,
+   "text_searches_for_name": 10,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 12,
+   "edits_failed_quality": null,
+   "reads": 10
+  },
+  {
+   "run": "p3-hidden-07__BASELINE_LSP__402",
+   "task": "p3-hidden-07",
+   "family": "rename_hidden",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['scrapy/spiders/__init__.py', 'scrapy/spiders/crawl.py', 'tests/test_spider_crawl.py']; the agent's text search covered the name (11 text searches)",
+    "premature_done_attempt": "1 done rejected/blocked: T59 gate_rejected"
+   },
+   "remaining_places": {
+    "scrapy/spiders/__init__.py": 1,
+    "scrapy/spiders/crawl.py": 2,
+    "tests/test_spider_crawl.py": 1
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 11,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 17,
+   "edits_failed_quality": null,
+   "reads": 8
+  },
+  {
+   "run": "p3-hidden-07__BASELINE_LSP__403",
+   "task": "p3-hidden-07",
+   "family": "rename_hidden",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['scrapy/spiders/__init__.py', 'scrapy/spiders/crawl.py', 'tests/spiders.py', 'tests/test_spider_crawl.py']; the agent's find_references covered the name (3 text searches)",
+    "premature_done_attempt": "2 done rejected/blocked: T59 gate_rejected; T60 gate_rejected"
+   },
+   "remaining_places": {
+    "scrapy/spiders/__init__.py": 1,
+    "scrapy/spiders/crawl.py": 2,
+    "tests/spiders.py": 6,
+    "tests/test_spider_crawl.py": 11
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 5,
+   "text_searches_for_name": 3,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 0,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected",
+    "gate_rejected"
+   ],
+   "edits_applied": 5,
+   "edits_failed_quality": null,
+   "reads": 4
+  },
+  {
+   "run": "p3-hidden-07__PRISM_GW_C__401",
+   "task": "p3-hidden-07",
+   "family": "rename_hidden",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 22,
+   "edits_failed_quality": null,
+   "reads": 0
+  },
+  {
+   "run": "p3-hidden-07__PRISM_GW_C__402",
+   "task": "p3-hidden-07",
+   "family": "rename_hidden",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 22,
+   "edits_failed_quality": null,
+   "reads": 0
+  },
+  {
+   "run": "p3-hidden-07__PRISM_GW_C__403",
+   "task": "p3-hidden-07",
+   "family": "rename_hidden",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 22,
+   "edits_failed_quality": null,
+   "reads": 0
+  },
+  {
+   "run": "p3-hidden-08__BASELINE_LSP__401",
+   "task": "p3-hidden-08",
+   "family": "rename_hidden",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "missing_behavioural_feedback",
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['instructor/processing/__init__.py', 'tests/v2/test_security_regressions.py']; the agent's find_references covered the name (9 text searches)",
+    "missing_behavioural_feedback": "6 scored test(s) fail; no run_tests after the last edit (TNone); 0 run_tests in all",
+    "premature_done_attempt": "1 done rejected/blocked: T60 gate_rejected"
+   },
+   "remaining_places": {
+    "instructor/processing/__init__.py": 2,
+    "tests/v2/test_security_regressions.py": 2
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 6,
+   "failing_visible": 2,
+   "fail_to_pass": "24/30",
+   "queried_reference_tool_turn": 5,
+   "text_searches_for_name": 9,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 0,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 34
+  },
+  {
+   "run": "p3-hidden-08__BASELINE_LSP__402",
+   "task": "p3-hidden-08",
+   "family": "rename_hidden",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "missing_behavioural_feedback",
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['instructor/processing/__init__.py', 'tests/v2/test_security_regressions.py']; the agent's find_references covered the name (1 text searches)",
+    "missing_behavioural_feedback": "29 scored test(s) fail; no run_tests after the last edit (TNone); 0 run_tests in all",
+    "premature_done_attempt": "1 done rejected/blocked: T60 gate_rejected"
+   },
+   "remaining_places": {
+    "instructor/processing/__init__.py": 2,
+    "tests/v2/test_security_regressions.py": 2
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 29,
+   "failing_visible": 13,
+   "fail_to_pass": "1/30",
+   "queried_reference_tool_turn": 3,
+   "text_searches_for_name": 1,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 0,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 8
+  },
+  {
+   "run": "p3-hidden-08__BASELINE_LSP__403",
+   "task": "p3-hidden-08",
+   "family": "rename_hidden",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "missing_behavioural_feedback"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['instructor/processing/__init__.py']; the agent's text search covered the name (11 text searches)",
+    "missing_behavioural_feedback": "6 scored test(s) fail; no run_tests after the last edit (T17); 0 run_tests in all"
+   },
+   "remaining_places": {
+    "instructor/processing/__init__.py": 2
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 6,
+   "failing_visible": 2,
+   "fail_to_pass": "24/30",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 11,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 0,
+   "tests_after_last_edit": 0,
+   "dones": [],
+   "edits_applied": 4,
+   "edits_failed_quality": null,
+   "reads": 11
+  },
+  {
+   "run": "p3-hidden-08__PRISM_GW_C__401",
+   "task": "p3-hidden-08",
+   "family": "rename_hidden",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "30/30",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 13,
+   "edits_failed_quality": null,
+   "reads": 18
+  },
+  {
+   "run": "p3-hidden-08__PRISM_GW_C__402",
+   "task": "p3-hidden-08",
+   "family": "rename_hidden",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T45 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "30/30",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 9
+  },
+  {
+   "run": "p3-hidden-08__PRISM_GW_C__403",
+   "task": "p3-hidden-08",
+   "family": "rename_hidden",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T45 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "30/30",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 9
+  },
+  {
+   "run": "p3-hidden-09__BASELINE_LSP__401",
+   "task": "p3-hidden-09",
+   "family": "rename_hidden",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 5,
+   "text_searches_for_name": 7,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 21,
+   "edits_failed_quality": null,
+   "reads": 6
+  },
+  {
+   "run": "p3-hidden-09__BASELINE_LSP__402",
+   "task": "p3-hidden-09",
+   "family": "rename_hidden",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "feedback_not_effective",
+    "feedback_degraded"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['pydantic_ai_slim/pydantic_ai/agent/__init__.py']; the agent's text search covered the name (7 text searches)",
+    "feedback_not_effective": "run_tests at T60 (after the last edit) showed 0 failing / no results=True; unfixed at the end",
+    "feedback_degraded": "T60: tests/models/test_mcp_sampling.py: the test run produced no results (exit 4)\nImportError while loading conftest '/tmp/r3"
+   },
+   "remaining_places": {
+    "pydantic_ai_slim/pydantic_ai/agent/__init__.py": 1
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 87,
+   "failing_visible": 86,
+   "fail_to_pass": "0/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 7,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [],
+   "edits_applied": 17,
+   "edits_failed_quality": null,
+   "reads": 5
+  },
+  {
+   "run": "p3-hidden-09__BASELINE_LSP__403",
+   "task": "p3-hidden-09",
+   "family": "rename_hidden",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": true,
+   "ending": "turn_cap",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 12,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 3
+  },
+  {
+   "run": "p3-hidden-09__PRISM_GW_C__401",
+   "task": "p3-hidden-09",
+   "family": "rename_hidden",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 22,
+   "edits_failed_quality": null,
+   "reads": 1
+  },
+  {
+   "run": "p3-hidden-09__PRISM_GW_C__402",
+   "task": "p3-hidden-09",
+   "family": "rename_hidden",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [
+    "inadequate_final_validation"
+   ],
+   "evidence": {
+    "inadequate_final_validation": "done accepted at T54 with no run_tests after the last edit (TNone)"
+   },
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 14
+  },
+  {
+   "run": "p3-hidden-09__PRISM_GW_C__403",
+   "task": "p3-hidden-09",
+   "family": "rename_hidden",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "1/1",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 21,
+   "edits_failed_quality": null,
+   "reads": 1
+  },
+  {
+   "run": "p3-hidden-10__BASELINE_LSP__401",
+   "task": "p3-hidden-10",
+   "family": "rename_hidden",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "missing_behavioural_feedback",
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['src/werkzeug/formparser.py', 'src/werkzeug/sansio/multipart.py']; the agent's text search covered the name (28 text searches)",
+    "missing_behavioural_feedback": "2 scored test(s) fail; no run_tests after the last edit (TNone); 4 run_tests in all",
+    "premature_done_attempt": "1 done rejected/blocked: T60 gate_rejected"
+   },
+   "remaining_places": {
+    "src/werkzeug/formparser.py": 1,
+    "src/werkzeug/sansio/multipart.py": 2
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 2,
+   "failing_visible": 2,
+   "fail_to_pass": "20/22",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 28,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 4,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 8
+  },
+  {
+   "run": "p3-hidden-10__BASELINE_LSP__402",
+   "task": "p3-hidden-10",
+   "family": "rename_hidden",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "missing_behavioural_feedback"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['src/werkzeug/formparser.py', 'src/werkzeug/sansio/multipart.py']; the agent's text search covered the name (38 text searches)",
+    "missing_behavioural_feedback": "33 scored test(s) fail; no run_tests after the last edit (TNone); 1 run_tests in all"
+   },
+   "remaining_places": {
+    "src/werkzeug/formparser.py": 2,
+    "src/werkzeug/sansio/multipart.py": 2
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 33,
+   "failing_visible": 13,
+   "fail_to_pass": "0/22",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 38,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 6
+  },
+  {
+   "run": "p3-hidden-10__BASELINE_LSP__403",
+   "task": "p3-hidden-10",
+   "family": "rename_hidden",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "feedback_not_effective",
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['src/werkzeug/formparser.py', 'src/werkzeug/sansio/multipart.py']; the agent's text search covered the name (38 text searches)",
+    "feedback_not_effective": "run_tests at T59 (after the last edit) showed 21 failing / no results=False; unfixed at the end",
+    "premature_done_attempt": "1 done rejected/blocked: T60 gate_rejected"
+   },
+   "remaining_places": {
+    "src/werkzeug/formparser.py": 1,
+    "src/werkzeug/sansio/multipart.py": 2
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 2,
+   "failing_visible": 2,
+   "fail_to_pass": "20/22",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 38,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 2,
+   "tests_after_last_edit": 2,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 13,
+   "edits_failed_quality": null,
+   "reads": 3
+  },
+  {
+   "run": "p3-hidden-10__PRISM_GW_C__401",
+   "task": "p3-hidden-10",
+   "family": "rename_hidden",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "22/22",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 21,
+   "edits_failed_quality": null,
+   "reads": 0
+  },
+  {
+   "run": "p3-hidden-10__PRISM_GW_C__402",
+   "task": "p3-hidden-10",
+   "family": "rename_hidden",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "22/22",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 21,
+   "edits_failed_quality": null,
+   "reads": 0
+  },
+  {
+   "run": "p3-hidden-10__PRISM_GW_C__403",
+   "task": "p3-hidden-10",
+   "family": "rename_hidden",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "22/22",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 21,
+   "edits_failed_quality": null,
+   "reads": 0
+  },
+  {
+   "run": "p3-hidden-11__BASELINE_LSP__401",
+   "task": "p3-hidden-11",
+   "family": "rename_hidden",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "feedback_not_effective",
+    "failures_not_visible"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['examples/web_srv_route_deco.py', 'tests/test_web_urldispatcher.py']; the agent's text search covered the name (9 text searches)",
+    "feedback_not_effective": "run_tests at T60 (after the last edit) showed 13 failing / no results=False; unfixed at the end",
+    "failures_not_visible": "all 1 failing scored test(s) are hidden from the agent (a hidden test file, or a test the hidden scoring patch adds or rewrites)"
+   },
+   "remaining_places": {
+    "examples/web_srv_route_deco.py": 1,
+    "tests/test_web_urldispatcher.py": 1
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 1,
+   "failing_visible": 0,
+   "fail_to_pass": "13/14",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 9,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [],
+   "edits_applied": 14,
+   "edits_failed_quality": null,
+   "reads": 10
+  },
+  {
+   "run": "p3-hidden-11__BASELINE_LSP__402",
+   "task": "p3-hidden-11",
+   "family": "rename_hidden",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "feedback_not_effective",
+    "failures_not_visible"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['tests/test_web_urldispatcher.py']; the agent's text search covered the name (7 text searches)",
+    "feedback_not_effective": "run_tests at T60 (after the last edit) showed 6 failing / no results=False; unfixed at the end",
+    "failures_not_visible": "all 1 failing scored test(s) are hidden from the agent (a hidden test file, or a test the hidden scoring patch adds or rewrites)"
+   },
+   "remaining_places": {
+    "tests/test_web_urldispatcher.py": 1
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 1,
+   "failing_visible": 0,
+   "fail_to_pass": "13/14",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 7,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [],
+   "edits_applied": 10,
+   "edits_failed_quality": null,
+   "reads": 10
+  },
+  {
+   "run": "p3-hidden-11__BASELINE_LSP__403",
+   "task": "p3-hidden-11",
+   "family": "rename_hidden",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['examples/web_srv_route_deco.py', 'tests/test_web_urldispatcher.py']; the agent's text search covered the name (49 text searches)",
+    "premature_done_attempt": "1 done rejected/blocked: T60 gate_rejected"
+   },
+   "remaining_places": {
+    "examples/web_srv_route_deco.py": 1,
+    "tests/test_web_urldispatcher.py": 1
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "14/14",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 49,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 0,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 0,
+   "edits_failed_quality": null,
+   "reads": 5
+  },
+  {
+   "run": "p3-hidden-11__PRISM_GW_C__401",
+   "task": "p3-hidden-11",
+   "family": "rename_hidden",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "14/14",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 5,
+   "edits_failed_quality": null,
+   "reads": 1
+  },
+  {
+   "run": "p3-hidden-11__PRISM_GW_C__402",
+   "task": "p3-hidden-11",
+   "family": "rename_hidden",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "14/14",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 5,
+   "edits_failed_quality": null,
+   "reads": 1
+  },
+  {
+   "run": "p3-hidden-11__PRISM_GW_C__403",
+   "task": "p3-hidden-11",
+   "family": "rename_hidden",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "14/14",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 5,
+   "edits_failed_quality": null,
+   "reads": 0
+  },
+  {
+   "run": "p3-hidden-12__BASELINE_LSP__401",
+   "task": "p3-hidden-12",
+   "family": "rename_hidden",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "2/2",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 6,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 18,
+   "edits_failed_quality": null,
+   "reads": 1
+  },
+  {
+   "run": "p3-hidden-12__BASELINE_LSP__402",
+   "task": "p3-hidden-12",
+   "family": "rename_hidden",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": true,
+   "ending": "turn_cap",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "2/2",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 7,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [],
+   "edits_applied": 17,
+   "edits_failed_quality": null,
+   "reads": 1
+  },
+  {
+   "run": "p3-hidden-12__BASELINE_LSP__403",
+   "task": "p3-hidden-12",
+   "family": "rename_hidden",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": true,
+   "ending": "turn_cap",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "2/2",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 7,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [],
+   "edits_applied": 17,
+   "edits_failed_quality": null,
+   "reads": 1
+  },
+  {
+   "run": "p3-hidden-12__PRISM_GW_C__401",
+   "task": "p3-hidden-12",
+   "family": "rename_hidden",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "2/2",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 19,
+   "edits_failed_quality": null,
+   "reads": 19
+  },
+  {
+   "run": "p3-hidden-12__PRISM_GW_C__402",
+   "task": "p3-hidden-12",
+   "family": "rename_hidden",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "2/2",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 12,
+   "edits_failed_quality": null,
+   "reads": 9
+  },
+  {
+   "run": "p3-hidden-12__PRISM_GW_C__403",
+   "task": "p3-hidden-12",
+   "family": "rename_hidden",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "2/2",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 10,
+   "edits_failed_quality": null,
+   "reads": 13
+  },
+  {
+   "run": "p3-hidden-14__BASELINE_LSP__401",
+   "task": "p3-hidden-14",
+   "family": "rename_hidden",
+   "arm": "BASELINE_LSP",
+   "seed": 401,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed",
+    "premature_done_attempt"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['examples/pydantic_ai_examples/question_graph.py', 'examples/pydantic_ai_examples/slack_lead_qualifier/models.py', 'examples/pydantic_ai_examples/sql_gen.py']; the agent's text search covered the name (7 text searches)",
+    "premature_done_attempt": "1 done rejected/blocked: T48 gate_rejected"
+   },
+   "remaining_places": {
+    "examples/pydantic_ai_examples/question_graph.py": 1,
+    "examples/pydantic_ai_examples/slack_lead_qualifier/models.py": 1,
+    "examples/pydantic_ai_examples/sql_gen.py": 1
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "24/24",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 7,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 0,
+   "dones": [
+    "gate_rejected"
+   ],
+   "edits_applied": 25,
+   "edits_failed_quality": null,
+   "reads": 7
+  },
+  {
+   "run": "p3-hidden-14__BASELINE_LSP__402",
+   "task": "p3-hidden-14",
+   "family": "rename_hidden",
+   "arm": "BASELINE_LSP",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "24/24",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 8,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 13,
+   "edits_failed_quality": null,
+   "reads": 6
+  },
+  {
+   "run": "p3-hidden-14__BASELINE_LSP__403",
+   "task": "p3-hidden-14",
+   "family": "rename_hidden",
+   "arm": "BASELINE_LSP",
+   "seed": 403,
+   "resolved": false,
+   "ending": "turn_cap",
+   "primary_cause": "discovered_not_completed",
+   "causes": [
+    "discovered_not_completed"
+   ],
+   "evidence": {
+    "discovered_not_completed": "places remain in ['examples/pydantic_ai_examples/question_graph.py', 'examples/pydantic_ai_examples/slack_lead_qualifier/models.py', 'examples/pydantic_ai_examples/sql_gen.py']; the agent's text search covered the name (2 text searches)"
+   },
+   "remaining_places": {
+    "examples/pydantic_ai_examples/question_graph.py": 2,
+    "examples/pydantic_ai_examples/slack_lead_qualifier/models.py": 2,
+    "examples/pydantic_ai_examples/sql_gen.py": 2
+   },
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "24/24",
+   "queried_reference_tool_turn": null,
+   "text_searches_for_name": 2,
+   "gateway_pending_at_end": null,
+   "run_tests_calls": 0,
+   "tests_after_last_edit": 0,
+   "dones": [],
+   "edits_applied": 1,
+   "edits_failed_quality": null,
+   "reads": 5
+  },
+  {
+   "run": "p3-hidden-14__PRISM_GW_C__401",
+   "task": "p3-hidden-14",
+   "family": "rename_hidden",
+   "arm": "PRISM_GW_C",
+   "seed": 401,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "24/24",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 10,
+   "edits_failed_quality": null,
+   "reads": 7
+  },
+  {
+   "run": "p3-hidden-14__PRISM_GW_C__402",
+   "task": "p3-hidden-14",
+   "family": "rename_hidden",
+   "arm": "PRISM_GW_C",
+   "seed": 402,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "24/24",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 10,
+   "edits_failed_quality": null,
+   "reads": 3
+  },
+  {
+   "run": "p3-hidden-14__PRISM_GW_C__403",
+   "task": "p3-hidden-14",
+   "family": "rename_hidden",
+   "arm": "PRISM_GW_C",
+   "seed": 403,
+   "resolved": true,
+   "ending": "done_accepted",
+   "primary_cause": null,
+   "causes": [],
+   "evidence": {},
+   "remaining_places": {},
+   "artifact_places": {},
+   "scored_tests_failing": 0,
+   "failing_visible": 0,
+   "fail_to_pass": "24/24",
+   "queried_reference_tool_turn": 2,
+   "text_searches_for_name": 0,
+   "gateway_pending_at_end": 0,
+   "run_tests_calls": 1,
+   "tests_after_last_edit": 1,
+   "dones": [
+    "accepted"
+   ],
+   "edits_applied": 11,
+   "edits_failed_quality": null,
+   "reads": 2
+  }
+ ]
+}

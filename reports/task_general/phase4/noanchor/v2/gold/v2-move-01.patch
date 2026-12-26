@@ -1,0 +1,192 @@
+diff --git a/src/cattrs/_compat.py b/src/cattrs/_compat.py
+index 45ed2e5..0d54e24 100644
+--- a/src/cattrs/_compat.py
++++ b/src/cattrs/_compat.py
+@@ -44,6 +44,7 @@ from typing import Set as TypingSet
+ from attrs import NOTHING, Attribute, Factory, NothingType, resolve_types
+ from attrs import fields as attrs_fields
+ from attrs import fields_dict as attrs_fields_dict
++from .shared_ops import adapted_fields
+ 
+ __all__ = [
+     "ANIES",
+@@ -136,51 +137,6 @@ def fields_dict(type) -> dict[str, Union[Attribute, Field]]:
+     return attrs_fields_dict(type)
+ 
+ 
+-def adapted_fields(cl: type) -> list[Attribute]:
+-    """Return the attrs format of `fields()` for attrs and dataclasses.
+-
+-    Resolves `attrs` stringified annotations, if present.
+-    """
+-    if is_dataclass(cl):
+-        attrs = dataclass_fields(cl)
+-        if any(isinstance(a.type, str) for a in attrs):
+-            # Do this conditionally in case `get_type_hints` fails, so
+-            # users can resolve on their own first.
+-            type_hints = get_type_hints(cl)
+-        else:
+-            type_hints = {}
+-        return [
+-            Attribute(
+-                attr.name,
+-                (
+-                    attr.default
+-                    if attr.default is not MISSING
+-                    else (
+-                        Factory(attr.default_factory)
+-                        if attr.default_factory is not MISSING
+-                        else NOTHING
+-                    )
+-                ),
+-                None,
+-                True,
+-                None,
+-                True,
+-                attr.init,
+-                True,
+-                type=type_hints.get(attr.name, attr.type),
+-                alias=attr.name,
+-                kw_only=getattr(attr, "kw_only", False),
+-            )
+-            for attr in attrs
+-        ]
+-    attribs = attrs_fields(cl)
+-    if any(isinstance(a.type, str) for a in attribs):
+-        # PEP 563 annotations - need to be resolved.
+-        resolve_types(cl)
+-        attribs = attrs_fields(cl)
+-    return attribs
+-
+-
+ def is_subclass(obj: type, bases) -> bool:
+     """A safe version of issubclass (won't raise)."""
+     try:
+diff --git a/src/cattrs/disambiguators.py b/src/cattrs/disambiguators.py
+index 451d576..2e965ee 100644
+--- a/src/cattrs/disambiguators.py
++++ b/src/cattrs/disambiguators.py
+@@ -11,15 +11,8 @@ from typing import TYPE_CHECKING, Any, Callable, Literal, Union, get_origin
+ 
+ from attrs import NOTHING, Attribute, AttrsInstance
+ 
+-from ._compat import (
+-    NoneType,
+-    adapted_fields,
+-    fields_dict,
+-    get_args,
+-    has,
+-    is_literal,
+-    is_union_type,
+-)
++from ._compat import NoneType, fields_dict, get_args, has, is_literal, is_union_type
++from .shared_ops import adapted_fields
+ from .gen import AttributeOverride
+ 
+ if TYPE_CHECKING:
+diff --git a/src/cattrs/gen/__init__.py b/src/cattrs/gen/__init__.py
+index 79d318e..ea0d21b 100644
+--- a/src/cattrs/gen/__init__.py
++++ b/src/cattrs/gen/__init__.py
+@@ -7,17 +7,8 @@ from typing import TYPE_CHECKING, Any, Final, Literal, TypeVar
+ from attrs import NOTHING, Attribute, Converter, Factory, evolve
+ from typing_extensions import NoDefault
+ 
+-from .._compat import (
+-    ANIES,
+-    TypeAlias,
+-    adapted_fields,
+-    get_args,
+-    get_origin,
+-    is_annotated,
+-    is_bare,
+-    is_bare_final,
+-    is_generic,
+-)
++from .._compat import ANIES, TypeAlias, get_args, get_origin, is_annotated, is_bare, is_bare_final, is_generic
++from ..shared_ops import adapted_fields
+ from .._generics import deep_copy_with
+ from ..dispatch import UnstructureHook
+ from ..errors import (
+diff --git a/src/cattrs/shared_ops.py b/src/cattrs/shared_ops.py
+new file mode 100644
+index 0000000..b9ee44e
+--- /dev/null
++++ b/src/cattrs/shared_ops.py
+@@ -0,0 +1,50 @@
++from dataclasses import MISSING, is_dataclass
++from dataclasses import fields as dataclass_fields
++from typing import get_type_hints
++from attrs import NOTHING, Attribute, Factory, resolve_types
++from attrs import fields as attrs_fields
++
++
++def adapted_fields(cl: type) -> list[Attribute]:
++    """Return the attrs format of `fields()` for attrs and dataclasses.
++
++    Resolves `attrs` stringified annotations, if present.
++    """
++    if is_dataclass(cl):
++        attrs = dataclass_fields(cl)
++        if any(isinstance(a.type, str) for a in attrs):
++            # Do this conditionally in case `get_type_hints` fails, so
++            # users can resolve on their own first.
++            type_hints = get_type_hints(cl)
++        else:
++            type_hints = {}
++        return [
++            Attribute(
++                attr.name,
++                (
++                    attr.default
++                    if attr.default is not MISSING
++                    else (
++                        Factory(attr.default_factory)
++                        if attr.default_factory is not MISSING
++                        else NOTHING
++                    )
++                ),
++                None,
++                True,
++                None,
++                True,
++                attr.init,
++                True,
++                type=type_hints.get(attr.name, attr.type),
++                alias=attr.name,
++                kw_only=getattr(attr, "kw_only", False),
++            )
++            for attr in attrs
++        ]
++    attribs = attrs_fields(cl)
++    if any(isinstance(a.type, str) for a in attribs):
++        # PEP 563 annotations - need to be resolved.
++        resolve_types(cl)
++        attribs = attrs_fields(cl)
++    return attribs
+diff --git a/tests/test_gen_dict.py b/tests/test_gen_dict.py
+index e7e1c43..35d0bc9 100644
+--- a/tests/test_gen_dict.py
++++ b/tests/test_gen_dict.py
+@@ -10,7 +10,8 @@ from hypothesis import assume, given
+ from hypothesis.strategies import data, just, one_of, sampled_from
+ 
+ from cattrs import BaseConverter, Converter
+-from cattrs._compat import adapted_fields, fields
++from cattrs._compat import fields
++from cattrs.shared_ops import adapted_fields
+ from cattrs.errors import ClassValidationError, ForbiddenExtraKeysError
+ from cattrs.gen import (
+     make_dict_structure_fn,
+diff --git a/tests/test_phase2_move_adapted_fields.py b/tests/test_phase2_move_adapted_fields.py
+new file mode 100644
+index 0000000..631ff4e
+--- /dev/null
++++ b/tests/test_phase2_move_adapted_fields.py
+@@ -0,0 +1,6 @@
++import importlib
++
++
++def test_phase2_moved_adapted_fields():
++    new = importlib.import_module('cattrs.shared_ops')
++    assert getattr(new, 'adapted_fields').__module__ == 'cattrs.shared_ops'

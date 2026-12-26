@@ -1,0 +1,87 @@
+diff --git a/src/marshmallow/schema.py b/src/marshmallow/schema.py
+index f1ed1201d17ab7ca73ebb84d0d28f9c288c44ce2..89e64afa988b77f31247b3f23fd0993f670bf146 100644
+--- a/src/marshmallow/schema.py
++++ b/src/marshmallow/schema.py
+@@ -35,7 +35,6 @@ from marshmallow.utils import (
+     is_collection,
+     missing,
+     set_value,
+-    validate_unknown_parameter_value,
+ )
+ 
+ 
+@@ -207,7 +206,7 @@ class SchemaOpts:
+         self.include = getattr(meta, "include", {})
+         self.load_only = getattr(meta, "load_only", ())
+         self.dump_only = getattr(meta, "dump_only", ())
+-        self.unknown = validate_unknown_parameter_value(getattr(meta, "unknown", RAISE))
++        self.unknown = getattr(meta, "unknown", RAISE)
+         self.register = getattr(meta, "register", True)
+         self.many = getattr(meta, "many", False)
+ 
+@@ -417,7 +416,7 @@ class Schema(metaclass=SchemaMeta):
+         self.unknown = (
+             self.opts.unknown
+             if unknown is None
+-            else validate_unknown_parameter_value(unknown)
++            else unknown
+         )
+         self._normalize_nested_options()
+         #: Dictionary mapping field_names -> :class:`Field` objects
+@@ -851,7 +850,7 @@ class Schema(metaclass=SchemaMeta):
+         unknown = (
+             self.unknown
+             if unknown is None
+-            else validate_unknown_parameter_value(unknown)
++            else unknown
+         )
+         if partial is None:
+             partial = self.partial
+diff --git a/src/marshmallow/utils.py b/src/marshmallow/utils.py
+index 34fa517a21ee8e4e3372395648a5d9138782cacc..b4e36b3b298b80eb3bb651a9c07e8fe17ea8ed01 100644
+--- a/src/marshmallow/utils.py
++++ b/src/marshmallow/utils.py
+@@ -184,9 +184,4 @@ def timedelta_to_microseconds(value: dt.timedelta) -> int:
+     return (value.days * (24 * 3600) + value.seconds) * 1000000 + value.microseconds
+ 
+ 
+-def validate_unknown_parameter_value(obj: typing.Any) -> str:
+-    if obj not in _UNKNOWN_VALUES:
+-        raise ValueError(
+-            f"Object {obj!r} is not a valid value for the 'unknown' parameter"
+-        )
+-    return obj
++
+diff --git a/tests/test_schema.py b/tests/test_schema.py
+index 8b896a47c89efa328ca11b2a4360f1c980a38e41..354aa9e7d52e04d6102af85d976d8ddcbc839cae 100644
+--- a/tests/test_schema.py
++++ b/tests/test_schema.py
+@@ -2492,28 +2492,7 @@ def test_class_registry_returns_schema_type():
+     assert SchemaClass is DefinitelyUniqueSchema
+ 
+ 
+-@pytest.mark.parametrize("usage_location", ["meta", "init", "load"])
+-def test_unknown_parameter_value_is_validated(usage_location):
+-    class MySchema(Schema):
+-        foo = fields.String()
+ 
+-    with pytest.raises(
+-        ValueError,
+-        match="Object 'badval' is not a valid value for the 'unknown' parameter",
+-    ):
+-        # Meta.unknown setting gets caught at class creation time, since that's when
+-        # metaclass __new__ runs
+-        if usage_location == "meta":
+-
+-            class SubSchema(MySchema):
+-                class Meta:
+-                    unknown = "badval"
+-
+-        # usages in init and load are caught at call time, as expected
+-        elif usage_location == "init":
+-            MySchema(unknown="badval")
+-        else:
+-            MySchema().load({"foo": "bar"}, unknown="badval")
+ 
+ 
+ @pytest.mark.parametrize("dict_cls", (dict, OrderedDict))

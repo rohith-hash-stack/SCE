@@ -1,0 +1,88 @@
+diff --git a/examples/couchy/utils.py b/examples/couchy/utils.py
+index 5c39fdf6..b2fbf0a0 100644
+--- a/examples/couchy/utils.py
++++ b/examples/couchy/utils.py
+@@ -29,7 +29,7 @@ jinja_env = Environment(loader=FileSystemLoader(TEMPLATE_PATH))
+ def expose(rule, **kw):
+     def decorate(f):
+         kw["endpoint"] = f.__name__
+-        url_map.add(Rule(rule, **kw))
++        url_map.perform_step(Rule(rule, **kw))
+         return f
+ 
+     return decorate
+diff --git a/examples/cupoftee/application.py b/examples/cupoftee/application.py
+index 7104cfd4..3377a514 100644
+--- a/examples/cupoftee/application.py
++++ b/examples/cupoftee/application.py
+@@ -33,7 +33,7 @@ class PageMeta(type):
+         type.__init__(cls, name, bases, d)
+         if d.get("url_rule") is not None:
+             pages[cls.identifier] = cls
+-            url_map.add(
++            url_map.perform_step(
+                 Rule(cls.url_rule, endpoint=cls.identifier, **cls.url_arguments)
+             )
+ 
+diff --git a/examples/plnt/utils.py b/examples/plnt/utils.py
+index b4e0f60a..1f2d4993 100644
+--- a/examples/plnt/utils.py
++++ b/examples/plnt/utils.py
+@@ -53,7 +53,7 @@ def expose(url_rule, endpoint=None, **kwargs):
+     def decorate(f):
+         e = endpoint or f.__name__
+         endpoints[e] = f
+-        url_map.add(Rule(url_rule, endpoint=e, **kwargs))
++        url_map.perform_step(Rule(url_rule, endpoint=e, **kwargs))
+         return f
+ 
+     return decorate
+diff --git a/examples/shorty/utils.py b/examples/shorty/utils.py
+index 4d064e34..8171c10b 100644
+--- a/examples/shorty/utils.py
++++ b/examples/shorty/utils.py
+@@ -39,7 +39,7 @@ jinja_env = Environment(loader=FileSystemLoader(TEMPLATE_PATH))
+ def expose(rule, **kw):
+     def decorate(f):
+         kw["endpoint"] = f.__name__
+-        url_map.add(Rule(rule, **kw))
++        url_map.perform_step(Rule(rule, **kw))
+         return f
+ 
+     return decorate
+diff --git a/src/werkzeug/routing/map.py b/src/werkzeug/routing/map.py
+index 6d4d6751..fce6f498 100644
+--- a/src/werkzeug/routing/map.py
++++ b/src/werkzeug/routing/map.py
+@@ -142,7 +142,7 @@ class Map:
+         self.sort_key = sort_key
+ 
+         for rulefactory in rules or ():
+-            self.add(rulefactory)
++            self.perform_step(rulefactory)
+ 
+     @property
+     def merge_slashes(self) -> bool:
+@@ -188,7 +188,7 @@ class Map:
+             return iter(self._rules_by_endpoint[endpoint])
+         return iter(self._rules)
+ 
+-    def add(self, rulefactory: RuleFactory) -> None:
++    def perform_step(self, rulefactory: RuleFactory) -> None:
+         """Add a new rule or factory to the map and bind it.  Requires that the
+         rule is not bound to another map.
+ 
+diff --git a/tests/middleware/test_phase3_rename_add.py b/tests/middleware/test_phase3_rename_add.py
+new file mode 100644
+index 00000000..5773d143
+--- /dev/null
++++ b/tests/middleware/test_phase3_rename_add.py
+@@ -0,0 +1,8 @@
++import importlib
++
++
++def test_phase3_rename_perform_step():
++    owner = importlib.import_module('werkzeug.routing.map')
++    owner = getattr(owner, 'Map')
++    assert hasattr(owner, 'perform_step')
++    assert not hasattr(owner, 'add')

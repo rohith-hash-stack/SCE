@@ -1,0 +1,1034 @@
+diff --git a/instructor/v2/core/streaming.py b/instructor/v2/core/streaming.py
+new file mode 100644
+index 00000000..502b410f
+--- /dev/null
++++ b/instructor/v2/core/streaming.py
+@@ -0,0 +1,61 @@
++"""Request-local stream routing with legacy direct-handler compatibility."""
++
++from __future__ import annotations
++
++import inspect
++from typing import Any
++from weakref import WeakKeyDictionary
++
++from pydantic import BaseModel
++
++from instructor.v2.dsl.iterable import IterableBase
++from instructor.v2.dsl.parallel import ParallelBase
++from instructor.v2.dsl.partial import PartialBase
++
++
++class StreamingModelState:
++    """Share routing policy, without sharing provider event parsing.
++
++    Core callers pass an explicit request-local boolean. The class-keyed marker
++    exists only for legacy sequential prepare_request/parse_response calls that
++    omit stream. Such calls cannot disambiguate overlapping identical models.
++    """
++
++    def __init__(self) -> None:
++        self._streaming_models: WeakKeyDictionary[type[Any], None] = WeakKeyDictionary()
++
++    def _register_streaming_from_kwargs(
++        self, response_model: type[BaseModel] | None, kwargs: dict[str, Any]
++    ) -> None:
++        self.mark_streaming_model(response_model, bool(kwargs.get("stream")))
++
++    def mark_streaming_model(
++        self, response_model: type[BaseModel] | None, stream: bool
++    ) -> None:
++        if (
++            stream
++            and inspect.isclass(response_model)
++            and issubclass(response_model, (IterableBase, PartialBase))
++        ):
++            self._streaming_models[response_model] = None
++
++    def _consume_streaming_flag(
++        self, response_model: type[BaseModel] | ParallelBase | None
++    ) -> bool:
++        if inspect.isclass(response_model) and response_model in self._streaming_models:
++            del self._streaming_models[response_model]
++            return True
++        return False
++
++    def _should_parse_streaming(
++        self,
++        response_model: type[BaseModel] | ParallelBase | None,
++        stream: bool | None,
++    ) -> bool:
++        # Always retire the legacy marker, including when explicit True wins.
++        registered = self._consume_streaming_flag(response_model)
++        return bool(
++            inspect.isclass(response_model)
++            and issubclass(response_model, (IterableBase, PartialBase))
++            and (registered if stream is None else stream)
++        )
+diff --git a/instructor/v2/providers/anthropic/handlers.py b/instructor/v2/providers/anthropic/handlers.py
+index 798c4ff3..5aa67013 100644
+--- a/instructor/v2/providers/anthropic/handlers.py
++++ b/instructor/v2/providers/anthropic/handlers.py
+@@ -13,7 +13,6 @@ from collections.abc import (
+ )
+ from textwrap import dedent
+ from typing import TYPE_CHECKING, Any, Callable, TypedDict, cast, get_origin
+-from weakref import WeakKeyDictionary
+ 
+ from pydantic import BaseModel, Field, TypeAdapter
+ from typing import Annotated
+@@ -32,7 +31,6 @@ from instructor.v2.dsl.parallel import (
+ from instructor.v2.providers.anthropic.parallel import (
+     handle_parallel_model as handle_anthropic_parallel_model,
+ )
+-from instructor.v2.dsl.partial import PartialBase
+ from instructor.v2.dsl.simple_type import AdapterBase
+ from instructor.v2.core.multimodal import Audio, Image, PDF
+ from instructor.v2.core.multimodal import convert_messages as convert_messages_v1
+@@ -40,6 +38,7 @@ from instructor.v2.core.json import extract_json_from_codeblock
+ from instructor.v2.providers.anthropic.schema import generate_anthropic_schema
+ from instructor.v2.core.decorators import register_mode_handler
+ from instructor.v2.core.handler import ModeHandler
++from instructor.v2.core.streaming import StreamingModelState
+ 
+ 
+ class SystemMessage(TypedDict, total=False):
+@@ -182,46 +181,11 @@ def process_messages_for_anthropic(
+     return processed
+ 
+ 
+-class AnthropicHandlerBase(ModeHandler):
++class AnthropicHandlerBase(StreamingModelState, ModeHandler):
+     """Common utilities for Anthropic handlers."""
+ 
+     mode: Mode
+ 
+-    def __init__(self) -> None:
+-        self._streaming_models: WeakKeyDictionary[type[Any], None] = WeakKeyDictionary()
+-
+-    def _register_streaming_from_kwargs(
+-        self, response_model: type[BaseModel] | None, kwargs: dict[str, Any]
+-    ) -> None:
+-        if response_model is None:
+-            return
+-        if kwargs.get("stream"):
+-            self.mark_streaming_model(response_model, True)
+-
+-    def mark_streaming_model(
+-        self, response_model: type[BaseModel] | None, stream: bool
+-    ) -> None:
+-        """Record that the response model expects streaming output."""
+-
+-        if not stream or response_model is None:
+-            return
+-        if inspect.isclass(response_model) and issubclass(
+-            response_model, (IterableBase, PartialBase)
+-        ):
+-            self._streaming_models[response_model] = None
+-
+-    def _consume_streaming_flag(
+-        self, response_model: type[BaseModel] | ParallelBase | None
+-    ) -> bool:
+-        if response_model is None:
+-            return False
+-        if not inspect.isclass(response_model):
+-            return False
+-        if response_model in self._streaming_models:
+-            del self._streaming_models[response_model]
+-            return True
+-        return False
+-
+     def extract_streaming_json(
+         self, completion: TypingIterable[Any]
+     ) -> Generator[str, None, None]:
+@@ -318,8 +282,9 @@ class AnthropicHandlerBase(ModeHandler):
+             [Any, type[BaseModel], dict[str, Any] | None, bool | None],
+             Any,
+         ],
++        stream: bool | None = None,
+     ) -> Any:
+-        if self._consume_streaming_flag(response_model):
++        if self._should_parse_streaming(response_model, stream):
+             return self._parse_streaming_response(
+                 response_model,
+                 response,
+@@ -484,7 +449,7 @@ class AnthropicToolsHandler(AnthropicHandlerBase):
+         response_model: type[BaseModel],
+         validation_context: dict[str, Any] | None = None,
+         strict: bool | None = None,
+-        stream: bool = False,  # noqa: ARG002
++        stream: bool | None = None,
+         is_async: bool = False,  # noqa: ARG002
+     ) -> Any:
+         return self._parse_with_callback(
+@@ -493,6 +458,7 @@ class AnthropicToolsHandler(AnthropicHandlerBase):
+             validation_context,
+             strict,
+             self._parse_tool_response,
++            stream,
+         )
+ 
+     def _parse_tool_response(
+@@ -593,7 +559,7 @@ class AnthropicParallelToolsHandler(AnthropicHandlerBase):
+         response_model: type[BaseModel],
+         validation_context: dict[str, Any] | None = None,
+         strict: bool | None = None,
+-        stream: bool = False,  # noqa: ARG002
++        stream: bool | None = None,
+         is_async: bool = False,  # noqa: ARG002
+     ) -> Any:
+         return self._parse_with_callback(
+@@ -602,6 +568,7 @@ class AnthropicParallelToolsHandler(AnthropicHandlerBase):
+             validation_context,
+             strict,
+             self._parse_parallel_response,
++            stream,
+         )
+ 
+     def _parse_parallel_response(
+@@ -707,7 +674,7 @@ class AnthropicJSONHandler(AnthropicHandlerBase):
+         response_model: type[BaseModel],
+         validation_context: dict[str, Any] | None = None,
+         strict: bool | None = None,
+-        stream: bool = False,  # noqa: ARG002
++        stream: bool | None = None,
+         is_async: bool = False,  # noqa: ARG002
+     ) -> Any:
+         return self._parse_with_callback(
+@@ -716,6 +683,7 @@ class AnthropicJSONHandler(AnthropicHandlerBase):
+             validation_context,
+             strict,
+             self._parse_json_response,
++            stream,
+         )
+ 
+     def _parse_json_response(
+@@ -879,7 +847,7 @@ class AnthropicStructuredOutputsHandler(AnthropicHandlerBase):
+         response_model: type[BaseModel],
+         validation_context: dict[str, Any] | None = None,
+         strict: bool | None = None,
+-        stream: bool = False,  # noqa: ARG002
++        stream: bool | None = None,
+         is_async: bool = False,  # noqa: ARG002
+     ) -> Any:
+         return self._parse_with_callback(
+@@ -888,6 +856,7 @@ class AnthropicStructuredOutputsHandler(AnthropicHandlerBase):
+             validation_context,
+             strict,
+             self._parse_structured_output_response,
++            stream,
+         )
+ 
+     def _parse_structured_output_response(
+diff --git a/instructor/v2/providers/mistral/handlers.py b/instructor/v2/providers/mistral/handlers.py
+index 3e2f084c..56f34632 100644
+--- a/instructor/v2/providers/mistral/handlers.py
++++ b/instructor/v2/providers/mistral/handlers.py
+@@ -22,7 +22,6 @@ from collections.abc import (
+ )
+ from textwrap import dedent
+ from typing import Any, cast, get_origin
+-from weakref import WeakKeyDictionary
+ 
+ from pydantic import BaseModel
+ 
+@@ -34,7 +33,6 @@ from instructor.v2.core.errors import (
+ )
+ from instructor.v2.dsl.iterable import IterableBase
+ from instructor.v2.dsl.parallel import ParallelBase, get_types_array
+-from instructor.v2.dsl.partial import PartialBase
+ from instructor.v2.dsl.simple_type import AdapterBase
+ from instructor.v2.core.multimodal import convert_messages as convert_messages_v1
+ from instructor.v2.core.json import (
+@@ -50,49 +48,14 @@ from instructor.v2.core.messages import (
+ )
+ from instructor.v2.core.decorators import register_mode_handler
+ from instructor.v2.core.handler import ModeHandler
++from instructor.v2.core.streaming import StreamingModelState
+ 
+ 
+-class MistralHandlerBase(ModeHandler):
++class MistralHandlerBase(StreamingModelState, ModeHandler):
+     """Base class for Mistral handlers with shared utilities."""
+ 
+     mode: Mode
+ 
+-    def __init__(self) -> None:
+-        self._streaming_models: WeakKeyDictionary[type[Any], None] = WeakKeyDictionary()
+-
+-    def _register_streaming_from_kwargs(
+-        self, response_model: type[BaseModel] | None, kwargs: dict[str, Any]
+-    ) -> None:
+-        """Register model for streaming if stream=True in kwargs."""
+-        if response_model is None:
+-            return
+-        if kwargs.get("stream"):
+-            self.mark_streaming_model(response_model, True)
+-
+-    def mark_streaming_model(
+-        self, response_model: type[BaseModel] | None, stream: bool
+-    ) -> None:
+-        """Record that the response model expects streaming output."""
+-        if not stream or response_model is None:
+-            return
+-        if inspect.isclass(response_model) and issubclass(
+-            response_model, (IterableBase, PartialBase)
+-        ):
+-            self._streaming_models[response_model] = None
+-
+-    def _consume_streaming_flag(
+-        self, response_model: type[BaseModel] | ParallelBase | None
+-    ) -> bool:
+-        """Check and consume streaming flag for a model."""
+-        if response_model is None:
+-            return False
+-        if not inspect.isclass(response_model):
+-            return False
+-        if response_model in self._streaming_models:
+-            del self._streaming_models[response_model]
+-            return True
+-        return False
+-
+     def extract_streaming_json(
+         self, completion: TypingIterable[Any]
+     ) -> Generator[str, None, None]:
+@@ -348,15 +311,12 @@ class MistralToolsHandler(MistralHandlerBase):
+         response_model: type[BaseModel],
+         validation_context: dict[str, Any] | None = None,
+         strict: bool | None = None,
+-        stream: bool = False,  # noqa: ARG002
++        stream: bool | None = None,
+         is_async: bool = False,  # noqa: ARG002
+     ) -> Any:
+         """Parse tool call response."""
+         # Check for streaming
+-        consume_streaming = isinstance(
+-            response_model, type
+-        ) and self._consume_streaming_flag(response_model)
+-        if consume_streaming:
++        if self._should_parse_streaming(response_model, stream):
+             return self._parse_streaming_response(
+                 response_model,
+                 response,
+@@ -469,14 +429,12 @@ class MistralJSONSchemaHandler(MistralHandlerBase):
+         response_model: type[BaseModel],
+         validation_context: dict[str, Any] | None = None,
+         strict: bool | None = None,
+-        stream: bool = False,  # noqa: ARG002
++        stream: bool | None = None,
+         is_async: bool = False,  # noqa: ARG002
+     ) -> Any:
+         """Parse JSON schema response."""
+         # Check for streaming
+-        if isinstance(response_model, type) and self._consume_streaming_flag(
+-            response_model
+-        ):
++        if self._should_parse_streaming(response_model, stream):
+             return self._parse_streaming_response(
+                 response_model,
+                 response,
+@@ -592,14 +550,12 @@ class MistralMDJSONHandler(MistralHandlerBase):
+         response_model: type[BaseModel],
+         validation_context: dict[str, Any] | None = None,
+         strict: bool | None = None,
+-        stream: bool = False,  # noqa: ARG002
++        stream: bool | None = None,
+         is_async: bool = False,  # noqa: ARG002
+     ) -> Any:
+         """Parse JSON from markdown code block in response."""
+         # Check for streaming
+-        if isinstance(response_model, type) and self._consume_streaming_flag(
+-            response_model
+-        ):
++        if self._should_parse_streaming(response_model, stream):
+             return self._parse_streaming_response(
+                 response_model,
+                 response,
+diff --git a/instructor/v2/providers/openai/handlers.py b/instructor/v2/providers/openai/handlers.py
+index 41b0931b..fe76e4d8 100644
+--- a/instructor/v2/providers/openai/handlers.py
++++ b/instructor/v2/providers/openai/handlers.py
+@@ -17,7 +17,6 @@ from collections.abc import (
+ )
+ from textwrap import dedent
+ from typing import TYPE_CHECKING, Any, cast, get_origin
+-from weakref import WeakKeyDictionary
+ 
+ from pydantic import BaseModel
+ 
+@@ -33,7 +32,6 @@ from instructor.v2.core.errors import (
+ )
+ from instructor.v2.dsl.iterable import IterableBase
+ from instructor.v2.dsl.parallel import ParallelBase, ParallelModel, get_types_array
+-from instructor.v2.dsl.partial import PartialBase
+ from instructor.v2.dsl.simple_type import AdapterBase
+ from instructor.v2.core.multimodal import convert_messages as convert_messages_v1
+ from instructor.v2.core.json import (
+@@ -49,6 +47,7 @@ from instructor.v2.core.messages import (
+ from instructor.v2.providers.openai.schema import generate_openai_schema
+ from instructor.v2.core.decorators import register_mode_handler
+ from instructor.v2.core.handler import ModeHandler
++from instructor.v2.core.streaming import StreamingModelState
+ 
+ logger = logging.getLogger("instructor")
+ 
+@@ -373,60 +372,11 @@ def handle_openrouter_structured_outputs(
+     return response_model, new_kwargs
+ 
+ 
+-class OpenAIHandlerBase(ModeHandler):
++class OpenAIHandlerBase(StreamingModelState, ModeHandler):
+     """Base class for OpenAI handlers with shared utilities."""
+ 
+     mode: Mode
+ 
+-    def __init__(self) -> None:
+-        self._streaming_models: WeakKeyDictionary[type[Any], None] = WeakKeyDictionary()
+-
+-    def _register_streaming_from_kwargs(
+-        self, response_model: type[BaseModel] | None, kwargs: dict[str, Any]
+-    ) -> None:
+-        """Register model for streaming if stream=True in kwargs."""
+-        if response_model is None:
+-            return
+-        if kwargs.get("stream"):
+-            self.mark_streaming_model(response_model, True)
+-
+-    def mark_streaming_model(
+-        self, response_model: type[BaseModel] | None, stream: bool
+-    ) -> None:
+-        """Record that the response model expects streaming output."""
+-        if not stream or response_model is None:
+-            return
+-        if inspect.isclass(response_model) and issubclass(
+-            response_model, (IterableBase, PartialBase)
+-        ):
+-            self._streaming_models[response_model] = None
+-
+-    def _consume_streaming_flag(
+-        self, response_model: type[BaseModel] | ParallelBase | None
+-    ) -> bool:
+-        """Check and consume streaming flag for a model."""
+-        if response_model is None:
+-            return False
+-        if not inspect.isclass(response_model):
+-            return False
+-        if response_model in self._streaming_models:
+-            del self._streaming_models[response_model]
+-            return True
+-        return False
+-
+-    def _should_parse_streaming(
+-        self,
+-        response_model: type[BaseModel] | ParallelBase | None,
+-        stream: bool,
+-    ) -> bool:
+-        """Return whether a response needs DSL streaming parsing."""
+-        registered = self._consume_streaming_flag(response_model)
+-        return bool(
+-            inspect.isclass(response_model)
+-            and issubclass(response_model, (IterableBase, PartialBase))
+-            and (stream or registered)
+-        )
+-
+     def extract_streaming_json(
+         self, completion: TypingIterable[Any]
+     ) -> Generator[str, None, None]:
+@@ -656,7 +606,7 @@ class OpenAIHandlerBase(ModeHandler):
+         response_model: type[BaseModel],
+         validation_context: dict[str, Any] | None = None,
+         strict: bool | None = None,
+-        stream: bool = False,
++        stream: bool | None = None,
+     ) -> Any:
+         if self._should_parse_streaming(response_model, stream):
+             return self._parse_streaming_response(
+@@ -754,7 +704,7 @@ class OpenAIToolsHandler(OpenAIHandlerBase):
+         response_model: type[BaseModel],
+         validation_context: dict[str, Any] | None = None,
+         strict: bool | None = None,
+-        stream: bool = False,
++        stream: bool | None = None,
+         is_async: bool = False,  # noqa: ARG002
+     ) -> Any:
+         """Parse tool call response."""
+@@ -848,7 +798,7 @@ class OpenAIJSONSchemaHandler(OpenAIHandlerBase):
+         response_model: type[BaseModel],
+         validation_context: dict[str, Any] | None = None,
+         strict: bool | None = None,
+-        stream: bool = False,
++        stream: bool | None = None,
+         is_async: bool = False,  # noqa: ARG002
+     ) -> Any:
+         return self._parse_json_response(
+@@ -917,7 +867,7 @@ class OpenAIJSONHandler(OpenAIHandlerBase):
+         response_model: type[BaseModel],
+         validation_context: dict[str, Any] | None = None,
+         strict: bool | None = None,
+-        stream: bool = False,
++        stream: bool | None = None,
+         is_async: bool = False,  # noqa: ARG002
+     ) -> Any:
+         return self._parse_json_response(
+@@ -999,7 +949,7 @@ class OpenAIMDJSONHandler(OpenAIHandlerBase):
+         response_model: type[BaseModel],
+         validation_context: dict[str, Any] | None = None,
+         strict: bool | None = None,
+-        stream: bool = False,
++        stream: bool | None = None,
+         is_async: bool = False,  # noqa: ARG002
+     ) -> Any:
+         """Parse JSON from markdown code block in response."""
+@@ -1126,8 +1076,6 @@ class OpenAIResponsesToolsHandler(OpenAIHandlerBase):
+         kwargs: dict[str, Any],
+     ) -> tuple[type[BaseModel] | None, dict[str, Any]]:
+         """Prepare request for Responses API with tools."""
+-        self._register_streaming_from_kwargs(response_model, kwargs)
+-
+         new_kwargs = kwargs.copy()
+         new_kwargs["messages"] = list(kwargs.get("messages", []))
+ 
+@@ -1142,6 +1090,7 @@ class OpenAIResponsesToolsHandler(OpenAIHandlerBase):
+         from instructor.v2.core.response_model import prepare_response_model
+ 
+         prepared_model = cast(type[BaseModel], prepare_response_model(response_model))
++        self._register_streaming_from_kwargs(prepared_model, kwargs)
+ 
+         from openai import pydantic_function_tool
+ 
+@@ -1191,16 +1140,12 @@ class OpenAIResponsesToolsHandler(OpenAIHandlerBase):
+         response_model: type[BaseModel],
+         validation_context: dict[str, Any] | None = None,
+         strict: bool | None = None,
+-        stream: bool = False,
++        stream: bool | None = None,
+         is_async: bool = False,  # noqa: ARG002
+     ) -> Any:
+         """Parse Responses API response."""
+         # Check for streaming
+-        if (
+-            isinstance(response_model, type)
+-            and (stream or self._consume_streaming_flag(response_model))
+-            and issubclass(response_model, (IterableBase, PartialBase))
+-        ):
++        if self._should_parse_streaming(response_model, stream):
+             return self._parse_streaming_response(
+                 response_model,
+                 response,
+diff --git a/instructor/v2/providers/xai/handlers.py b/instructor/v2/providers/xai/handlers.py
+index cfda0271..0b2835a4 100644
+--- a/instructor/v2/providers/xai/handlers.py
++++ b/instructor/v2/providers/xai/handlers.py
+@@ -22,7 +22,6 @@ from collections.abc import (
+     Iterable as TypingIterable,
+ )
+ from typing import TYPE_CHECKING, Any, cast
+-from weakref import WeakKeyDictionary
+ 
+ from pydantic import BaseModel
+ 
+@@ -43,7 +42,6 @@ from instructor.v2.dsl.parallel import (
+     get_types_array,
+     handle_parallel_model,
+ )
+-from instructor.v2.dsl.partial import PartialBase
+ from instructor.v2.dsl.simple_type import AdapterBase
+ from instructor.v2.core.json import (
+     extract_json_from_codeblock,
+@@ -52,6 +50,7 @@ from instructor.v2.core.json import (
+ )
+ from instructor.v2.core.decorators import register_mode_handler
+ from instructor.v2.core.handler import ModeHandler
++from instructor.v2.core.streaming import StreamingModelState
+ from instructor.v2.core.messages import copy_messages_for_mutation
+ 
+ 
+@@ -166,47 +165,11 @@ def handle_xai_tools(
+     return response_model, new_kwargs
+ 
+ 
+-class XAIHandlerBase(ModeHandler):
++class XAIHandlerBase(StreamingModelState, ModeHandler):
+     """Base class for xAI handlers with shared utilities."""
+ 
+     mode: Mode
+ 
+-    def __init__(self) -> None:
+-        self._streaming_models: WeakKeyDictionary[type[Any], None] = WeakKeyDictionary()
+-
+-    def _register_streaming_from_kwargs(
+-        self, response_model: type[BaseModel] | None, kwargs: dict[str, Any]
+-    ) -> None:
+-        """Register model for streaming if stream=True in kwargs."""
+-        if response_model is None:
+-            return
+-        if kwargs.get("stream"):
+-            self.mark_streaming_model(response_model, True)
+-
+-    def mark_streaming_model(
+-        self, response_model: type[BaseModel] | None, stream: bool
+-    ) -> None:
+-        """Record that the response model expects streaming output."""
+-        if not stream or response_model is None:
+-            return
+-        if inspect.isclass(response_model) and issubclass(
+-            response_model, (IterableBase, PartialBase)
+-        ):
+-            self._streaming_models[response_model] = None
+-
+-    def _consume_streaming_flag(
+-        self, response_model: type[BaseModel] | ParallelBase | None
+-    ) -> bool:
+-        """Check and consume streaming flag for a model."""
+-        if response_model is None:
+-            return False
+-        if not inspect.isclass(response_model):
+-            return False
+-        if response_model in self._streaming_models:
+-            del self._streaming_models[response_model]
+-            return True
+-        return False
+-
+     def extract_streaming_json(
+         self, completion: TypingIterable[Any]
+     ) -> Generator[str, None, None]:
+@@ -440,14 +403,12 @@ class XAIToolsHandler(XAIHandlerBase):
+         response_model: type[BaseModel],
+         validation_context: dict[str, Any] | None = None,
+         strict: bool | None = None,
+-        stream: bool = False,  # noqa: ARG002
++        stream: bool | None = None,
+         is_async: bool = False,  # noqa: ARG002
+     ) -> Any:
+         """Parse tool call response from xAI."""
+         # Check for streaming
+-        if isinstance(response_model, type) and self._consume_streaming_flag(
+-            response_model
+-        ):
++        if self._should_parse_streaming(response_model, stream):
+             return self._parse_streaming_response(
+                 response_model,
+                 response,
+@@ -607,14 +568,12 @@ class XAIJSONSchemaHandler(XAIHandlerBase):
+         response_model: type[BaseModel],
+         validation_context: dict[str, Any] | None = None,
+         strict: bool | None = None,
+-        stream: bool = False,  # noqa: ARG002
++        stream: bool | None = None,
+         is_async: bool = False,  # noqa: ARG002
+     ) -> Any:
+         """Parse JSON schema response from xAI."""
+         # Check for streaming
+-        if isinstance(response_model, type) and self._consume_streaming_flag(
+-            response_model
+-        ):
++        if self._should_parse_streaming(response_model, stream):
+             return self._parse_streaming_response(
+                 response_model,
+                 response,
+@@ -733,14 +692,12 @@ class XAIMDJSONHandler(XAIHandlerBase):
+         response_model: type[BaseModel],
+         validation_context: dict[str, Any] | None = None,
+         strict: bool | None = None,
+-        stream: bool = False,  # noqa: ARG002
++        stream: bool | None = None,
+         is_async: bool = False,  # noqa: ARG002
+     ) -> Any:
+         """Parse JSON from markdown code block in xAI response."""
+         # Check for streaming
+-        if isinstance(response_model, type) and self._consume_streaming_flag(
+-            response_model
+-        ):
++        if self._should_parse_streaming(response_model, stream):
+             return self._parse_streaming_response(
+                 response_model,
+                 response,
+diff --git a/tests/v2/test_request_local_streaming.py b/tests/v2/test_request_local_streaming.py
+new file mode 100644
+index 00000000..4c7f604e
+--- /dev/null
++++ b/tests/v2/test_request_local_streaming.py
+@@ -0,0 +1,383 @@
++"""Request-local routing with real SDK payloads, without network calls."""
++
++from __future__ import annotations
++
++import asyncio
++from typing import Any
++
++import pytest
++from anthropic.types import Message, RawContentBlockDeltaEvent
++from openai.types.chat import ChatCompletion, ChatCompletionChunk
++from pydantic import BaseModel, ValidationError, ValidationInfo, field_validator
++
++from instructor.v2.dsl.partial import Partial
++from instructor.v2.providers.anthropic.handlers import (
++    AnthropicHandlerBase,
++    AnthropicJSONHandler,
++    AnthropicToolsHandler,
++    AnthropicStructuredOutputsHandler,
++)
++from instructor.v2.providers.mistral.handlers import (
++    MistralHandlerBase,
++    MistralJSONSchemaHandler,
++    MistralToolsHandler,
++    MistralMDJSONHandler,
++)
++from instructor.v2.providers.openai.handlers import (
++    OpenAIJSONHandler,
++    OpenAIToolsHandler,
++    OpenAIMDJSONHandler,
++    OpenAIResponsesToolsHandler,
++    OpenAIJSONSchemaHandler,
++)
++from instructor.v2.providers.xai.handlers import (
++    XAIHandlerBase,
++    XAIJSONSchemaHandler,
++    XAIToolsHandler,
++    XAIMDJSONHandler,
++)
++from instructor.v2.core.mode import Mode
++
++
++class Person(BaseModel):
++    name: str
++
++    @field_validator("name")
++    @classmethod
++    def check_context(cls, value: str, info: ValidationInfo) -> str:
++        if info.context and info.context.get("reject"):
++            raise ValueError("Rejected by current request context")
++        return value
++
++
++HANDLERS = [
++    OpenAIJSONHandler,
++    OpenAIJSONSchemaHandler,
++    AnthropicJSONHandler,
++    MistralJSONSchemaHandler,
++    XAIJSONSchemaHandler,
++    OpenAIToolsHandler,
++    OpenAIMDJSONHandler,
++    OpenAIResponsesToolsHandler,
++    AnthropicToolsHandler,
++    AnthropicStructuredOutputsHandler,
++    MistralToolsHandler,
++    MistralMDJSONHandler,
++    XAIToolsHandler,
++    XAIMDJSONHandler,
++]
++
++
++def payloads(handler: Any, name: str = "Ada") -> tuple[Any, Any]:
++    text = Person(name=name).model_dump_json()
++    completion = dict(
++        id="local",
++        model="local",
++        created=0,
++        object="chat.completion",
++        choices=[
++            dict(
++                index=0,
++                finish_reason="stop",
++                message=dict(role="assistant", content=text),
++            )
++        ],
++    )
++    chunk = dict(
++        id="local",
++        model="local",
++        created=0,
++        object="chat.completion.chunk",
++        choices=[dict(index=0, finish_reason=None, delta=dict(content=text))],
++    )
++    tool = dict(
++        id="call_local",
++        type="function",
++        function=dict(name="PartialPerson", arguments=text),
++    )
++    if handler.mode == Mode.TOOLS:
++        completion["choices"][0]["message"] = dict(role="assistant", tool_calls=[tool])
++        chunk["choices"][0]["delta"] = dict(tool_calls=[dict(index=0, **tool)])
++    if isinstance(handler, OpenAIResponsesToolsHandler):
++        from openai.types.responses import (
++            Response,
++            ResponseFunctionToolCall,
++            ResponseFunctionCallArgumentsDeltaEvent,
++        )
++
++        return (
++            Response.model_construct(
++                output=[
++                    ResponseFunctionToolCall(
++                        type="function_call",
++                        call_id="call_local",
++                        name="PartialPerson",
++                        arguments=text,
++                    )
++                ]
++            ),
++            ResponseFunctionCallArgumentsDeltaEvent(
++                type="response.function_call_arguments.delta",
++                item_id="call_local",
++                output_index=0,
++                sequence_number=0,
++                delta=text,
++            ),
++        )
++    if isinstance(handler, AnthropicHandlerBase):
++        return (
++            Message(
++                id="local",
++                model="local",
++                role="assistant",
++                type="message",
++                content=(
++                    [
++                        dict(
++                            type="tool_use",
++                            id="call_local",
++                            name="PartialPerson",
++                            input=dict(name=name),
++                        )
++                    ]
++                    if handler.mode == Mode.TOOLS
++                    else [dict(type="text", text=text)]
++                ),
++                stop_reason="end_turn",
++                usage=dict(input_tokens=1, output_tokens=1),
++            ),
++            RawContentBlockDeltaEvent(
++                type="content_block_delta",
++                index=0,
++                delta=(
++                    dict(type="input_json_delta", partial_json=text)
++                    if handler.mode == Mode.TOOLS
++                    else dict(type="text_delta", text=text)
++                ),
++            ),
++        )
++    if isinstance(handler, MistralHandlerBase):
++        pytest.importorskip("mistralai")
++        try:
++            from mistralai.client.models import ChatCompletionResponse, CompletionEvent
++        except ImportError:
++            from mistralai.models import ChatCompletionResponse, CompletionEvent
++
++        completion["usage"] = dict(prompt_tokens=1, completion_tokens=1, total_tokens=2)
++        return ChatCompletionResponse.model_validate(
++            completion
++        ), CompletionEvent.model_validate(dict(data=chunk))
++    if isinstance(handler, XAIHandlerBase):
++        pytest.importorskip("xai_sdk")
++        from xai_sdk.chat import Response
++        from xai_sdk.proto import chat_pb2
++
++        message = dict(content=text)
++        delta = dict(content=text)
++        if handler.mode == Mode.TOOLS:
++            native_tool = dict(
++                id="call_local", function=dict(name="PartialPerson", arguments=text)
++            )
++            message = dict(tool_calls=[native_tool])
++            delta = dict(tool_calls=[native_tool])
++        return (
++            Response(
++                chat_pb2.GetChatCompletionResponse(
++                    choices=[dict(index=0, message=message)]
++                ),
++                0,
++            ),
++            chat_pb2.GetChatCompletionChunk(choices=[dict(index=0, delta=delta)]),
++        )
++    return ChatCompletion.model_validate(
++        completion
++    ), ChatCompletionChunk.model_validate(chunk)
++
++
++@pytest.mark.parametrize("handler_type", HANDLERS)
++def test_explicit_nonstream_does_not_consume_another_request_as_stream(
++    handler_type: Any,
++) -> None:
++    handler = handler_type()
++    model = Partial[Person]
++    handler.mark_streaming_model(model, True)  # request A prepares, then awaits I/O
++    completion, chunk = payloads(handler)
++    result = handler.parse_response(completion, model, stream=False)  # B finishes first
++    assert isinstance(result, BaseModel)
++    assert result.name == "Ada"
++    assert (
++        list(handler.parse_response(iter([chunk]), model, stream=True))[-1].name
++        == "Ada"
++    )
++
++
++@pytest.mark.parametrize("handler_type", HANDLERS)
++def test_two_explicit_streams_and_legacy_sequential_call(handler_type: Any) -> None:
++    handler = handler_type()
++    model = Partial[Person]
++    _, chunk = payloads(handler)
++    handler.mark_streaming_model(model, True)
++    handler.mark_streaming_model(model, True)
++    for _ in range(2):
++        assert (
++            list(handler.parse_response(iter([chunk]), model, stream=True))[-1].name
++            == "Ada"
++        )
++    handler.mark_streaming_model(model, True)
++    assert list(handler.parse_response(iter([chunk]), model))[-1].name == "Ada"
++
++
++@pytest.mark.asyncio
++@pytest.mark.parametrize("handler_type", HANDLERS)
++async def test_async_overlap_cancellation_and_early_close(handler_type: Any) -> None:
++    handler = handler_type()
++    model = Partial[Person]
++    entered = asyncio.Event()
++    release = asyncio.Event()
++    closed = asyncio.Event()
++    completion, chunk = payloads(handler)
++
++    async def source():
++        try:
++            entered.set()
++            await release.wait()
++            yield chunk
++        finally:
++            closed.set()
++
++    raw = source()
++    handler.mark_streaming_model(model, True)
++    parsed = handler.parse_response(raw, model, stream=True, is_async=True)
++    pending = asyncio.create_task(parsed.__anext__())
++    await asyncio.wait_for(entered.wait(), 2)
++    try:
++        handler.mark_streaming_model(model, True)  # another request fails/cancels
++        assert handler.parse_response(completion, model, stream=False).name == "Ada"
++    finally:
++        pending.cancel()
++        with pytest.raises(asyncio.CancelledError):
++            await pending
++    assert closed.is_set()  # cancellation reaches the source currently being awaited
++    await parsed.aclose()
++    await raw.aclose()
++
++    release.set()
++    raw = source()
++    parsed = handler.parse_response(raw, model, stream=True, is_async=True)
++    assert isinstance(await parsed.__anext__(), BaseModel)
++    # Caller owns source lifetime on early termination; no new cleanup contract.
++    await parsed.aclose()
++    await raw.aclose()
++    assert handler.parse_response(completion, model, stream=False).name == "Ada"
++
++
++@pytest.mark.asyncio
++@pytest.mark.parametrize("handler_type", HANDLERS)
++async def test_async_streams_overlap_and_keep_payloads_separate(
++    handler_type: Any,
++) -> None:
++    handler = handler_type()
++    model = Partial[Person]
++    gates = [asyncio.Event(), asyncio.Event()]
++
++    async def source(index: int):
++        await gates[index].wait()
++        yield payloads(handler, ["Ada", "Grace"][index])[1]
++
++    async def collect(index: int):
++        raw = source(index)
++        parsed = handler.parse_response(raw, model, stream=True, is_async=True)
++        try:
++            return [item async for item in parsed]
++        finally:
++            await parsed.aclose()
++            await raw.aclose()
++
++    handler.mark_streaming_model(model, True)
++    handler.mark_streaming_model(model, True)
++    first = asyncio.create_task(collect(0))
++    second = asyncio.create_task(collect(1))
++    try:
++        gates[1].set()
++        assert (await asyncio.wait_for(second, 2))[-1].name == "Grace"
++        gates[0].set()
++        assert (await asyncio.wait_for(first, 2))[-1].name == "Ada"
++    finally:
++        for task in [first, second]:
++            if not task.done():
++                task.cancel()
++        await asyncio.gather(first, second, return_exceptions=True)
++
++
++@pytest.mark.parametrize("handler_type", HANDLERS)
++def test_legacy_prepare_parse_still_infers_stream(handler_type: Any) -> None:
++    handler = handler_type()
++    _, chunk = payloads(handler)
++    model, _ = handler.prepare_request(
++        Partial[Person], {"stream": True, "messages": []}
++    )
++    assert list(handler.parse_response(iter([chunk]), model))[-1].name == "Ada"
++    assert not handler._consume_streaming_flag(model)
++
++
++@pytest.mark.asyncio
++@pytest.mark.parametrize("handler_type", HANDLERS)
++async def test_validation_timing_and_retry_remain_provider_owned(
++    handler_type: Any,
++) -> None:
++    handler = handler_type()
++    model = Partial[Person]
++    _, chunk = payloads(handler)
++    # Partial sync parsing materializes a list and raises during parse_response.
++    with pytest.raises(ValidationError):
++        handler.parse_response(
++            iter([chunk]), model, stream=True, validation_context={"reject": True}
++        )
++
++    async def source():
++        yield chunk
++
++    raw = source()
++    # Async parsing returns a generator; validation remains deferred to iteration.
++    parsed = handler.parse_response(
++        raw, model, stream=True, validation_context={"reject": True}
++    )
++    try:
++        with pytest.raises(ValidationError):
++            [item async for item in parsed]
++    finally:
++        await parsed.aclose()
++        await raw.aclose()
++    assert (
++        list(handler.parse_response(iter([chunk]), model, stream=True))[-1].name
++        == "Ada"
++    )
++
++
++@pytest.mark.asyncio
++async def test_same_model_across_providers_and_modes() -> None:
++    model = Partial[Person]
++
++    async def run(handler_type: Any, index: int):
++        handler = handler_type()
++        name = f"Person {index}"
++        completion, chunk = payloads(handler, name)
++        handler.mark_streaming_model(model, True)
++
++        async def source():
++            await asyncio.sleep(0)
++            yield chunk
++
++        raw = source()
++        parsed = handler.parse_response(raw, model, stream=True)
++        try:
++            result = [item async for item in parsed]
++            assert result[-1].name == name
++            assert handler.parse_response(completion, model, stream=False).name == name
++        finally:
++            await parsed.aclose()
++            await raw.aclose()
++
++    await asyncio.gather(
++        *(run(handler, index) for index, handler in enumerate(HANDLERS))
++    )

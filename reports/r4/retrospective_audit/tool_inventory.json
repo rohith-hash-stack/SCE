@@ -1,0 +1,575 @@
+{
+ "note": "From the implementation, not tool names. Usage from all 192 transcripts (calls; runs using). Realism classes: {\"1\": \"common in terminal-based coding agents\", \"2\": \"common in IDE-assisted coding agents\", \"3\": \"specialized IDE integration/extension\", \"4\": \"custom to this research harness\", \"5\": \"research instrumentation that influences decisions\"}",
+ "tools": [
+  {
+   "name": "read_file",
+   "impl": "harness/experiments/r3/shared_tools.py SharedTools._read_file",
+   "capability": "numbered lines of a file (working tree, edits included)",
+   "category": "standard",
+   "availability": [
+    "BASELINE_LSP",
+    "PRISM_LSP",
+    "PRISM_GW_C"
+   ],
+   "output": "file lines with numbers; cut at 4,000 tokens",
+   "side_effects": "none",
+   "realism": 1,
+   "usage": {
+    "BASELINE_LSP": {
+     "calls": 1010,
+     "runs": 96
+    },
+    "PRISM_GW_C": {
+     "calls": 122,
+     "runs": 26
+    }
+   },
+   "realism_class": "common in terminal-based coding agents"
+  },
+  {
+   "name": "list_dir",
+   "impl": "shared_tools.py SharedTools._list_dir",
+   "capability": "directory listing",
+   "category": "standard",
+   "availability": [
+    "BASELINE_LSP",
+    "PRISM_LSP",
+    "PRISM_GW_C"
+   ],
+   "output": "names",
+   "side_effects": "none",
+   "realism": 1,
+   "usage": {
+    "BASELINE_LSP": {
+     "calls": 1,
+     "runs": 1
+    },
+    "PRISM_GW_C": {
+     "calls": 2,
+     "runs": 2
+    }
+   },
+   "realism_class": "common in terminal-based coding agents"
+  },
+  {
+   "name": "grep",
+   "impl": "shared_tools.py SharedTools._grep (git grep -n -I -E --untracked, working tree only)",
+   "capability": "regex text search",
+   "category": "standard",
+   "availability": [
+    "BASELINE_LSP",
+    "PRISM_LSP",
+    "PRISM_GW_C"
+   ],
+   "output": "path:line:text, capped at GREP_MAX_LINES",
+   "side_effects": "none",
+   "realism": 1,
+   "usage": {
+    "BASELINE_LSP": {
+     "calls": 849,
+     "runs": 96
+    },
+    "PRISM_GW_C": {
+     "calls": 27,
+     "runs": 14
+    }
+   },
+   "realism_class": "common in terminal-based coding agents"
+  },
+  {
+   "name": "edit_file",
+   "impl": "shared_tools.py SharedTools._edit_file (+ --guards `occurrence`, + --edit-fix whitespace_fix, + --feedback edit_warning)",
+   "capability": "exact-span replacement or new file; picks one of several identical spans by `occurrence`; a one-line `old` matching except leading whitespace is applied with the file's indentation; warns when an edit leaves a file unparseable",
+   "category": "standard core, with research-specific robustness additions",
+   "availability": [
+    "BASELINE_LSP",
+    "PRISM_LSP",
+    "PRISM_GW_C"
+   ],
+   "output": "edited at line N / error with the closest lines",
+   "side_effects": "modifies files",
+   "realism": "1 (core); the whitespace auto-fix and parse warning are harness additions (4), same in both arms",
+   "usage": {
+    "BASELINE_LSP": {
+     "calls": 1658,
+     "runs": 96
+    },
+    "PRISM_GW_C": {
+     "calls": 1310,
+     "runs": 95
+    }
+   },
+   "realism_class": "1 (core); the whitespace auto-fix and parse warning are harness additions (4), same in both arms"
+  },
+  {
+   "name": "run_tests",
+   "impl": "shared_tools.py SharedTools._run_tests (env.run_test per file; first_error; vanished-test warning)",
+   "capability": "runs given test files (default: the task's visible tests) and reports pass/fail counts, failing test names, the output tail and the first real error",
+   "category": "standard (terminal agents run pytest themselves), structured by the harness",
+   "availability": [
+    "BASELINE_LSP",
+    "PRISM_LSP",
+    "PRISM_GW_C"
+   ],
+   "output": "per file counts; failing names (<=30); tail; first error",
+   "side_effects": "runs code; no file changes",
+   "realism": "1 (capability); the structured summary is a harness convenience (4), same in both arms",
+   "usage": {
+    "BASELINE_LSP": {
+     "calls": 162,
+     "runs": 86
+    },
+    "PRISM_GW_C": {
+     "calls": 134,
+     "runs": 89
+    }
+   },
+   "realism_class": "1 (capability); the structured summary is a harness convenience (4), same in both arms"
+  },
+  {
+   "name": "done",
+   "impl": "shared_tools.py SharedTools._done, checked by harness/experiments/r4/done_gate.py DoneGate (both arms) and, in PRISM_GW_C, PRISM's gateway block_done",
+   "capability": "finish; accepted only if the done gate passes (and, PRISM_GW_C, no gateway-tracked place pending)",
+   "category": "standard call, research-specific acceptance",
+   "availability": [
+    "BASELINE_LSP",
+    "PRISM_LSP",
+    "PRISM_GW_C"
+   ],
+   "output": "'done' or a rejection listing what is unmet",
+   "side_effects": "ends the run when accepted",
+   "realism": "call: 1; acceptance check: 5",
+   "usage": {
+    "BASELINE_LSP": {
+     "calls": 84,
+     "runs": 79
+    },
+    "PRISM_GW_C": {
+     "calls": 97,
+     "runs": 90
+    }
+   },
+   "realism_class": "call: 1; acceptance check: 5"
+  },
+  {
+   "name": "find_references",
+   "impl": "harness/experiments/r3/lsp_tools.py LspReferences.find_references (jedi 0.19.2 Script.get_references, scope=project)",
+   "capability": "Find All References for a dotted name or path:line[:col], resolved by jedi inference; <=200 rows; ambiguous names list candidates",
+   "category": "IDE/LSP capability exposed as an agent tool (custom wrapper)",
+   "availability": [
+    "BASELINE_LSP"
+   ],
+   "output": "definition, then path:line:col: line per reference",
+   "side_effects": "none",
+   "realism": 3,
+   "usage": {
+    "BASELINE_LSP": {
+     "calls": 26,
+     "runs": 23
+    },
+    "PRISM_GW_C": {
+     "calls": 0,
+     "runs": 0
+    }
+   },
+   "realism_class": "specialized IDE integration/extension"
+  },
+  {
+   "name": "semantic_search",
+   "impl": "harness/experiments/r3/baseline_tools.py BaselineTools.semantic_search (BM25 over code chunks, identifier-split)",
+   "capability": "keyword-ranked code chunks; the agent-facing description says 'by meaning', but it is lexical BM25 (no embeddings)",
+   "category": "custom wrapper approximating IDE codebase search",
+   "availability": [
+    "BASELINE_LSP"
+   ],
+   "output": "top 10 chunks with lines",
+   "side_effects": "none",
+   "realism": 2,
+   "usage": {
+    "BASELINE_LSP": {
+     "calls": 0,
+     "runs": 0
+    },
+    "PRISM_GW_C": {
+     "calls": 0,
+     "runs": 0
+    }
+   },
+   "realism_class": "common in IDE-assisted coding agents"
+  },
+  {
+   "name": "ast_search",
+   "impl": "baseline_tools.py BaselineTools.ast_search (ast-grep 0.39.6, Python files)",
+   "capability": "structural pattern search",
+   "category": "specialized tool exposed directly",
+   "availability": [
+    "BASELINE_LSP"
+   ],
+   "output": "path:line:col matches (<=100)",
+   "side_effects": "none",
+   "realism": 3,
+   "usage": {
+    "BASELINE_LSP": {
+     "calls": 0,
+     "runs": 0
+    },
+    "PRISM_GW_C": {
+     "calls": 0,
+     "runs": 0
+    }
+   },
+   "realism_class": "specialized IDE integration/extension"
+  },
+  {
+   "name": "run_shell",
+   "impl": "baseline_tools.py BaselineTools.run_shell (allow-list: ls, cat, head, tail, wc, find, tree, rg, grep, file, stat, du, sort, uniq, cut, awk, git log/show/diff/status/blame/grep/ls-files/branch/rev-parse/shortlog, echo, pwd, basename, dirname, nl, tr, diff; 20 s; no redirection)",
+   "capability": "read-only shell; NOT python/pytest; includes read access to the clone's git history",
+   "category": "restricted version of a terminal",
+   "availability": [
+    "BASELINE_LSP"
+   ],
+   "output": "stdout (<=200 lines)",
+   "side_effects": "none (read-only)",
+   "realism": "1, but more restricted than real terminal agents (no python, no writes); git history access is a potential leakage channel on the 8 delete tasks mined from upstream commits (never used)",
+   "usage": {
+    "BASELINE_LSP": {
+     "calls": 3,
+     "runs": 2
+    },
+    "PRISM_GW_C": {
+     "calls": 0,
+     "runs": 0
+    }
+   },
+   "realism_class": "1, but more restricted than real terminal agents (no python, no writes); git history access is a potential leakage channel on the 8 delete tasks mined from upstream commits (never used)"
+  },
+  {
+   "name": "prism_find_references",
+   "impl": "harness/experiments/r3/tools.py ToolLayer._prism_find_references (+ reference_places; HistoricalGraph fallback on delete tasks)",
+   "capability": "references from PRISM's graph, labelled by kind, with enclosing function; unresolved-by-type calls listed apart as 'possible'; on delete tasks, the start-state snapshot answers for a removed target",
+   "category": "custom (the treatment)",
+   "availability": [
+    "PRISM_LSP",
+    "PRISM_GW_C"
+   ],
+   "output": "count header; per file rows with kind and function",
+   "side_effects": "none",
+   "realism": 4,
+   "usage": {
+    "BASELINE_LSP": {
+     "calls": 0,
+     "runs": 0
+    },
+    "PRISM_GW_C": {
+     "calls": 101,
+     "runs": 91
+    }
+   },
+   "realism_class": "custom to this research harness"
+  },
+  {
+   "name": "prism_change_context",
+   "impl": "tools.py ToolLayer._prism_change_context",
+   "capability": "callers, dependencies, style, wider impact of a symbol",
+   "category": "custom (treatment)",
+   "availability": [
+    "PRISM_LSP",
+    "PRISM_GW_C"
+   ],
+   "output": "markdown context",
+   "side_effects": "none",
+   "realism": 4,
+   "usage": {
+    "BASELINE_LSP": {
+     "calls": 0,
+     "runs": 0
+    },
+    "PRISM_GW_C": {
+     "calls": 51,
+     "runs": 51
+    }
+   },
+   "realism_class": "custom to this research harness"
+  },
+  {
+   "name": "prism_blast_radius",
+   "impl": "tools.py ToolLayer._prism_blast_radius",
+   "capability": "functions that can reach a symbol, by distance",
+   "category": "custom (treatment)",
+   "availability": [
+    "PRISM_LSP",
+    "PRISM_GW_C"
+   ],
+   "output": "ranked list with code",
+   "side_effects": "none",
+   "realism": 4,
+   "usage": {
+    "BASELINE_LSP": {
+     "calls": 0,
+     "runs": 0
+    },
+    "PRISM_GW_C": {
+     "calls": 0,
+     "runs": 0
+    }
+   },
+   "realism_class": "custom to this research harness"
+  },
+  {
+   "name": "prism_new_function_context",
+   "impl": "tools.py ToolLayer._prism_new_function_context",
+   "capability": "helpers/conventions before writing a function",
+   "category": "custom (treatment)",
+   "availability": [
+    "PRISM_LSP",
+    "PRISM_GW_C"
+   ],
+   "output": "markdown",
+   "side_effects": "none",
+   "realism": 4,
+   "usage": {
+    "BASELINE_LSP": {
+     "calls": 0,
+     "runs": 0
+    },
+    "PRISM_GW_C": {
+     "calls": 1,
+     "runs": 1
+    }
+   },
+   "realism_class": "custom to this research harness"
+  },
+  {
+   "name": "prism_ask",
+   "impl": "tools.py ToolLayer._prism_ask",
+   "capability": "ranked functions for a question",
+   "category": "custom (treatment)",
+   "availability": [
+    "PRISM_LSP",
+    "PRISM_GW_C"
+   ],
+   "output": "ranked list",
+   "side_effects": "none",
+   "realism": 4,
+   "usage": {
+    "BASELINE_LSP": {
+     "calls": 0,
+     "runs": 0
+    },
+    "PRISM_GW_C": {
+     "calls": 0,
+     "runs": 0
+    }
+   },
+   "realism_class": "custom to this research harness"
+  },
+  {
+   "name": "prism_read_code",
+   "impl": "tools.py ToolLayer._prism_read_code",
+   "capability": "code of a symbol/location",
+   "category": "custom (treatment)",
+   "availability": [
+    "PRISM_LSP",
+    "PRISM_GW_C"
+   ],
+   "output": "numbered code",
+   "side_effects": "none",
+   "realism": 4,
+   "usage": {
+    "BASELINE_LSP": {
+     "calls": 0,
+     "runs": 0
+    },
+    "PRISM_GW_C": {
+     "calls": 48,
+     "runs": 44
+    }
+   },
+   "realism_class": "custom to this research harness"
+  },
+  {
+   "name": "prism_digest",
+   "impl": "tools.py ToolLayer._prism_digest",
+   "capability": "line-cited summaries of functions",
+   "category": "custom (treatment)",
+   "availability": [
+    "PRISM_LSP",
+    "PRISM_GW_C"
+   ],
+   "output": "digest",
+   "side_effects": "none",
+   "realism": 4,
+   "usage": {
+    "BASELINE_LSP": {
+     "calls": 0,
+     "runs": 0
+    },
+    "PRISM_GW_C": {
+     "calls": 1,
+     "runs": 1
+    }
+   },
+   "realism_class": "custom to this research harness"
+  },
+  {
+   "name": "prism_search",
+   "impl": "tools.py ToolLayer._prism_search",
+   "capability": "regex search with each hit labelled by kind and enclosing function",
+   "category": "custom (treatment)",
+   "availability": [
+    "PRISM_LSP",
+    "PRISM_GW_C"
+   ],
+   "output": "labelled hits",
+   "side_effects": "none",
+   "realism": 4,
+   "usage": {
+    "BASELINE_LSP": {
+     "calls": 0,
+     "runs": 0
+    },
+    "PRISM_GW_C": {
+     "calls": 9,
+     "runs": 6
+    }
+   },
+   "realism_class": "custom to this research harness"
+  },
+  {
+   "name": "prism_read",
+   "impl": "tools.py ToolLayer._prism_read",
+   "capability": "file lines with the definitions in them",
+   "category": "custom (treatment)",
+   "availability": [
+    "PRISM_LSP",
+    "PRISM_GW_C"
+   ],
+   "output": "numbered lines + definitions",
+   "side_effects": "none",
+   "realism": 4,
+   "usage": {
+    "BASELINE_LSP": {
+     "calls": 0,
+     "runs": 0
+    },
+    "PRISM_GW_C": {
+     "calls": 922,
+     "runs": 51
+    }
+   },
+   "realism_class": "custom to this research harness"
+  }
+ ],
+ "harness_and_treatment_mechanisms": [
+  {
+   "name": "PRISM gateway",
+   "impl": "src/prism/gateway/gateway.py Gateway (before/after every call; enable_families; exact_fix in PRISM_GW_C); harness/experiments/r3/runner.py builds it for GW_ARMS only",
+   "capability": "suggest_tool (names prism_find_references), worklist after edits (pending places), stall notes, search_augment, wrong_target, block_lookalike, block_syntax (an edit leaving a parsed file unparseable is not applied), block_done (pending places), exact_fix (exact replacement after a refused edit, renames)",
+   "availability": [
+    "PRISM_GW_C"
+   ],
+   "unrequested_context": true,
+   "interventions": {
+    "worklist": 1045,
+    "stall": 282,
+    "suggest_tool": 98,
+    "exact_fix": 54,
+    "block_syntax": 19,
+    "block_done": 5,
+    "search_augment": 5
+   },
+   "outcomes": {
+    "suggest_tool": "85 followed / 13 ignored",
+    "worklist": "899 followed / 146 ignored",
+    "stall": "25 followed / 257 ignored",
+    "block_syntax": "18 prevented / 1 ignored",
+    "block_done": "5 prevented",
+    "exact_fix": "13 followed / 41 ignored"
+   },
+   "classification": "intentional treatment; block_syntax is a generic edit-safety feature (not graph intelligence) available only to PRISM_GW_C: a confounder for edit-safety and quality outcomes"
+  },
+  {
+   "name": "PRISM historical snapshot",
+   "impl": "prism.history.HistoricalGraph, runner.py (delete tasks, HISTORY_ARMS)",
+   "capability": "lets prism_find_references answer about a removed target from the start-state index",
+   "availability": [
+    "PRISM_GW_C"
+   ],
+   "unrequested_context": false,
+   "classification": "intentional treatment; start-state only (no future information)"
+  },
+  {
+   "name": "Done gate",
+   "impl": "harness/experiments/r4/done_gate.py DoneGate (task['done_gate']); r4/derived_checks.py check",
+   "capability": "rejects done unless: a file changed; delete: target gone and no visible start-passing test now fails; rename/signature/move: the derived check passes (states WHAT is unmet and HOW MANY places, never where) and no visible start-passing test fails",
+   "availability": [
+    "BASELINE_LSP",
+    "PRISM_GW_C"
+   ],
+   "unrequested_context": true,
+   "usage": "44 rejections (BASELINE_LSP 23 runs, PRISM_GW_C 19 runs had at least one); 132 accepted",
+   "classification": "neutral harness validation, identical in both arms; uses the SAME derived check as the scorer's static criterion, so it leaks a count-level version of part of the scoring criterion to both arms: research instrumentation that influences decisions (category 5); not available to ordinary agents"
+  },
+  {
+   "name": "Progress ledger",
+   "impl": "harness/experiments/r4/progress_ledger.py ProgressLedger (--ledger)",
+   "capability": "per-turn harness summary: files read, edits applied/failed, latest test results vs start, delete target status, goal reminder",
+   "availability": [
+    "BASELINE_LSP",
+    "PRISM_GW_C"
+   ],
+   "unrequested_context": true,
+   "classification": "neutral harness instrumentation (category 4/5), identical in both arms; never names places"
+  },
+  {
+   "name": "Repeated-call refusal (loop breaker)",
+   "impl": "harness/experiments/r3/loop.py AgentRun (guards): the third identical call with an identical answer is not answered again",
+   "capability": "withholds repeated identical answers",
+   "availability": [
+    "BASELINE_LSP",
+    "PRISM_GW_C"
+   ],
+   "unrequested_context": true,
+   "classification": "neutral harness (category 4)"
+  },
+  {
+   "name": "Feedback C1-C2",
+   "impl": "harness/experiments/r3/feedback.py edit_warning, first_error (--feedback)",
+   "capability": "warns after an edit leaves a file unparseable (edit applied); shows the first real error of a failing test run",
+   "availability": [
+    "BASELINE_LSP",
+    "PRISM_GW_C"
+   ],
+   "unrequested_context": true,
+   "classification": "neutral harness (category 4); approximates an IDE's syntax diagnostics only (no type or name diagnostics: no LSP diagnostics in either arm)"
+  },
+  {
+   "name": "Edit guards and edit fix",
+   "impl": "shared_tools.py (occurrence; whitespace_fix)",
+   "capability": "see edit_file",
+   "availability": [
+    "BASELINE_LSP",
+    "PRISM_GW_C"
+   ],
+   "unrequested_context": false,
+   "classification": "neutral harness (category 4)"
+  },
+  {
+   "name": "Limits",
+   "impl": "loop.py (60 turns, 1,000,000 tokens, 20,480-token window, compaction)",
+   "capability": "turn cap, budget, context window rule",
+   "availability": [
+    "BASELINE_LSP",
+    "PRISM_GW_C"
+   ],
+   "classification": "shared infrastructure"
+  }
+ ],
+ "not_available_to_either_arm": [
+  "language-server diagnostics (type/name errors)",
+  "go to definition as a tool",
+  "workspace symbol search as a tool",
+  "a general terminal (python, pytest, pip)",
+  "web access"
+ ]
+}

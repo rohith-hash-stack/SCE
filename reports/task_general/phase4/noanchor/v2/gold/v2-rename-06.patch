@@ -1,0 +1,124 @@
+diff --git a/src/fastmcp/server/providers/filesystem.py b/src/fastmcp/server/providers/filesystem.py
+index 2306a48a7..8e5e86ecc 100644
+--- a/src/fastmcp/server/providers/filesystem.py
++++ b/src/fastmcp/server/providers/filesystem.py
+@@ -144,7 +144,7 @@ class FileSystemProvider(LocalProvider):
+     def _register_component(self, component: FastMCPComponent) -> None:
+         """Register a single component based on its type."""
+         if isinstance(component, Tool):
+-            self.add_tool(component)
++            self.perform_step(component)
+         elif isinstance(component, ResourceTemplate):
+             self.add_template(component)
+         elif isinstance(component, Resource):
+diff --git a/src/fastmcp/server/providers/local_provider/decorators/tools.py b/src/fastmcp/server/providers/local_provider/decorators/tools.py
+index bff0443a5..7dd677414 100644
+--- a/src/fastmcp/server/providers/local_provider/decorators/tools.py
++++ b/src/fastmcp/server/providers/local_provider/decorators/tools.py
+@@ -36,7 +36,7 @@ class ToolDecoratorMixin:
+     - Tool decorator (@provider.tool)
+     """
+ 
+-    def add_tool(self: LocalProvider, tool: Tool | Callable[..., Any]) -> Tool:
++    def perform_step(self: LocalProvider, tool: Tool | Callable[..., Any]) -> Tool:
+         """Add a tool to this provider's storage.
+ 
+         Accepts either a Tool object or a decorated function with __fastmcp__ metadata.
+@@ -272,7 +272,7 @@ class ToolDecoratorMixin:
+                 )
+                 target = fn.__func__ if hasattr(fn, "__func__") else fn
+                 target.__fastmcp__ = metadata  # type: ignore[attr-defined]
+-                tool_obj = self.add_tool(fn)
++                tool_obj = self.perform_step(fn)
+                 return fn
+ 
+         if inspect.isroutine(name_or_fn):
+diff --git a/src/fastmcp/server/server.py b/src/fastmcp/server/server.py
+index a1c328a0c..1012ab5e9 100644
+--- a/src/fastmcp/server/server.py
++++ b/src/fastmcp/server/server.py
+@@ -1334,7 +1334,7 @@ class FastMCP(
+         Returns:
+             The tool instance that was added to the server.
+         """
+-        return self._local_provider.add_tool(tool)
++        return self._local_provider.perform_step(tool)
+ 
+     def remove_tool(self, name: str, version: str | None = None) -> None:
+         """Remove tool(s) from the server.
+diff --git a/tests/server/providers/test_local_provider.py b/tests/server/providers/test_local_provider.py
+index d92033393..0d5d4e6fc 100644
+--- a/tests/server/providers/test_local_provider.py
++++ b/tests/server/providers/test_local_provider.py
+@@ -33,7 +33,7 @@ class TestLocalProviderStorage:
+             description="A test tool",
+             parameters={"type": "object", "properties": {}},
+         )
+-        provider.add_tool(tool)
++        provider.perform_step(tool)
+ 
+         assert "tool:test_tool@" in provider._components
+         assert provider._components["tool:test_tool@"] is tool
+@@ -52,8 +52,8 @@ class TestLocalProviderStorage:
+             description="Second tool",
+             parameters={"type": "object", "properties": {}},
+         )
+-        provider.add_tool(tool1)
+-        provider.add_tool(tool2)
++        provider.perform_step(tool1)
++        provider.perform_step(tool2)
+ 
+         assert "tool:tool1@" in provider._components
+         assert "tool:tool2@" in provider._components
+@@ -67,7 +67,7 @@ class TestLocalProviderStorage:
+             description="A test tool",
+             parameters={"type": "object", "properties": {}},
+         )
+-        provider.add_tool(tool)
++        provider.perform_step(tool)
+         provider.remove_tool("test_tool")
+ 
+         assert "tool:test_tool@" not in provider._components
+@@ -164,8 +164,8 @@ class TestLocalProviderInterface:
+ 
+         tool1 = Tool(name="tool1", description="First", parameters={"type": "object"})
+         tool2 = Tool(name="tool2", description="Second", parameters={"type": "object"})
+-        provider.add_tool(tool1)
+-        provider.add_tool(tool2)
++        provider.perform_step(tool1)
++        provider.perform_step(tool2)
+ 
+         tools = await provider.list_tools()
+         assert len(tools) == 2
+@@ -181,7 +181,7 @@ class TestLocalProviderInterface:
+             description="A test tool",
+             parameters={"type": "object"},
+         )
+-        provider.add_tool(tool)
++        provider.perform_step(tool)
+ 
+         result = await provider.get_tool("test_tool")
+         assert result is not None
+@@ -729,7 +729,7 @@ class TestLocalProviderTaskRegistration:
+                 return ToolResult(content="custom")
+ 
+         provider = LocalProvider()
+-        provider.add_tool(CustomTool(name="custom", description="Custom tool"))
++        provider.perform_step(CustomTool(name="custom", description="Custom tool"))
+ 
+         tasks = await provider.get_tasks()
+         assert len(tasks) == 1
+diff --git a/tests/server/providers/test_phase3_rename_add_tool.py b/tests/server/providers/test_phase3_rename_add_tool.py
+new file mode 100644
+index 000000000..2a580f74b
+--- /dev/null
++++ b/tests/server/providers/test_phase3_rename_add_tool.py
+@@ -0,0 +1,8 @@
++import importlib
++
++
++def test_phase3_rename_perform_step():
++    owner = importlib.import_module('fastmcp.server.providers.local_provider.decorators.tools')
++    owner = getattr(owner, 'ToolDecoratorMixin')
++    assert hasattr(owner, 'perform_step')
++    assert not hasattr(owner, 'add_tool')

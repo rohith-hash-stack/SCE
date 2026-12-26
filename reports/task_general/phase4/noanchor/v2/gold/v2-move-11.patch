@@ -1,0 +1,140 @@
+diff --git a/pydantic_ai_slim/pydantic_ai/profiles/anthropic.py b/pydantic_ai_slim/pydantic_ai/profiles/anthropic.py
+index f6a2755819..0b4fe792b9 100644
+--- a/pydantic_ai_slim/pydantic_ai/profiles/anthropic.py
++++ b/pydantic_ai_slim/pydantic_ai/profiles/anthropic.py
+@@ -3,6 +3,3 @@ from __future__ import annotations as _annotations
+ from . import ModelProfile
+ 
+ 
+-def anthropic_model_profile(model_name: str) -> ModelProfile | None:
+-    """Get the model profile for an Anthropic model."""
+-    return ModelProfile(thinking_tags=('<thinking>', '</thinking>'))
+diff --git a/pydantic_ai_slim/pydantic_ai/profiles/relocated_ops.py b/pydantic_ai_slim/pydantic_ai/profiles/relocated_ops.py
+new file mode 100644
+index 0000000000..5773d48652
+--- /dev/null
++++ b/pydantic_ai_slim/pydantic_ai/profiles/relocated_ops.py
+@@ -0,0 +1,7 @@
++from __future__ import annotations as _annotations
++from . import ModelProfile
++
++
++def anthropic_model_profile(model_name: str) -> ModelProfile | None:
++    """Get the model profile for an Anthropic model."""
++    return ModelProfile(thinking_tags=('<thinking>', '</thinking>'))
+diff --git a/pydantic_ai_slim/pydantic_ai/providers/anthropic.py b/pydantic_ai_slim/pydantic_ai/providers/anthropic.py
+index 3dca7b7258..d3c300d0cb 100644
+--- a/pydantic_ai_slim/pydantic_ai/providers/anthropic.py
++++ b/pydantic_ai_slim/pydantic_ai/providers/anthropic.py
+@@ -8,7 +8,7 @@ import httpx
+ from pydantic_ai.exceptions import UserError
+ from pydantic_ai.models import cached_async_http_client
+ from pydantic_ai.profiles import ModelProfile
+-from pydantic_ai.profiles.anthropic import anthropic_model_profile
++from pydantic_ai.profiles.relocated_ops import anthropic_model_profile
+ from pydantic_ai.providers import Provider
+ 
+ try:
+diff --git a/pydantic_ai_slim/pydantic_ai/providers/bedrock.py b/pydantic_ai_slim/pydantic_ai/providers/bedrock.py
+index 9a5ce388ea..f66e3bdf4e 100644
+--- a/pydantic_ai_slim/pydantic_ai/providers/bedrock.py
++++ b/pydantic_ai_slim/pydantic_ai/providers/bedrock.py
+@@ -9,7 +9,7 @@ from typing import Literal, overload
+ from pydantic_ai.exceptions import UserError
+ from pydantic_ai.profiles import ModelProfile
+ from pydantic_ai.profiles.amazon import amazon_model_profile
+-from pydantic_ai.profiles.anthropic import anthropic_model_profile
++from pydantic_ai.profiles.relocated_ops import anthropic_model_profile
+ from pydantic_ai.profiles.cohere import cohere_model_profile
+ from pydantic_ai.profiles.deepseek import deepseek_model_profile
+ from pydantic_ai.profiles.meta import meta_model_profile
+diff --git a/pydantic_ai_slim/pydantic_ai/providers/litellm.py b/pydantic_ai_slim/pydantic_ai/providers/litellm.py
+index 91db24d4a0..fdd05c971b 100644
+--- a/pydantic_ai_slim/pydantic_ai/providers/litellm.py
++++ b/pydantic_ai_slim/pydantic_ai/providers/litellm.py
+@@ -8,7 +8,7 @@ from openai import AsyncOpenAI
+ from pydantic_ai.models import cached_async_http_client
+ from pydantic_ai.profiles import ModelProfile
+ from pydantic_ai.profiles.amazon import amazon_model_profile
+-from pydantic_ai.profiles.anthropic import anthropic_model_profile
++from pydantic_ai.profiles.relocated_ops import anthropic_model_profile
+ from pydantic_ai.profiles.cohere import cohere_model_profile
+ from pydantic_ai.profiles.deepseek import deepseek_model_profile
+ from pydantic_ai.profiles.google import google_model_profile
+diff --git a/pydantic_ai_slim/pydantic_ai/providers/openrouter.py b/pydantic_ai_slim/pydantic_ai/providers/openrouter.py
+index 96b0602e36..60d02765df 100644
+--- a/pydantic_ai_slim/pydantic_ai/providers/openrouter.py
++++ b/pydantic_ai_slim/pydantic_ai/providers/openrouter.py
+@@ -10,7 +10,7 @@ from pydantic_ai.exceptions import UserError
+ from pydantic_ai.models import cached_async_http_client
+ from pydantic_ai.profiles import ModelProfile
+ from pydantic_ai.profiles.amazon import amazon_model_profile
+-from pydantic_ai.profiles.anthropic import anthropic_model_profile
++from pydantic_ai.profiles.relocated_ops import anthropic_model_profile
+ from pydantic_ai.profiles.cohere import cohere_model_profile
+ from pydantic_ai.profiles.deepseek import deepseek_model_profile
+ from pydantic_ai.profiles.google import google_model_profile
+diff --git a/pydantic_ai_slim/pydantic_ai/providers/vercel.py b/pydantic_ai_slim/pydantic_ai/providers/vercel.py
+index 8cb08acb7f..ebf6036094 100644
+--- a/pydantic_ai_slim/pydantic_ai/providers/vercel.py
++++ b/pydantic_ai_slim/pydantic_ai/providers/vercel.py
+@@ -9,7 +9,7 @@ from pydantic_ai.exceptions import UserError
+ from pydantic_ai.models import cached_async_http_client
+ from pydantic_ai.profiles import ModelProfile
+ from pydantic_ai.profiles.amazon import amazon_model_profile
+-from pydantic_ai.profiles.anthropic import anthropic_model_profile
++from pydantic_ai.profiles.relocated_ops import anthropic_model_profile
+ from pydantic_ai.profiles.cohere import cohere_model_profile
+ from pydantic_ai.profiles.deepseek import deepseek_model_profile
+ from pydantic_ai.profiles.google import google_model_profile
+diff --git a/tests/providers/test_bedrock.py b/tests/providers/test_bedrock.py
+index 4aa7b73058..f1ad4c8179 100644
+--- a/tests/providers/test_bedrock.py
++++ b/tests/providers/test_bedrock.py
+@@ -5,7 +5,7 @@ from pytest_mock import MockerFixture
+ 
+ from pydantic_ai.profiles._json_schema import InlineDefsJsonSchemaTransformer
+ from pydantic_ai.profiles.amazon import amazon_model_profile
+-from pydantic_ai.profiles.anthropic import anthropic_model_profile
++from pydantic_ai.profiles.relocated_ops import anthropic_model_profile
+ from pydantic_ai.profiles.cohere import cohere_model_profile
+ from pydantic_ai.profiles.deepseek import deepseek_model_profile
+ from pydantic_ai.profiles.meta import meta_model_profile
+diff --git a/tests/providers/test_openrouter.py b/tests/providers/test_openrouter.py
+index d721dc2a0e..301d1b60f3 100644
+--- a/tests/providers/test_openrouter.py
++++ b/tests/providers/test_openrouter.py
+@@ -9,7 +9,7 @@ from pydantic_ai.agent import Agent
+ from pydantic_ai.exceptions import UserError
+ from pydantic_ai.profiles._json_schema import InlineDefsJsonSchemaTransformer
+ from pydantic_ai.profiles.amazon import amazon_model_profile
+-from pydantic_ai.profiles.anthropic import anthropic_model_profile
++from pydantic_ai.profiles.relocated_ops import anthropic_model_profile
+ from pydantic_ai.profiles.cohere import cohere_model_profile
+ from pydantic_ai.profiles.deepseek import deepseek_model_profile
+ from pydantic_ai.profiles.google import GoogleJsonSchemaTransformer, google_model_profile
+diff --git a/tests/providers/test_phase2_move_anthropic_model_profile.py b/tests/providers/test_phase2_move_anthropic_model_profile.py
+new file mode 100644
+index 0000000000..75f10a7998
+--- /dev/null
++++ b/tests/providers/test_phase2_move_anthropic_model_profile.py
+@@ -0,0 +1,6 @@
++import importlib
++
++
++def test_phase2_moved_anthropic_model_profile():
++    new = importlib.import_module('pydantic_ai.profiles.relocated_ops')
++    assert getattr(new, 'anthropic_model_profile').__module__ == 'pydantic_ai.profiles.relocated_ops'
+diff --git a/tests/providers/test_vercel.py b/tests/providers/test_vercel.py
+index fc808501b7..1ebe0d4058 100644
+--- a/tests/providers/test_vercel.py
++++ b/tests/providers/test_vercel.py
+@@ -7,7 +7,7 @@ from pytest_mock import MockerFixture
+ from pydantic_ai.exceptions import UserError
+ from pydantic_ai.profiles._json_schema import InlineDefsJsonSchemaTransformer
+ from pydantic_ai.profiles.amazon import amazon_model_profile
+-from pydantic_ai.profiles.anthropic import anthropic_model_profile
++from pydantic_ai.profiles.relocated_ops import anthropic_model_profile
+ from pydantic_ai.profiles.cohere import cohere_model_profile
+ from pydantic_ai.profiles.deepseek import deepseek_model_profile
+ from pydantic_ai.profiles.google import GoogleJsonSchemaTransformer, google_model_profile

@@ -1,0 +1,128 @@
+diff --git a/src/werkzeug/datastructures/range.py b/src/werkzeug/datastructures/range.py
+index af1c47a0c37c56d246927923c5cc9d400a28aa95..53e953202bdbcf2f168a5c6d9d0b0969d9844347 100644
+--- a/src/werkzeug/datastructures/range.py
++++ b/src/werkzeug/datastructures/range.py
+@@ -197,7 +197,7 @@ class Range:
+         return ContentRange(self.units, bounds[0], bounds[1], length)
+ 
+     @classmethod
+-    def from_header(cls, value: str | None) -> t.Self | None:
++    def build_from_header(cls, value: str | None) -> t.Self | None:
+         """Parse a ``Range`` header value and create an instance of this class,
+         or ``None`` if the value is empty.
+ 
+diff --git a/src/werkzeug/http.py b/src/werkzeug/http.py
+index 02e9f839f3baa339832bcfc9fb6a8b8a57a49161..309e66cc39ff0cea7da7907e4ee9e6b34a088591 100644
+--- a/src/werkzeug/http.py
++++ b/src/werkzeug/http.py
+@@ -895,7 +895,7 @@ def _parse_range_header(
+ 
+     .. versionadded:: 0.7
+     """
+-    return ds.Range.from_header(value)
++    return ds.Range.build_from_header(value)
+ 
+ 
+ def _parse_content_range_header(
+diff --git a/src/werkzeug/sansio/request.py b/src/werkzeug/sansio/request.py
+index 53817dfd164267e8c11c4769447db77cfd72ecb4..e0da19fc1903bc1fe5f0f3af71c19ff158ce8656 100644
+--- a/src/werkzeug/sansio/request.py
++++ b/src/werkzeug/sansio/request.py
+@@ -572,7 +572,7 @@ class Request:
+ 
+     range = header_property[Range | None](
+         "Range",
+-        load_func=Range.from_header,
++        load_func=Range.build_from_header,
+         read_only=True,
+         doc="""The ``Range`` header. Partial ranges to return instead of the
+         full representation.
+diff --git a/tests/test_datastructures.py b/tests/test_datastructures.py
+index fa9b97c6ae8a4b72e34888ad96ff1427074ab335..1425fd7feb537de363a151b8beee4573435e5ad3 100644
+--- a/tests/test_datastructures.py
++++ b/tests/test_datastructures.py
+@@ -1041,7 +1041,7 @@ class TestFileStorage:
+ @pytest.mark.parametrize("ranges", ([(0, 1), (-5, None)], [(5, None)]))
+ def test_range_to_header(ranges):
+     header = ds.Range("byes", ranges).to_header()
+-    r = ds.Range.from_header(header)
++    r = ds.Range.build_from_header(header)
+     assert r.ranges == ranges
+ 
+ 
+diff --git a/tests/test_http.py b/tests/test_http.py
+index 08fa4256196325f85b82c511fe923510493a1075..e74aedb8db0c4006ca4004815ba40aea34c583df 100644
+--- a/tests/test_http.py
++++ b/tests/test_http.py
+@@ -541,50 +541,50 @@ class TestRange:
+             assert rv.to_header() == ""
+ 
+     def test_range_parsing(self):
+-        rv = Range.from_header("bytes=52")
++        rv = Range.build_from_header("bytes=52")
+         assert rv is None
+ 
+-        rv = Range.from_header("bytes=52-")
++        rv = Range.build_from_header("bytes=52-")
+         assert rv.units == "bytes"
+         assert rv.ranges == [(52, None)]
+         assert rv.to_header() == "bytes=52-"
+ 
+-        rv = Range.from_header("bytes=52-99")
++        rv = Range.build_from_header("bytes=52-99")
+         assert rv.units == "bytes"
+         assert rv.ranges == [(52, 100)]
+         assert rv.to_header() == "bytes=52-99"
+ 
+-        rv = Range.from_header("bytes=52-99,-1000")
++        rv = Range.build_from_header("bytes=52-99,-1000")
+         assert rv.units == "bytes"
+         assert rv.ranges == [(52, 100), (-1000, None)]
+         assert rv.to_header() == "bytes=52-99,-1000"
+ 
+-        rv = Range.from_header("bytes = 1 - 100")
++        rv = Range.build_from_header("bytes = 1 - 100")
+         assert rv.units == "bytes"
+         assert rv.ranges == [(1, 101)]
+         assert rv.to_header() == "bytes=1-100"
+ 
+-        rv = Range.from_header("AWesomes=0-999")
++        rv = Range.build_from_header("AWesomes=0-999")
+         assert rv.units == "awesomes"
+         assert rv.ranges == [(0, 1000)]
+         assert rv.to_header() == "awesomes=0-999"
+ 
+-        rv = Range.from_header("bytes=-")
++        rv = Range.build_from_header("bytes=-")
+         assert rv is None
+ 
+-        rv = Range.from_header("bytes=bad")
++        rv = Range.build_from_header("bytes=bad")
+         assert rv is None
+ 
+-        rv = Range.from_header("bytes=bad-1")
++        rv = Range.build_from_header("bytes=bad-1")
+         assert rv is None
+ 
+-        rv = Range.from_header("bytes=-bad")
++        rv = Range.build_from_header("bytes=-bad")
+         assert rv is None
+ 
+-        rv = Range.from_header("bytes=52-99, bad")
++        rv = Range.build_from_header("bytes=52-99, bad")
+         assert rv is None
+ 
+-        rv = Range.from_header("bytes=-0")
++        rv = Range.build_from_header("bytes=-0")
+         assert rv is None
+ 
+     def test_content_range_parsing(self):
+@@ -719,7 +719,7 @@ def test_accept_valid_int_one_zero():
+ 
+ @pytest.mark.parametrize("value", ["🯱🯲🯳", "+1-", "1-1_23"])
+ def test_range_invalid_int(value):
+-    assert Range.from_header(value) is None
++    assert Range.build_from_header(value) is None
+ 
+ 
+ @pytest.mark.parametrize("value", ["*/🯱🯲🯳", "1-+2/3", "1_23-125/*"])

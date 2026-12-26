@@ -1,0 +1,235 @@
+diff --git a/examples/skills/client.py b/examples/skills/client.py
+index d5005ac23..7eaad8401 100644
+--- a/examples/skills/client.py
++++ b/examples/skills/client.py
+@@ -1,65 +1,29 @@
+-"""Example: Skills Client
+-
+-This example shows how to discover and download skills from a skills server.
+-
+-Run this client (it starts its own server internally):
+-    uv run python examples/skills/client.py
+-"""
++"""Discover, read and export Skills: uv run python -m examples.skills.client"""
+ 
+ import asyncio
+-import json
+ from pathlib import Path
++from tempfile import TemporaryDirectory
+ 
++from examples.skills.server import mcp
+ from fastmcp import Client
+-from fastmcp.server.providers.skills import SkillsDirectoryProvider
+-
++from fastmcp.skills import SkillsClientExtension
++from fastmcp.utilities.skills import list_skill_summaries
+ 
+-async def main():
+-    # Create a skills provider pointing at our sample skills
+-    skills_dir = Path(__file__).parent / "sample_skills"
+-    provider = SkillsDirectoryProvider(roots=skills_dir)
+ 
+-    # Connect to a FastMCP server with this provider
+-    from fastmcp import FastMCP
+-
+-    mcp = FastMCP("Skills Server")
+-    mcp.add_provider(provider)
++async def main() -> None:
++    async with Client(mcp, extensions=[SkillsClientExtension()]) as client:
++        for entry in await client.list_skills():
++            skill = await client.read_skill(entry.uri)
++            print(f"{skill.name}: {skill.description}")
++            print(f"Verified files: {', '.join(skill.files)}")
++            with TemporaryDirectory() as directory:
++                folder = skill.to_directory(Path(directory) / skill.name)
++                print(f"Exported {folder.name} to a temporary directory")
+ 
+     async with Client(mcp) as client:
+-        print("Connected to skills server\n")
+-
+-        # List available resources
+-        print("=== Available Resources ===")
+-        resources = await client.list_resources()
+-        for r in resources:
+-            print(f"  {r.uri}")
+-            if r.description:
+-                print(f"    Description: {r.description}")
+-        print()
+-
+-        # List resource templates
+-        print("=== Resource Templates ===")
+-        templates = await client.list_resource_templates()
+-        for t in templates:
+-            print(f"  {t.uri_template}")
+-        print()
+-
+-        # Read a skill's main file
+-        print("=== Reading pdf-processing/SKILL.md ===")
+-        result = await client.read_resource("skill://pdf-processing/SKILL.md")
+-        print(result[0].text[:500] + "...\n")
+-
+-        # Read the manifest to see all files
+-        print("=== Reading pdf-processing/_manifest ===")
+-        result = await client.read_resource("skill://pdf-processing/_manifest")
+-        manifest = json.loads(result[0].text)
+-        print(json.dumps(manifest, indent=2))
+-        print()
+-
+-        # Read a supporting file via template
+-        print("=== Reading pdf-processing/reference.md ===")
+-        result = await client.read_resource("skill://pdf-processing/reference.md")
+-        print(result[0].text[:500] + "...\n")
++        summaries = await list_skill_summaries(client)
++        skill = await client.read_skill(summaries[0].uri)
++        print(f"Resource-only discovery and download: {skill.name}")
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/examples/skills/download_skills.py b/examples/skills/download_skills.py
+deleted file mode 100644
+index c6e571c57..000000000
+--- a/examples/skills/download_skills.py
++++ /dev/null
+@@ -1,82 +0,0 @@
+-"""Example: Downloading skills from an MCP server.
+-
+-This example shows how to use the skills client utilities to discover
+-and download skills from any MCP server that exposes them via a skills provider.
+-
+-Run this script:
+-    uv run python examples/skills/download_skills.py
+-
+-This example creates an in-memory server with sample skills. In practice,
+-you would connect to a remote server URL instead.
+-"""
+-
+-import asyncio
+-import tempfile
+-from pathlib import Path
+-
+-from rich.console import Console
+-from rich.panel import Panel
+-from rich.table import Table
+-from rich.tree import Tree
+-
+-from fastmcp import Client, FastMCP
+-from fastmcp.server.providers.skills import SkillsDirectoryProvider
+-from fastmcp.utilities.skills import list_skills, sync_skills
+-
+-console = Console()
+-
+-
+-async def main():
+-    # For this example, we'll create an in-memory server with skills.
+-    # In practice, you'd connect to a remote server URL.
+-    skills_dir = Path(__file__).parent / "sample_skills"
+-    mcp = FastMCP("Skills Server")
+-    mcp.add_provider(SkillsDirectoryProvider(roots=skills_dir))
+-
+-    async with Client(mcp) as client:
+-        # 1. Discover what skills are available on the server
+-        console.print()
+-        console.print(
+-            Panel.fit(
+-                "[bold]Discovering skills on MCP server...[/bold]",
+-                border_style="blue",
+-            )
+-        )
+-
+-        skills = await list_skills(client)
+-
+-        table = Table(title="Skills Available on Server", show_header=True)
+-        table.add_column("Skill", style="cyan")
+-        table.add_column("Description")
+-        for skill in sorted(skills, key=lambda s: s.name):
+-            table.add_row(skill.name, skill.description)
+-        console.print(table)
+-
+-        # 2. Download all skills to a local directory
+-        console.print()
+-        console.print(
+-            Panel.fit(
+-                "[bold]Downloading all skills to local directory...[/bold]",
+-                border_style="green",
+-            )
+-        )
+-
+-        with tempfile.TemporaryDirectory() as tmp:
+-            paths = await sync_skills(client, tmp)
+-
+-            tree = Tree(f"[bold]{tmp}[/bold]")
+-            for skill_path in sorted(paths, key=lambda p: p.name):
+-                skill_branch = tree.add(f"[cyan]{skill_path.name}/[/cyan]")
+-                for f in sorted(skill_path.rglob("*")):
+-                    if f.is_file():
+-                        rel = f.relative_to(skill_path)
+-                        skill_branch.add(str(rel))
+-
+-            console.print(tree)
+-            console.print(
+-                f"\n[green]✓[/green] Downloaded {len(paths)} skills to local directory"
+-            )
+-
+-
+-if __name__ == "__main__":
+-    asyncio.run(main())
+diff --git a/examples/skills/server.py b/examples/skills/server.py
+index a5cd49947..eef184262 100644
+--- a/examples/skills/server.py
++++ b/examples/skills/server.py
+@@ -1,49 +1,14 @@
+-"""Example: Skills Provider Server
+-
+-This example shows how to expose agent skills as MCP resources.
+-Skills can be discovered, browsed, and downloaded by any MCP client.
+-
+-Run this server:
+-    uv run python examples/skills/server.py
+-
+-Then use the client example to interact with it:
+-    uv run python examples/skills/client.py
+-"""
++"""Serve sample Skills. Run with: uv run python -m examples.skills.server"""
+ 
+ from pathlib import Path
+ 
+-from fastmcp import FastMCP
+-from fastmcp.server.providers.skills import (
+-    SkillsDirectoryProvider,
+-)
+-
+-# Create server
+-mcp = FastMCP("Skills Server")
+-
+-# Option 1: Load a single skill
+-# mcp.add_provider(SkillProvider(Path.home() / ".claude/skills/pdf-processing"))
+-
+-# Option 2: Load all skills from a custom directory
+-skills_dir = Path(__file__).parent / "sample_skills"
+-mcp.add_provider(SkillsDirectoryProvider(roots=skills_dir, reload=True))
+-
+-# Option 3: Load skills from a platform's default location
+-# mcp.add_provider(ClaudeSkillsProvider())  # ~/.claude/skills/
++from fastmcp import FastMCP, Skill
++from fastmcp.skills.provider import SkillCatalogProvider
+ 
+-# Option 4: Load from multiple directories (in precedence order)
+-# mcp.add_provider(SkillsDirectoryProvider(roots=[
+-#     Path.cwd() / ".claude/skills",      # Project-level first
+-#     Path.home() / ".claude/skills",     # User-level fallback
+-# ]))
++root = Path(__file__).parent / "sample_skills"
++skills = [Skill.from_directory(folder) for folder in sorted(root.iterdir())]
++mcp = FastMCP("Skills Server", providers=[SkillCatalogProvider(skills)])
+ 
+-# Other vendor providers available:
+-# - CursorSkillsProvider()   → ~/.cursor/skills/
+-# - VSCodeSkillsProvider()   → ~/.copilot/skills/
+-# - CodexSkillsProvider()    → ~/.codex/skills/
+-# - GeminiSkillsProvider()   → ~/.gemini/skills/
+-# - GooseSkillsProvider()    → ~/.config/agents/skills/
+-# - CopilotSkillsProvider()  → ~/.copilot/skills/
+-# - OpenCodeSkillsProvider() → ~/.config/opencode/skills/
+ 
+ if __name__ == "__main__":
+     mcp.run()

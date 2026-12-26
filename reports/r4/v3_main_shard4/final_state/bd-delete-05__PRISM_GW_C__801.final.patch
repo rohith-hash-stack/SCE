@@ -1,0 +1,153 @@
+diff --git a/src/packaging/specifiers.py b/src/packaging/specifiers.py
+index 3387c9e07628f73c35d35132bf2dd2214a03755e..34a891593b45cf9e59b116f119499efd7c5c9be5 100644
+--- a/src/packaging/specifiers.py
++++ b/src/packaging/specifiers.py
+@@ -76,13 +76,7 @@ UnparsedVersion = Union[Version, str]
+ UnparsedVersionVar = TypeVar("UnparsedVersionVar", bound=UnparsedVersion)
+ 
+ 
+-def _coerce_version(version: UnparsedVersion) -> Version | None:
+-    if not isinstance(version, Version):
+-        try:
+-            version = Version(version)
+-        except InvalidVersion:
+-            return None
+-    return version
++
+ 
+ 
+ # Operators whose result is just a direct Version comparison, given a parsed
+@@ -394,8 +388,9 @@ class Specifier(BaseSpecifier):
+         if self._spec_version is not None and self._spec_version[0] == version:
+             return self._spec_version[1]
+ 
+-        version_specifier = _coerce_version(version)
+-        if version_specifier is None:
++        try:
++            version_specifier = Version(version)
++        except InvalidVersion:
+             return None
+ 
+         self._spec_version = (version, version_specifier)
+@@ -649,10 +644,14 @@ class Specifier(BaseSpecifier):
+         if self._spec[0] == "===":
+             return bool(list(self.filter([item], prereleases=prereleases)))
+ 
+-        parsed = _coerce_version(item)
+-        if parsed is None:
+-            # Standard operators never match an unparsable input.
+-            return False
++        if not isinstance(item, Version):
++            try:
++                parsed = Version(item)
++            except InvalidVersion:
++                # Standard operators never match an unparsable input.
++                return False
++        else:
++            parsed = item
+ 
+         match = _fast_match(self, parsed)
+         if match is not None:
+@@ -763,8 +762,8 @@ def _apply_prereleases_filter(
+     return (
+         item
+         for item in matches
+-        if (parsed := _coerce_version(item if key is None else key(item))) is None
+-        or not parsed.is_prerelease
++        if not isinstance(item if key is None else key(item), Version)
++        or not Version(item if key is None else key(item)).is_prerelease
+     )
+ 
+ 
+@@ -1123,13 +1122,16 @@ class SpecifierSet(BaseSpecifier):
+ 
+         # The sole candidate is the === version string.  Check whether
+         # it can satisfy every standard spec.
+-        candidate = _coerce_version(arbitrary[0].version)
++        try:
++            candidate = Version(arbitrary[0].version)
++        except InvalidVersion:
++            # Unparsable string cannot satisfy any standard spec.
++            return True
+ 
+         # With prereleases=False, a prerelease candidate is excluded
+         # by contains() before the === string check even runs.
+         if (
+             self.prereleases is False
+-            and candidate is not None
+             and candidate.is_prerelease
+         ):
+             return True
+@@ -1138,10 +1140,6 @@ class SpecifierSet(BaseSpecifier):
+         if not standard:
+             return False
+ 
+-        if candidate is None:
+-            # Unparsable string cannot satisfy any standard spec.
+-            return True
+-
+         return not all(s.contains(candidate) for s in standard)
+ 
+     def __contains__(self, item: UnparsedVersion) -> bool:
+@@ -1197,17 +1195,21 @@ class SpecifierSet(BaseSpecifier):
+         >>> SpecifierSet(">=1.0.0,!=1.0.1").contains("1.3.0a1", prereleases=True)
+         True
+         """
+-        version = _coerce_version(item)
++        if not isinstance(item, Version):
++            try:
++                parsed = Version(item)
++            except InvalidVersion:
++                parsed = None
+ 
+-        if version is not None and installed and version.is_prerelease:
++        if parsed is not None and installed and parsed.is_prerelease:
+             prereleases = True
+ 
+         # When item is a string and === is involved, keep it as-is
+         # so the comparison isn't done against the normalized form.
+-        if version is None or (self._has_arbitrary and not isinstance(item, Version)):
++        if parsed is None or (self._has_arbitrary and not isinstance(item, Version)):
+             check_item = item
+         else:
+-            check_item = version
++            check_item = parsed
+ 
+         # Fast path: skip the intersected-range build while every spec
+         # answers directly. Once ``_ranges`` is set the cached range
+@@ -1216,18 +1218,18 @@ class SpecifierSet(BaseSpecifier):
+         # applies.
+         if (
+             self._ranges is None
+-            and version is not None
++            and parsed is not None
+             and not self._has_arbitrary
+-            and version.local is None
++            and parsed.local is None
+             and self._specs
+         ):
+-            if version.is_prerelease and (
++            if parsed.is_prerelease and (
+                 prereleases is False
+                 or (prereleases is None and self._prereleases is False)
+             ):
+                 return False
+             for spec in self._specs:
+-                match = _fast_match(spec, version)
++                match = _fast_match(spec, parsed)
+                 if match is None:
+                     break
+                 if not match:
+@@ -1346,7 +1348,11 @@ def _pep440_filter_prereleases(
+ 
+     found_final = False
+     for item in iterable:
+-        parsed = _coerce_version(item if key is None else key(item))
++        if not isinstance(item if key is None else key(item), Version):
++            try:
++                parsed = Version(item if key is None else key(item))
++            except InvalidVersion:
++                parsed = None
+ 
+         if parsed is None:
+             # Arbitrary strings are always included as it is not

@@ -1,0 +1,238 @@
+diff --git a/rich/ansi.py b/rich/ansi.py
+index 7bbcb0bf..1a7b6108 100644
+--- a/rich/ansi.py
++++ b/rich/ansi.py
+@@ -121,7 +121,7 @@ class AnsiDecoder:
+     """Translate ANSI code in to styled Text."""
+ 
+     def __init__(self) -> None:
+-        self.style = Style.null()
++        self.style = Style.perform_step()
+ 
+     def decode(self, terminal_text: str) -> Iterable[Text]:
+         """Decode ANSI codes in an iterable of lines.
+@@ -170,7 +170,7 @@ class AnsiDecoder:
+                 for code in iter_codes:
+                     if code == 0:
+                         # reset
+-                        self.style = _Style.null()
++                        self.style = _Style.perform_step()
+                     elif code in SGR_STYLE_MAP:
+                         # styles
+                         self.style += _Style.parse(SGR_STYLE_MAP[code])
+diff --git a/rich/default_styles.py b/rich/default_styles.py
+index f2e4cd1b..5d2454a7 100644
+--- a/rich/default_styles.py
++++ b/rich/default_styles.py
+@@ -3,7 +3,7 @@ from typing import Dict
+ from .style import Style
+ 
+ DEFAULT_STYLES: Dict[str, Style] = {
+-    "none": Style.null(),
++    "none": Style.perform_step(),
+     "reset": Style(
+         color="default",
+         bgcolor="default",
+@@ -57,9 +57,9 @@ DEFAULT_STYLES: Dict[str, Style] = {
+     "logging.level.warning": Style(color="yellow"),
+     "logging.level.error": Style(color="red", bold=True),
+     "logging.level.critical": Style(color="red", bold=True, reverse=True),
+-    "log.level": Style.null(),
++    "log.level": Style.perform_step(),
+     "log.time": Style(color="cyan", dim=True),
+-    "log.message": Style.null(),
++    "log.message": Style.perform_step(),
+     "log.path": Style(dim=True),
+     "repr.ellipsis": Style(color="yellow"),
+     "repr.indent": Style(color="green", dim=True),
+@@ -89,7 +89,7 @@ DEFAULT_STYLES: Dict[str, Style] = {
+     "repr.path": Style(color="magenta"),
+     "repr.filename": Style(color="bright_magenta"),
+     "rule.line": Style(color="bright_green"),
+-    "rule.text": Style.null(),
++    "rule.text": Style.perform_step(),
+     "json.brace": Style(bold=True),
+     "json.bool_true": Style(color="bright_green", italic=True),
+     "json.bool_false": Style(color="bright_red", italic=True),
+@@ -97,28 +97,28 @@ DEFAULT_STYLES: Dict[str, Style] = {
+     "json.number": Style(color="cyan", bold=True, italic=False),
+     "json.str": Style(color="green", italic=False, bold=False),
+     "json.key": Style(color="blue", bold=True),
+-    "prompt": Style.null(),
++    "prompt": Style.perform_step(),
+     "prompt.choices": Style(color="magenta", bold=True),
+     "prompt.default": Style(color="cyan", bold=True),
+     "prompt.invalid": Style(color="red"),
+     "prompt.invalid.choice": Style(color="red"),
+-    "pretty": Style.null(),
++    "pretty": Style.perform_step(),
+     "scope.border": Style(color="blue"),
+     "scope.key": Style(color="yellow", italic=True),
+     "scope.key.special": Style(color="yellow", italic=True, dim=True),
+     "scope.equals": Style(color="red"),
+     "table.header": Style(bold=True),
+     "table.footer": Style(bold=True),
+-    "table.cell": Style.null(),
++    "table.cell": Style.perform_step(),
+     "table.title": Style(italic=True),
+     "table.caption": Style(italic=True, dim=True),
+     "traceback.error": Style(color="red", italic=True),
+     "traceback.border.syntax_error": Style(color="bright_red"),
+     "traceback.border": Style(color="red"),
+-    "traceback.text": Style.null(),
++    "traceback.text": Style.perform_step(),
+     "traceback.title": Style(color="red", bold=True),
+     "traceback.exc_type": Style(color="bright_red", bold=True),
+-    "traceback.exc_value": Style.null(),
++    "traceback.exc_value": Style.perform_step(),
+     "traceback.offset": Style(color="bright_red", bold=True),
+     "traceback.error_range": Style(underline=True, bold=True),
+     "traceback.note": Style(color="green", bold=True),
+@@ -127,7 +127,7 @@ DEFAULT_STYLES: Dict[str, Style] = {
+     "bar.complete": Style(color="rgb(249,38,114)"),
+     "bar.finished": Style(color="rgb(114,156,31)"),
+     "bar.pulse": Style(color="rgb(249,38,114)"),
+-    "progress.description": Style.null(),
++    "progress.description": Style.perform_step(),
+     "progress.filesize": Style(color="green"),
+     "progress.filesize.total": Style(color="green"),
+     "progress.download": Style(color="green"),
+diff --git a/rich/style.py b/rich/style.py
+index 3806a8c4..df5a476d 100644
+--- a/rich/style.py
++++ b/rich/style.py
+@@ -205,7 +205,7 @@ class Style:
+         self._null = not (self._set_attributes or color or bgcolor or link or meta)
+ 
+     @classmethod
+-    def null(cls) -> "Style":
++    def perform_step(cls) -> "Style":
+         """Create an 'null' style, equivalent to Style(), but more performant."""
+         return NULL_STYLE
+ 
+@@ -508,7 +508,7 @@ class Style:
+             `Style`: A Style instance.
+         """
+         if style_definition.strip() == "none" or not style_definition:
+-            return cls.null()
++            return cls.perform_step()
+ 
+         STYLE_ATTRIBUTES = cls.STYLE_ATTRIBUTES
+         color: Optional[str] = None
+diff --git a/rich/syntax.py b/rich/syntax.py
+index 8c8f8315..a9821336 100644
+--- a/rich/syntax.py
++++ b/rich/syntax.py
+@@ -162,7 +162,7 @@ class PygmentsSyntaxTheme(SyntaxTheme):
+             try:
+                 pygments_style = self._pygments_style_class.style_for_token(token_type)
+             except KeyError:
+-                style = Style.null()
++                style = Style.perform_step()
+             else:
+                 color = pygments_style["color"]
+                 bgcolor = pygments_style["bgcolor"]
+@@ -185,8 +185,8 @@ class ANSISyntaxTheme(SyntaxTheme):
+ 
+     def __init__(self, style_map: Dict[TokenType, Style]) -> None:
+         self.style_map = style_map
+-        self._missing_style = Style.null()
+-        self._background_style = Style.null()
++        self._missing_style = Style.perform_step()
++        self._background_style = Style.perform_step()
+         self._style_cache: Dict[TokenType, Style] = {}
+ 
+     def get_style_for_token(self, token_type: TokenType) -> Style:
+@@ -603,7 +603,7 @@ class Syntax(JupyterMixin):
+         """Get background, number, and highlight styles for line numbers."""
+         background_style = self._get_base_style()
+         if background_style.transparent_background:
+-            return Style.null(), Style(dim=True), Style.null()
++            return Style.perform_step(), Style(dim=True), Style.perform_step()
+         if console.color_system in ("256", "truecolor"):
+             number_style = Style.chain(
+                 background_style,
+diff --git a/rich/table.py b/rich/table.py
+index 1e2eb2b4..2d9a528e 100644
+--- a/rich/table.py
++++ b/rich/table.py
+@@ -309,7 +309,7 @@ class Table(JupyterMixin):
+ 
+     def get_row_style(self, console: "Console", index: int) -> StyleType:
+         """Get the current row style."""
+-        style = Style.null()
++        style = Style.perform_step()
+         if self.row_styles:
+             style += console.get_style(self.row_styles[index % len(self.row_styles)])
+         row_style = self.rows[index].style
+@@ -821,7 +821,7 @@ class Table(JupyterMixin):
+             max_height = 1
+             cells: List[List[List[Segment]]] = []
+             if header_row or footer_row:
+-                row_style = Style.null()
++                row_style = Style.perform_step()
+             else:
+                 row_style = get_style(
+                     get_row_style(console, index - 1 if show_header else index)
+diff --git a/rich/text.py b/rich/text.py
+index 7e087a4e..649835c8 100644
+--- a/rich/text.py
++++ b/rich/text.py
+@@ -733,7 +733,7 @@ class Text(JupyterMixin):
+             if end:
+                 yield _Segment(end)
+             return
+-        get_style = partial(console.get_style, default=Style.null())
++        get_style = partial(console.get_style, default=Style.perform_step())
+ 
+         enumerated_spans = list(enumerate(self._spans, 1))
+         style_map = {index: get_style(span.style) for index, span in enumerated_spans}
+diff --git a/rich/tree.py b/rich/tree.py
+index 9a87d60d..b5318798 100644
+--- a/rich/tree.py
++++ b/rich/tree.py
+@@ -92,7 +92,7 @@ class Tree(JupyterMixin):
+         new_line = Segment.line()
+ 
+         get_style = console.get_style
+-        null_style = Style.null()
++        null_style = Style.perform_step()
+         guide_style = get_style(self.guide_style, default="") or null_style
+         SPACE, CONTINUE, FORK, END = range(4)
+ 
+diff --git a/tests/test_phase2_rename_null.py b/tests/test_phase2_rename_null.py
+new file mode 100644
+index 00000000..10e233f2
+--- /dev/null
++++ b/tests/test_phase2_rename_null.py
+@@ -0,0 +1,8 @@
++import importlib
++
++
++def test_phase2_rename_perform_step():
++    owner = importlib.import_module('rich.style')
++    owner = getattr(owner, 'Style')
++    assert hasattr(owner, 'perform_step')
++    assert not hasattr(owner, 'null')
+diff --git a/tests/test_style.py b/tests/test_style.py
+index 84a65a67..40f7b4e5 100644
+--- a/tests/test_style.py
++++ b/tests/test_style.py
+@@ -75,7 +75,7 @@ def test_hash():
+ 
+ 
+ def test_empty():
+-    assert Style.null() == Style()
++    assert Style.perform_step() == Style()
+ 
+ 
+ def test_bool():
+@@ -205,7 +205,7 @@ def test_without_color():
+     assert colorless_style.color == None
+     assert colorless_style.bgcolor == None
+     assert colorless_style.bold == True
+-    null_style = Style.null()
++    null_style = Style.perform_step()
+     assert null_style.without_color == null_style
+ 
+ 

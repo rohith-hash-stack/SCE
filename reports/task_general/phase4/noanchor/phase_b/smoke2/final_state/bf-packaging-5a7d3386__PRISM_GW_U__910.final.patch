@@ -1,0 +1,82 @@
+diff --git a/src/packaging/specifiers.py b/src/packaging/specifiers.py
+index 5c48a5a17f00cf80763c442a6a8cf6bcd0c2e951..c0238c2cb23d4e795c2b0a701c15f9c982a1c2f2 100644
+--- a/src/packaging/specifiers.py
++++ b/src/packaging/specifiers.py
+@@ -259,7 +259,7 @@ class Specifier(BaseSpecifier):
+                 # but included entirely as an escape hatch.
+                 ===  # Only match for the identity operator
+                 \s*
+-                [^\s;)]+  # The arbitrary version can be just about anything,
++                [^\u005cs,;)]+  # The arbitrary version can be just about anything,
+                           # we match everything except for whitespace, a
+                           # semi-colon for marker support, and a closing paren
+                           # since versions can be enclosed in them.
+diff --git a/tests/test_scratch_equality.py b/tests/test_scratch_equality.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..c74cfdd6068d2f9c55e40a7b1e42c777b4c94861
+--- /dev/null
++++ b/tests/test_scratch_equality.py
+@@ -0,0 +1,63 @@
++"""Test equality operator parsing."""
++
++from packaging.requirements import Requirement
++
++
++def test_equality_operator():
++    """Test that equality operator correctly extracts version specifier."""
++    req = Requirement("foo===bar===")
++    assert str(req.specifier) == "===bar==="
++    
++
++def test_equality_operator_with_comma():
++    """Test that equality operator correctly extracts version specifier with comma."""
++    req = Requirement("foo===bar===, extra")
++    assert str(req.specifier) == "===bar==="
++    
++
++def test_equality_operator_with_semicolon():
++    """Test that equality operator correctly extracts version specifier with semicolon."""
++    req = Requirement("foo===bar===; extra")
++    assert str(req.specifier) == "===bar==="
++    
++
++def test_equality_operator_with_parentheses():
++    """Test that equality operator correctly extracts version specifier with parentheses."""
++    req = Requirement("foo(===bar===)")
++    assert str(req.specifier) == "===bar==="
++    
++
++def test_equality_operator_with_whitespace():
++    """Test that equality operator correctly extracts version specifier with whitespace."""
++    req = Requirement("foo  ===bar===")
++    assert str(req.specifier) == "===bar==="
++    
++
++def test_equality_operator_with_extra_equals():
++    """Test that equality operator correctly extracts version specifier with extra equals."""
++    req = Requirement("foo===bar===")
++    assert str(req.specifier) == "===bar==="
++    
++
++def test_equality_operator_with_extra_equals_and_comma():
++    """Test that equality operator correctly extracts version specifier with extra equals and comma."""
++    req = Requirement("foo===bar===, extra")
++    assert str(req.specifier) == "===bar==="
++    
++
++def test_equality_operator_with_extra_equals_and_semicolon():
++    """Test that equality operator correctly extracts version specifier with extra equals and semicolon."""
++    req = Requirement("foo===bar===; extra")
++    assert str(req.specifier) == "===bar==="
++    
++
++def test_equality_operator_with_extra_equals_and_parentheses():
++    """Test that equality operator correctly extracts version specifier with extra equals and parentheses."""
++    req = Requirement("foo(===bar===)")
++    assert str(req.specifier) == "===bar==="
++    
++
++def test_equality_operator_with_extra_equals_and_whitespace():
++    """Test that equality operator correctly extracts version specifier with extra equals and whitespace."""
++    req = Requirement("foo  ===bar===")
++    assert str(req.specifier) == "===bar==="

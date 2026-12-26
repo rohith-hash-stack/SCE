@@ -1,0 +1,199 @@
+diff --git a/pydantic/_internal/_dataclasses.py b/pydantic/_internal/_dataclasses.py
+index 8518f9f84..c3e4cc936 100644
+--- a/pydantic/_internal/_dataclasses.py
++++ b/pydantic/_internal/_dataclasses.py
+@@ -2,7 +2,6 @@
+ 
+ from __future__ import annotations as _annotations
+ 
+-import dataclasses
+ import typing
+ import warnings
+ from functools import partial
+@@ -14,7 +13,7 @@ from pydantic_core import (
+     SchemaValidator,
+     core_schema,
+ )
+-from typing_extensions import TypeGuard
++from typing_extensions import TypeIs
+ 
+ from ..errors import PydanticUndefinedAnnotation
+ from ..plugin._schema_validator import PluggableSchemaValidator, create_schema_validator
+@@ -188,29 +187,11 @@ def complete_dataclass(
+     return True
+ 
+ 
+-def is_builtin_dataclass(_cls: type[Any]) -> TypeGuard[type[StandardDataclass]]:
+-    """Returns True if a class is a stdlib dataclass and *not* a pydantic dataclass.
++def is_stdlib_dataclass(cls: type[Any], /) -> TypeIs[type[StandardDataclass]]:
++    """Returns `True` if the class is a stdlib dataclass and *not* a Pydantic dataclass.
+ 
+-    We check that
+-    - `_cls` is a dataclass
+-    - `_cls` does not inherit from a processed pydantic dataclass (and thus have a `__pydantic_validator__`)
+-    - `_cls` does not have any annotations that are not dataclass fields
+-    e.g.
+-    ```python
+-    import dataclasses
+-
+-    import pydantic.dataclasses
+-
+-    @dataclasses.dataclass
+-    class A:
+-        x: int
+-
+-    @pydantic.dataclasses.dataclass
+-    class B(A):
+-        y: int
+-    ```
+-    In this case, when we first check `B`, we make an extra check and look at the annotations ('y'),
+-    which won't be a superset of all the dataclass fields (only the stdlib fields i.e. 'x')
++    Unlike the stdlib `dataclasses.is_dataclass()` function, this does *not* include subclasses
++    of a dataclass that are themselves not dataclasses.
+ 
+     Args:
+         cls: The class.
+@@ -218,8 +199,4 @@ def is_builtin_dataclass(_cls: type[Any]) -> TypeGuard[type[StandardDataclass]]:
+     Returns:
+         `True` if the class is a stdlib dataclass, `False` otherwise.
+     """
+-    return (
+-        dataclasses.is_dataclass(_cls)
+-        and not hasattr(_cls, '__pydantic_validator__')
+-        and set(_cls.__dataclass_fields__).issuperset(set(getattr(_cls, '__annotations__', {})))
+-    )
++    return '__dataclass_fields__' in cls.__dict__ and not hasattr(cls, '__pydantic_validator__')
+diff --git a/pydantic/dataclasses.py b/pydantic/dataclasses.py
+index cd130666e..6c5fdd45e 100644
+--- a/pydantic/dataclasses.py
++++ b/pydantic/dataclasses.py
+@@ -224,9 +224,9 @@ def dataclass(
+         # since dataclasses.dataclass will set this as the __doc__
+         original_doc = cls.__doc__
+ 
+-        if _pydantic_dataclasses.is_builtin_dataclass(cls):
+-            # Don't preserve the docstring for vanilla dataclasses, as it may include the signature
+-            # This matches v1 behavior, and there was an explicit test for it
++        if _pydantic_dataclasses.is_stdlib_dataclass(cls):
++            # Vanilla dataclasses include a default docstring (representing the class signature),
++            # which we don't want to preserve.
+             original_doc = None
+ 
+             # We don't want to add validation to the existing std lib dataclass, so we will subclass it
+diff --git a/pydantic/json_schema.py b/pydantic/json_schema.py
+index d6dc74aa9..d50510d37 100644
+--- a/pydantic/json_schema.py
++++ b/pydantic/json_schema.py
+@@ -1675,7 +1675,7 @@ class GenerateJsonSchema:
+         Returns:
+             The generated JSON schema.
+         """
+-        from ._internal._dataclasses import is_builtin_dataclass
++        from ._internal._dataclasses import is_stdlib_dataclass
+ 
+         cls = schema['cls']
+         config: ConfigDict = getattr(cls, '__pydantic_config__', cast('ConfigDict', {}))
+@@ -1686,7 +1686,7 @@ class GenerateJsonSchema:
+         self._update_class_schema(json_schema, cls, config)
+ 
+         # Dataclass-specific handling of description
+-        if is_builtin_dataclass(cls):
++        if is_stdlib_dataclass(cls):
+             # vanilla dataclass; don't use cls.__doc__ as it will contain the class signature by default
+             description = None
+         else:
+diff --git a/tests/test_dataclasses.py b/tests/test_dataclasses.py
+index c963ba733..c5456003e 100644
+--- a/tests/test_dataclasses.py
++++ b/tests/test_dataclasses.py
+@@ -1093,7 +1093,9 @@ def test_dataclass_equality_for_field_values(foo_bar_getter):
+     assert foo == bar.c
+ 
+ 
+-def test_issue_2383():
++def test_hash_method_preserved() -> None:
++    """https://github.com/pydantic/pydantic/issues/2383"""
++
+     @dataclasses.dataclass
+     class A:
+         s: str
+@@ -1111,7 +1113,9 @@ def test_issue_2383():
+     assert hash(b.a) == 123
+ 
+ 
+-def test_issue_2398():
++def test_order_preserved() -> None:
++    """https://github.com/pydantic/pydantic/issues/2398"""
++
+     @dataclasses.dataclass(order=True)
+     class DC:
+         num: int = 42
+@@ -1128,7 +1132,9 @@ def test_issue_2398():
+     assert real_dc <= model.dc
+ 
+ 
+-def test_issue_2424():
++def test_default_factory_works_on_subclasses() -> None:
++    """https://github.com/pydantic/pydantic/issues/2424"""
++
+     @dataclasses.dataclass
+     class Base:
+         x: str
+@@ -1147,7 +1153,23 @@ def test_issue_2424():
+     assert ValidatedThing(x='hi').y == ''
+ 
+ 
+-def test_issue_2541():
++def test_override_default_stdlib_dataclass() -> None:
++    """https://github.com/pydantic/pydantic/issues/11816"""
++
++    @dataclasses.dataclass
++    class Test:
++        value: int = 1
++
++    @pydantic.dataclasses.dataclass
++    class Sub(Test):
++        value: int = 2
++
++    assert Sub().value == 2
++
++
++def test_frozen_preserved_on_model_field() -> None:
++    """https://github.com/pydantic/pydantic/issues/2541"""
++
+     @dataclasses.dataclass(frozen=True)
+     class Infos:
+         id: int
+@@ -1272,7 +1294,9 @@ def test_json_schema_with_computed_field():
+     }
+ 
+ 
+-def test_issue_2594():
++def test_supports_stdlib_dataclass_without_annotations() -> None:
++    """https://github.com/pydantic/pydantic/issues/2594"""
++
+     @dataclasses.dataclass
+     class Empty:
+         pass
+@@ -1318,8 +1342,8 @@ def test_schema_description_set():
+     assert model_json_schema(A)['description'] == 'my description'
+ 
+ 
+-def test_issue_3011():
+-    """Validation of a subclass of a dataclass"""
++def test_subclass_of_a_dataclass_supported() -> None:
++    """https://github.com/pydantic/pydantic/issues/3011"""
+ 
+     @dataclasses.dataclass
+     class A:
+@@ -1337,7 +1361,9 @@ def test_issue_3011():
+     assert c.thing.thing_a == 'Thing A'
+ 
+ 
+-def test_issue_3162():
++def test_dataclass_referenced_twice() -> None:
++    """https://github.com/pydantic/pydantic/issues/3162"""
++
+     @dataclasses.dataclass
+     class User:
+         id: int

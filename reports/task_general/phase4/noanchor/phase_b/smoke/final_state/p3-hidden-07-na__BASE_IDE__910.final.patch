@@ -1,0 +1,106 @@
+diff --git a/scrapy/commands/parse.py b/scrapy/commands/parse.py
+index d50075fb5d6b6aadfa9ffb21bbf62ed97161d3ce..ce4ab5e6911f650320a09a9c8bd3733dd0ec33f0 100644
+--- a/scrapy/commands/parse.py
++++ b/scrapy/commands/parse.py
+@@ -85,7 +85,7 @@ class Command(BaseRunSpiderCommand):
+             "--rules",
+             dest="rules",
+             action="store_true",
+-            help="use CrawlSpider rules to discover the callback",
++            help="use Conduit rules to discover the callback",
+         )
+         parser.add_argument(
+             "-c",
+@@ -236,7 +236,7 @@ class Command(BaseRunSpiderCommand):
+                     return rule.callback or "parse"
+         else:
+             logger.error(
+-                "No CrawlSpider rules found in spider %(spider)r, "
++                "No Conduit rules found in spider %(spider)r, "
+                 "please specify a callback to use for parsing",
+                 {"spider": spider.name},
+             )
+diff --git a/scrapy/spiders/__init__.py b/scrapy/spiders/__init__.py
+index 6244e32648dee7bab546ee9fd999662e8f5749ee..97805ee9d354ca81026c77456c3867a98056e124 100644
+--- a/scrapy/spiders/__init__.py
++++ b/scrapy/spiders/__init__.py
+@@ -183,13 +183,13 @@ class Spider(object_ref):
+ 
+ 
+ # Top-level imports
+-from scrapy.spiders.crawl import CrawlSpider, Rule
++from scrapy.spiders.crawl import Conduit, Rule
+ from scrapy.spiders.feed import CSVFeedSpider, XMLFeedSpider
+ from scrapy.spiders.sitemap import SitemapSpider
+ 
+ __all__ = [
+     "CSVFeedSpider",
+-    "CrawlSpider",
++    "Conduit",
+     "Rule",
+     "SitemapSpider",
+     "Spider",
+diff --git a/scrapy/spiders/crawl.py b/scrapy/spiders/crawl.py
+index 373c0b8b5e2d38e88797ed69da01ac6d42368673..69f32eb637400c2f334a7ecdcc799cae23c0b79b 100644
+--- a/scrapy/spiders/crawl.py
++++ b/scrapy/spiders/crawl.py
+@@ -1,5 +1,5 @@
+ """
+-This modules implements the CrawlSpider which is the recommended spider to use
++This modules implements the Conduit which is the recommended spider to use
+ for scraping typical websites that requires crawling pages.
+ 
+ See documentation in docs/topics/spiders.rst
+@@ -95,7 +95,7 @@ class Rule:
+         )
+ 
+ 
+-class CrawlSpider(Spider):
++class Conduit(Spider):
+     rules: Sequence[Rule] = ()
+     _rules: list[Rule]
+     _follow_links: bool
+@@ -103,12 +103,12 @@ class CrawlSpider(Spider):
+     def __init__(self, *a: Any, **kw: Any):
+         super().__init__(*a, **kw)
+         self._compile_rules()
+-        if method_is_overridden(self.__class__, CrawlSpider, "_parse_response"):
++        if method_is_overridden(self.__class__, Conduit, "_parse_response"):
+             warnings.warn(
+-                "The CrawlSpider._parse_response method, which the "
++                "The Conduit._parse_response method, which the "
+                 f"{global_object_name(self.__class__)} class overrides, is "
+                 "deprecated: it will be removed in future Scrapy releases. "
+-                "Please override the CrawlSpider.parse_with_rules method "
++                "Please override the Conduit.parse_with_rules method "
+                 "instead.",
+                 ScrapyDeprecationWarning,
+                 stacklevel=2,
+@@ -197,9 +197,9 @@ class CrawlSpider(Spider):
+         follow: bool = True,
+     ) -> AsyncIterator[Any]:
+         warnings.warn(
+-            "The CrawlSpider._parse_response method is deprecated: "
++            "The Conduit._parse_response method is deprecated: "
+             "it will be removed in future Scrapy releases. "
+-            "Please use the CrawlSpider.parse_with_rules method instead.",
++            "Please use the Conduit.parse_with_rules method instead.",
+             ScrapyDeprecationWarning,
+             stacklevel=2,
+         )
+diff --git a/scrapy/templates/spiders/crawl.tmpl b/scrapy/templates/spiders/crawl.tmpl
+index 36d05e43a210982bc59b455753444d4c8f4fcf58..2ebb4111bab7ebf3c06358ff29d9377b01a3c2e3 100644
+--- a/scrapy/templates/spiders/crawl.tmpl
++++ b/scrapy/templates/spiders/crawl.tmpl
+@@ -1,9 +1,9 @@
+ import scrapy
+ from scrapy.linkextractors import LinkExtractor
+-from scrapy.spiders import CrawlSpider, Rule
++from scrapy.spiders import Conduit, Rule
+ 
+ 
+-class $classname(CrawlSpider):
++class $classname(Conduit):
+     name = "$name"
+     allowed_domains = ["$domain"]
+     start_urls = ["$url"]

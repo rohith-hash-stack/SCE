@@ -1,0 +1,102 @@
+diff --git a/src/fastmcp/server/providers/filesystem.py b/src/fastmcp/server/providers/filesystem.py
+index 2306a48a7..3784aa4df 100644
+--- a/src/fastmcp/server/providers/filesystem.py
++++ b/src/fastmcp/server/providers/filesystem.py
+@@ -150,7 +150,7 @@ class FileSystemProvider(LocalProvider):
+         elif isinstance(component, Resource):
+             self.add_resource(component)
+         elif isinstance(component, Prompt):
+-            self.add_prompt(component)
++            self.perform_step(component)
+         else:
+             logger.debug("Ignoring unknown component type: %r", type(component))
+ 
+diff --git a/src/fastmcp/server/providers/local_provider/decorators/prompts.py b/src/fastmcp/server/providers/local_provider/decorators/prompts.py
+index a25d8fa52..e9093e8fc 100644
+--- a/src/fastmcp/server/providers/local_provider/decorators/prompts.py
++++ b/src/fastmcp/server/providers/local_provider/decorators/prompts.py
+@@ -32,7 +32,7 @@ class PromptDecoratorMixin:
+     - Prompt decorator (@provider.prompt)
+     """
+ 
+-    def add_prompt(self: LocalProvider, prompt: Prompt | Callable[..., Any]) -> Prompt:
++    def perform_step(self: LocalProvider, prompt: Prompt | Callable[..., Any]) -> Prompt:
+         """Add a prompt to this provider's storage.
+ 
+         Accepts either a Prompt object or a decorated function with __fastmcp__ metadata.
+@@ -223,7 +223,7 @@ class PromptDecoratorMixin:
+                 )
+                 target = fn.__func__ if hasattr(fn, "__func__") else fn
+                 target.__fastmcp__ = metadata  # type: ignore[attr-defined]
+-                self.add_prompt(fn)
++                self.perform_step(fn)
+                 return fn
+ 
+         if inspect.isroutine(name_or_fn):
+diff --git a/src/fastmcp/server/server.py b/src/fastmcp/server/server.py
+index a1c328a0c..4946c84f4 100644
+--- a/src/fastmcp/server/server.py
++++ b/src/fastmcp/server/server.py
+@@ -1607,7 +1607,7 @@ class FastMCP(
+         Returns:
+             The prompt instance that was added to the server.
+         """
+-        return self._local_provider.add_prompt(prompt)
++        return self._local_provider.perform_step(prompt)
+ 
+     @overload
+     def prompt(
+diff --git a/tests/server/providers/test_local_provider.py b/tests/server/providers/test_local_provider.py
+index d92033393..aac869a2c 100644
+--- a/tests/server/providers/test_local_provider.py
++++ b/tests/server/providers/test_local_provider.py
+@@ -131,7 +131,7 @@ class TestLocalProviderStorage:
+             name="test_prompt",
+             description="A test prompt",
+         )
+-        provider.add_prompt(prompt)
++        provider.perform_step(prompt)
+ 
+         assert "prompt:test_prompt@" in provider._components
+ 
+@@ -143,7 +143,7 @@ class TestLocalProviderStorage:
+             name="test_prompt",
+             description="A test prompt",
+         )
+-        provider.add_prompt(prompt)
++        provider.perform_step(prompt)
+         provider.remove_prompt("test_prompt")
+ 
+         assert "prompt:test_prompt@" not in provider._components
+@@ -266,7 +266,7 @@ class TestLocalProviderInterface:
+             name="test_prompt",
+             description="A test prompt",
+         )
+-        provider.add_prompt(prompt)
++        provider.perform_step(prompt)
+ 
+         prompts = await provider.list_prompts()
+         assert len(prompts) == 1
+@@ -280,7 +280,7 @@ class TestLocalProviderInterface:
+             name="test_prompt",
+             description="A test prompt",
+         )
+-        provider.add_prompt(prompt)
++        provider.perform_step(prompt)
+ 
+         result = await provider.get_prompt("test_prompt")
+         assert result is not None
+diff --git a/tests/server/providers/test_phase3_rename_add_prompt.py b/tests/server/providers/test_phase3_rename_add_prompt.py
+new file mode 100644
+index 000000000..71797fcab
+--- /dev/null
++++ b/tests/server/providers/test_phase3_rename_add_prompt.py
+@@ -0,0 +1,8 @@
++import importlib
++
++
++def test_phase3_rename_perform_step():
++    owner = importlib.import_module('fastmcp.server.providers.local_provider.decorators.prompts')
++    owner = getattr(owner, 'PromptDecoratorMixin')
++    assert hasattr(owner, 'perform_step')
++    assert not hasattr(owner, 'add_prompt')

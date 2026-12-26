@@ -1,0 +1,39 @@
+# bd-signature-05__PRISM_GW_M__802, turn 1, prism_change_context {"symbol": "cattrs._compat.is_generic"}, 1299 tokens (output)
+# Change context: `src.cattrs._compat.is_generic` (function, src/cattrs/_compat.py:408-416)
+Contract:
+  408	def is_generic(type) -> bool:
+Code (lines 409-416, after the header above):
+409	    """Whether `type` is a generic type."""
+410	    # Inheriting from protocol will inject `Generic` into the MRO
+411	    # without `__orig_bases__`.
+412	    return (
+413	        isinstance(type, (_GenericAlias, GenericAlias))
+414	        or (is_subclass(type, Generic) and hasattr(type, "__orig_bases__"))
+415	        or type.__class__ is Union  # On 3.14, unions are no longer typing._GenericAlias
+416	    )
+Needs from its module (what a copy elsewhere must import): imports `Generic` (from typing import ( Annotated, Any, Deque, Dict, Final, FrozenSet, Ge), `GenericAlias` (from types import GenericAlias), `Union` (from typing import ( Annotated, Any, Deque, Dict, Final, FrozenSet, Ge), `_GenericAlias` (from typing import ( Annotated, Any, Deque, Dict, Final, FrozenSet, Ge); module names `is_subclass` (defined at line 184)
+Used by: 13 caller(s) and 7 other use(s) (imports, type use, values):
+  - `src.cattrs._compat.is_generic_attrs` (src/cattrs/_compat.py:436): uses the result in an expression; passes 1 positional argument
+  - `src.cattrs._generics.deep_copy_with` (src/cattrs/_generics.py:25): uses the result in an expression; passes 1 positional argument
+  - `src.cattrs.converters.Converter.gen_structure_attrs_fromdict` (src/cattrs/converters.py:1391): uses the result in an expression; passes 1 positional argument
+  - `src.cattrs.gen._generics.generate_mapping` (src/cattrs/gen/_generics.py:53): branches on the result: `is_generic(cl)`; passes 1 positional argument
+  - `src.cattrs.gen.make_dict_structure_fn` (src/cattrs/gen/__init__.py:811): branches on the result: `is_generic(cl)`; passes 1 positional argument; branches on the result: `is_generic(base) and not str(base).startswith("typing.Generic")`
+  - `src.cattrs.gen.make_dict_structure_fn_from_attrs` (src/cattrs/gen/__init__.py:447): branches on the result: `is_generic(t) and not is_bare(t) and not is_annotated(t)`; passes 1 positional argument
+  - `src.cattrs.gen.make_dict_unstructure_fn` (src/cattrs/gen/__init__.py:299): branches on the result: `is_generic(cl)`; passes 1 positional argument
+  - `src.cattrs.gen.make_dict_unstructure_fn_from_attrs` (src/cattrs/gen/__init__.py:162): branches on the result: `is_generic(t) and not is_bare(t) and not is_annotated(t)`; passes 1 positional argument
+  - `src.cattrs.gen.typeddicts._is_extensions_typeddict` (src/cattrs/gen/typeddicts.py:569): uses the result in an expression; passes 1 positional argument
+  - `src.cattrs.gen.typeddicts.make_dict_structure_fn` (src/cattrs/gen/typeddicts.py:267): branches on the result: `is_generic(cl)`; passes 1 positional argument; branches on the result: `is_generic(base) and not str(base).startswith("typing.Generic")`; branches on the result: `is_generic(t
+  - `src.cattrs.gen.typeddicts.make_dict_unstructure_fn` (src/cattrs/gen/typeddicts.py:67): branches on the result: `is_generic(cl)`; passes 1 positional argument; branches on the result: `is_generic(base) and not str(base).startswith("typing.Generic")`; branches on the result: `is_generic(t
+  - `src.cattrs.typealiases.type_alias_structure_factory` (src/cattrs/typealiases.py:46): branches on the result: `is_generic(type)`; passes 1 positional argument
+  - `tests.test_typeddicts.get_annot` (tests/test_typeddicts.py:57) [test]: branches on the result: `is_generic(t)`; passes 1 positional argument
+  - import in `src.cattrs._generics` (src/cattrs/_generics.py:7)
+  - import in `src.cattrs.converters` (src/cattrs/converters.py:47)
+  - import in `src.cattrs.gen` (src/cattrs/gen/__init__.py:19)
+  - import in `src.cattrs.gen._generics` (src/cattrs/gen/_generics.py:5)
+  - import in `src.cattrs.gen.typeddicts` (src/cattrs/gen/typeddicts.py:18)
+  - import in `src.cattrs.typealiases` (src/cattrs/typealiases.py:8)
+  - import in `tests.test_typeddicts` (tests/test_typeddicts.py:14)
+Impact: 101 transitive caller(s) (1 hop: 13, 2 hops: 67, 3 hops: 5, 4 hops: 16); tests that reach it: 76.
+Every place to change, each as an editable statement: prism_find_references("src.cattrs._compat.is_generic").
+
+PRISM gateway: this task changes 25 place(s) in 8 file(s) for `src.cattrs._compat.is_generic`. prism_find_references("src.cattrs._compat.is_generic") lists every one of its uses, each at its line.

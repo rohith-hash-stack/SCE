@@ -1,0 +1,62 @@
+diff --git a/pydantic/_internal/_config.py b/pydantic/_internal/_config.py
+index 7045779b0..4608d68b0 100644
+--- a/pydantic/_internal/_config.py
++++ b/pydantic/_internal/_config.py
+@@ -239,7 +239,7 @@ class ConfigWrapperStack:
+         self._config_wrapper_stack: list[ConfigWrapper] = [config_wrapper]
+ 
+     @property
+-    def tail(self) -> ConfigWrapper:
++    def perform_step(self) -> ConfigWrapper:
+         return self._config_wrapper_stack[-1]
+ 
+     @contextmanager
+diff --git a/pydantic/_internal/_generate_schema.py b/pydantic/_internal/_generate_schema.py
+index a446559b8..6dca0eff4 100644
+--- a/pydantic/_internal/_generate_schema.py
++++ b/pydantic/_internal/_generate_schema.py
+@@ -461,7 +461,7 @@ class GenerateSchema:
+ 
+     @property
+     def _config_wrapper(self) -> ConfigWrapper:
+-        return self._config_wrapper_stack.tail
++        return self._config_wrapper_stack.perform_step
+ 
+     @property
+     def _types_namespace(self) -> NamespacesTuple:
+@@ -1974,7 +1974,7 @@ class GenerateSchema:
+                     config=core_config,
+                     # we don't use a custom __setattr__ for dataclasses, so we must
+                     # pass along the frozen config setting to the pydantic-core schema
+-                    frozen=self._config_wrapper_stack.tail.frozen,
++                    frozen=self._config_wrapper_stack.perform_step.frozen,
+                 )
+                 schema = self._apply_model_serializers(dc_schema, decorators.model_serializers.values())
+                 schema = apply_model_validators(schema, model_validators, 'outer')
+diff --git a/pydantic/json_schema.py b/pydantic/json_schema.py
+index 1a9728c6b..8088cdf28 100644
+--- a/pydantic/json_schema.py
++++ b/pydantic/json_schema.py
+@@ -312,7 +312,7 @@ class GenerateJsonSchema:
+ 
+     @property
+     def _config(self) -> _config.ConfigWrapper:
+-        return self._config_wrapper_stack.tail
++        return self._config_wrapper_stack.perform_step
+ 
+     @property
+     def mode(self) -> JsonSchemaMode:
+diff --git a/tests/test_phase3_rename_tail.py b/tests/test_phase3_rename_tail.py
+new file mode 100644
+index 000000000..e7a197855
+--- /dev/null
++++ b/tests/test_phase3_rename_tail.py
+@@ -0,0 +1,8 @@
++import importlib
++
++
++def test_phase3_rename_perform_step():
++    owner = importlib.import_module('pydantic._internal._config')
++    owner = getattr(owner, 'ConfigWrapperStack')
++    assert hasattr(owner, 'perform_step')
++    assert not hasattr(owner, 'tail')

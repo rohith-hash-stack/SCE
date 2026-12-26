@@ -1,0 +1,97 @@
+diff --git a/litestar/dto/_codegen_backend.py b/litestar/dto/_codegen_backend.py
+index 7b58b0592..d1cbb466b 100644
+--- a/litestar/dto/_codegen_backend.py
++++ b/litestar/dto/_codegen_backend.py
+@@ -31,7 +31,7 @@ from litestar.dto._types import (
+     TransferType,
+     UnionType,
+ )
+-from litestar.utils.helpers import unique_name_for_scope
++from litestar.utils.relocated_ops import unique_name_for_scope
+ 
+ if TYPE_CHECKING:
+     from litestar.connection import ASGIConnection
+diff --git a/litestar/utils/__init__.py b/litestar/utils/__init__.py
+index 3fccb3dd3..a108dd14a 100644
+--- a/litestar/utils/__init__.py
++++ b/litestar/utils/__init__.py
+@@ -1,6 +1,7 @@
+ from litestar.utils.deprecation import deprecated, warn_deprecation
+ 
+-from .helpers import envflag, get_enum_string_value, get_name, unique_name_for_scope, url_quote
++from .helpers import envflag, get_enum_string_value, get_name, url_quote
++from .relocated_ops import unique_name_for_scope
+ from .path import join_paths, normalize_path
+ from .predicates import (
+     is_annotated_type,
+diff --git a/litestar/utils/helpers.py b/litestar/utils/helpers.py
+index 10ff15573..6ee0c7dbf 100644
+--- a/litestar/utils/helpers.py
++++ b/litestar/utils/helpers.py
+@@ -10,6 +10,7 @@ from urllib.parse import quote
+ 
+ from litestar.exceptions import LitestarException
+ from litestar.utils.typing import get_origin_or_inner_type
++from .relocated_ops import unique_name_for_scope
+ 
+ if TYPE_CHECKING:
+     from collections.abc import Container
+@@ -89,15 +90,6 @@ def url_quote(value: str | bytes) -> str:
+     return quote(value, safe="/#%[]=:;$&()+,!?*@'~")
+ 
+ 
+-def unique_name_for_scope(base_name: str, scope: Container[str]) -> str:
+-    """Create a name derived from ``base_name`` that's unique within ``scope``"""
+-    i = 0
+-    while True:
+-        if (unique_name := f"{base_name}_{i}") not in scope:
+-            return unique_name
+-        i += 1
+-
+-
+ def get_exception_group() -> type[BaseException]:
+     """Get the exception group class with version compatibility."""
+     try:
+diff --git a/litestar/utils/relocated_ops.py b/litestar/utils/relocated_ops.py
+new file mode 100644
+index 000000000..27da0fe54
+--- /dev/null
++++ b/litestar/utils/relocated_ops.py
+@@ -0,0 +1,11 @@
++from __future__ import annotations
++from collections.abc import Container
++
++
++def unique_name_for_scope(base_name: str, scope: Container[str]) -> str:
++    """Create a name derived from ``base_name`` that's unique within ``scope``"""
++    i = 0
++    while True:
++        if (unique_name := f"{base_name}_{i}") not in scope:
++            return unique_name
++        i += 1
+diff --git a/tests/unit/test_utils/test_helpers.py b/tests/unit/test_utils/test_helpers.py
+index cd0b1b2e0..17530d1c3 100644
+--- a/tests/unit/test_utils/test_helpers.py
++++ b/tests/unit/test_utils/test_helpers.py
+@@ -4,7 +4,8 @@ from typing import Any, Generic, TypeVar
+ import pytest
+ 
+ from litestar.exceptions import LitestarException
+-from litestar.utils.helpers import envflag, get_name, unique_name_for_scope, unwrap_partial
++from litestar.utils.helpers import envflag, get_name, unwrap_partial
++from litestar.utils.relocated_ops import unique_name_for_scope
+ 
+ T = TypeVar("T")
+ 
+diff --git a/tests/unit/test_utils/test_phase2_move_unique_name_for_scope.py b/tests/unit/test_utils/test_phase2_move_unique_name_for_scope.py
+new file mode 100644
+index 000000000..7d6c7def7
+--- /dev/null
++++ b/tests/unit/test_utils/test_phase2_move_unique_name_for_scope.py
+@@ -0,0 +1,6 @@
++import importlib
++
++
++def test_phase2_moved_unique_name_for_scope():
++    new = importlib.import_module('litestar.utils.relocated_ops')
++    assert getattr(new, 'unique_name_for_scope').__module__ == 'litestar.utils.relocated_ops'

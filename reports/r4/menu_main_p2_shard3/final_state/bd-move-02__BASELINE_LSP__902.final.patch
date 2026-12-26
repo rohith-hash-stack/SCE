@@ -1,0 +1,176 @@
+diff --git a/src/cattrs/cols.py b/src/cattrs/cols.py
+index bd1e9631e82dd93d6ceec2fedf1fabdc4959b5dc..10b850f43170d2c4ee78601ba8a2a354bbb10ca1 100644
+--- a/src/cattrs/cols.py
++++ b/src/cattrs/cols.py
+@@ -49,7 +49,7 @@ __all__ = [
+     "is_frozenset",
+     "is_mapping",
+     "is_mutable_sequence",
+-    "is_namedtuple",
++
+     "is_sequence",
+     "is_set",
+     "iterable_unstructure_factory",
+@@ -73,15 +73,7 @@ def is_abstract_set(type) -> bool:
+     return type is AbcSet or (getattr(type, "__origin__", None) is AbcSet)
+ 
+ 
+-def is_namedtuple(type: Any) -> bool:
+-    """A predicate function for named tuples."""
+ 
+-    if is_subclass(type, tuple):
+-        for cl in type.mro():
+-            orig_bases = cl.__dict__.get("__orig_bases__", ())
+-            if NamedTuple in orig_bases:
+-                return True
+-    return False
+ 
+ 
+ def _is_passthrough(type: type[tuple], converter: BaseConverter) -> bool:
+diff --git a/src/cattrs/cols_is_namedtuple.py b/src/cattrs/cols_is_namedtuple.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..eae39196348c19c37e971f41b469bd61962e784b
+--- /dev/null
++++ b/src/cattrs/cols_is_namedtuple.py
+@@ -0,0 +1,16 @@
++"""Namedtuple predicate."""
++from typing import Any
++
++from cattrs._compat import is_subclass
++from .typing import NamedTuple
++
++
++def is_namedtuple(type: Any) -> bool:
++    """A predicate function for named tuples."""
++
++    if is_subclass(type, tuple):
++        for cl in type.mro():
++            orig_bases = cl.__dict__.get("__orig_bases__", ())
++            if NamedTuple in orig_bases:
++                return True
++    return False
+\ No newline at end of file
+diff --git a/src/cattrs/converters.py b/src/cattrs/converters.py
+index 70c19b449fe1b2e3c0f0b43f3b73c21fbbe31e48..47cc63dc54da8a25d6b588a0cfaddd8de62b9bc2 100644
+--- a/src/cattrs/converters.py
++++ b/src/cattrs/converters.py
+@@ -65,7 +65,6 @@ from .cols import (
+     homogenous_tuple_structure_factory,
+     is_abstract_set,
+     is_defaultdict,
+-    is_namedtuple,
+     is_sequence,
+     iterable_unstructure_factory,
+     list_structure_factory,
+@@ -74,6 +73,7 @@ from .cols import (
+     namedtuple_structure_factory,
+     namedtuple_unstructure_factory,
+ )
++from .cols_is_namedtuple import is_namedtuple
+ from .disambiguators import create_default_dis_func, is_supported_union
+ from .dispatch import (
+     HookFactory,
+diff --git a/src/cattrs/preconf/msgspec.py b/src/cattrs/preconf/msgspec.py
+index 0623fda619746a7da46affe9f9410d492e5939a7..6b8d25e9c60568303b1392df8c8cb662fb896d9d 100644
+--- a/src/cattrs/preconf/msgspec.py
++++ b/src/cattrs/preconf/msgspec.py
+@@ -27,7 +27,7 @@ from .._compat import (
+     is_sequence,
+     is_subclass,
+ )
+-from ..cols import is_namedtuple
++from ..cols_is_namedtuple import is_namedtuple
+ from ..converters import BaseConverter, Converter
+ from ..dispatch import UnstructureHook
+ from ..fns import identity
+diff --git a/src/cattrs/preconf/orjson.py b/src/cattrs/preconf/orjson.py
+index 27b0bc4a6d62dcdfbf424bd4523acd2adafb4148..ba8300509b096b64768c34af08c55c043843f30b 100644
+--- a/src/cattrs/preconf/orjson.py
++++ b/src/cattrs/preconf/orjson.py
+@@ -11,7 +11,8 @@ from orjson import dumps, loads
+ from typing_extensions import TypeForm
+ 
+ from .._compat import is_subclass
+-from ..cols import is_mapping, is_namedtuple, namedtuple_unstructure_factory
++from ..cols import is_mapping, namedtuple_unstructure_factory
++from ..cols_is_namedtuple import is_namedtuple
+ from ..converters import Converter
+ from ..fns import identity
+ from ..literals import is_literal_containing_enums
+diff --git a/src/cattrs/preconf/pyyaml.py b/src/cattrs/preconf/pyyaml.py
+index 9d8f76ec8ff67ef2946e6f2452cab26ac3c67bf8..7af91f683e45699f7679d2bb9ba5b81ebb4769ed 100644
+--- a/src/cattrs/preconf/pyyaml.py
++++ b/src/cattrs/preconf/pyyaml.py
+@@ -8,7 +8,7 @@ from typing_extensions import TypeForm
+ from yaml import safe_dump, safe_load
+ 
+ from .._compat import FrozenSetSubscriptable
+-from ..cols import is_namedtuple, namedtuple_unstructure_factory
++from ..cols_is_namedtuple import is_namedtuple, namedtuple_unstructure_factory
+ from ..converters import BaseConverter, Converter
+ from ..strategies import configure_union_passthrough
+ from . import validate_datetime, wrap
+diff --git a/tests/test_annotated_overrides.py b/tests/test_annotated_overrides.py
+index eb537e9a753f3cdd6b6651b68829e0f51c9003dc..17c8e7c0d4d4d2986b6ebf91afd7d07410566de3 100644
+--- a/tests/test_annotated_overrides.py
++++ b/tests/test_annotated_overrides.py
+@@ -5,8 +5,8 @@ from attrs import define
+ 
+ from cattrs import Converter
+ from cattrs._compat import NotRequired
++from cattrs.cols_is_namedtuple import is_namedtuple
+ from cattrs.cols import (
+-    is_namedtuple,
+     namedtuple_dict_structure_factory,
+     namedtuple_dict_unstructure_factory,
+ )
+diff --git a/tests/test_cols.py b/tests/test_cols.py
+index 3e53236790639be9289231d37b0006f6cefea938..bd5c0a66913740374cb8661cebd5421deef55bb7 100644
+--- a/tests/test_cols.py
++++ b/tests/test_cols.py
+@@ -7,6 +7,7 @@ from immutables import Map
+ 
+ from cattrs import BaseConverter, Converter
+ from cattrs._compat import FrozenSet
++from cattrs.cols_is_namedtuple import is_namedtuple
+ from cattrs.cols import (
+     is_abstract_set,
+     is_any_set,
+diff --git a/tests/test_self.py b/tests/test_self.py
+index 5ca4812a1ae7d58b9f7cef5700c395ee37c4bcc4..5ce41f20eeb243c7c33182b5c6f46726f8d24b1f 100644
+--- a/tests/test_self.py
++++ b/tests/test_self.py
+@@ -7,6 +7,7 @@ from attrs import define
+ from typing_extensions import Self
+ 
+ from cattrs import Converter
++from cattrs.cols_is_namedtuple import is_namedtuple
+ from cattrs.cols import (
+     namedtuple_dict_structure_factory,
+     namedtuple_dict_unstructure_factory,
+diff --git a/tests/test_tuples.py b/tests/test_tuples.py
+index fcd573067dba8c2832d8eb1f28539ea4dfebe431..55b6b4b62c78b40322e22f946c1b57ce4bf82627 100644
+--- a/tests/test_tuples.py
++++ b/tests/test_tuples.py
+@@ -6,8 +6,8 @@ from attrs import Factory, define
+ from pytest import raises
+ 
+ from cattrs import Converter
++from cattrs.cols_is_namedtuple import is_namedtuple
+ from cattrs.cols import (
+-    is_namedtuple,
+     namedtuple_dict_structure_factory,
+     namedtuple_dict_unstructure_factory,
+ )
+diff --git a/tests/test_tuples_563.py b/tests/test_tuples_563.py
+index ef41a78f0694b1821f3325c1085c0b537c202edf..140ae265ece6eafde5d3ffde3f06a6677abc66c0 100644
+--- a/tests/test_tuples_563.py
++++ b/tests/test_tuples_563.py
+@@ -5,6 +5,7 @@ from __future__ import annotations
+ from typing import NamedTuple
+ 
+ from cattrs import Converter
++from cattrs.cols_is_namedtuple import is_namedtuple
+ from cattrs.cols import (
+     namedtuple_dict_structure_factory,
+     namedtuple_dict_unstructure_factory,

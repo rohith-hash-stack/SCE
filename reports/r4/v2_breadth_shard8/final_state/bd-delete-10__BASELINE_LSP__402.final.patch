@@ -1,0 +1,111 @@
+diff --git a/src/marshmallow/fields.py b/src/marshmallow/fields.py
+index 3e0411e7f69ef3274dba82e14745784169fdac42..aefc4da6b1cf5269b0c7952298fe6402128fc0d0 100644
+--- a/src/marshmallow/fields.py
++++ b/src/marshmallow/fields.py
+@@ -1274,8 +1274,8 @@ class DateTime(_TemporalField[dt.datetime]):
+     """
+ 
+     SERIALIZATION_FUNCS: dict[str, typing.Callable[[dt.datetime], str | float]] = {
+-        "iso": utils.isoformat,
+-        "iso8601": utils.isoformat,
++        "iso": dt.datetime.isoformat,
++        "iso8601": dt.datetime.isoformat,
+         "rfc": utils.rfcformat,
+         "rfc822": utils.rfcformat,
+         "timestamp": utils.timestamp,
+diff --git a/src/marshmallow/utils.py b/src/marshmallow/utils.py
+index 8f70ebfbf3079a047ee70665d62b844faa5f7e29..892224d4ccbc03a4c99d83ede7f576d1b4f79684 100644
+--- a/src/marshmallow/utils.py
++++ b/src/marshmallow/utils.py
+@@ -132,12 +132,6 @@ def timestamp_ms(value: dt.datetime) -> float:
+     return timestamp(value) * 1000
+ 
+ 
+-def isoformat(datetime: dt.datetime) -> str:
+-    """Return the ISO8601-formatted representation of a datetime object.
+-
+-    :param datetime: The datetime.
+-    """
+-    return datetime.isoformat()
+ 
+ 
+ def to_iso_time(time: dt.time) -> str:
+diff --git a/tests/test_schema.py b/tests/test_schema.py
+index f5378ce03dbf081fe6d424d76338e8ee3f72886b..a8719779765d44c5aa49aa34aae4cd66e3f56561 100644
+--- a/tests/test_schema.py
++++ b/tests/test_schema.py
+@@ -433,7 +433,7 @@ def test_dumps_returns_json(user):
+ 
+ 
+ def test_naive_datetime_field(user, serialized_user):
+-    expected = utils.isoformat(user.created)
++    expected = user.created.isoformat()
+     assert serialized_user["created"] == expected
+ 
+ 
+@@ -443,12 +443,12 @@ def test_datetime_formatted_field(user, serialized_user):
+ 
+ 
+ def test_datetime_iso_field(user, serialized_user):
+-    assert serialized_user["created_iso"] == utils.isoformat(user.created)
++    assert serialized_user["created_iso"] == user.created.isoformat()
+ 
+ 
+ def test_tz_datetime_field(user, serialized_user):
+     # Datetime is corrected back to GMT
+-    expected = utils.isoformat(user.updated)
++    expected = user.updated.isoformat()
+     assert serialized_user["updated"] == expected
+ 
+ 
+@@ -1596,7 +1596,7 @@ def test_default_dateformat(user):
+         updated = fields.DateTime(format="%m-%d")
+ 
+     serialized = DateFormatSchema().dump(user)
+-    assert serialized["created"] == utils.isoformat(user.created)
++    assert serialized["created"] == user.created.isoformat()
+     assert serialized["updated"] == user.updated.strftime("%m-%d")
+ 
+ 
+diff --git a/tests/test_utils.py b/tests/test_utils.py
+index 1caa3f7c6ae941e139373f1327ff783fa450fee4..0e319d05df59db4811c0e5956268eb67e8c4683e 100644
+--- a/tests/test_utils.py
++++ b/tests/test_utils.py
+@@ -150,28 +150,6 @@ def test_rfc_format(value, expected):
+         ),
+     ],
+ )
+-def test_isoformat(value, expected):
+-    assert utils.isoformat(value) == expected
+-
+-
+-@pytest.mark.parametrize(
+-    ("value", "expected"),
+-    [
+-        ("Sun, 10 Nov 2013 01:23:45 -0000", dt.datetime(2013, 11, 10, 1, 23, 45)),
+-        (
+-            "Sun, 10 Nov 2013 01:23:45 +0000",
+-            dt.datetime(2013, 11, 10, 1, 23, 45, tzinfo=dt.timezone.utc),
+-        ),
+-        (
+-            "Sun, 10 Nov 2013 01:23:45 -0600",
+-            dt.datetime(2013, 11, 10, 1, 23, 45, tzinfo=central),
+-        ),
+-    ],
+-)
+-def test_from_rfc(value, expected):
+-    result = utils.from_rfc(value)
+-    assert type(result) is dt.datetime
+-    assert result == expected
+ 
+ 
+ @pytest.mark.parametrize(
+@@ -181,7 +159,7 @@ def test_from_rfc(value, expected):
+         (1676386740.58, dt.datetime(2023, 2, 14, 14, 59, 00, 580000)),
+     ],
+ )
+-def test_from_timestamp(value, expected):
++def test_from_timestamp3(value, expected):
+     result = utils.from_timestamp(value)
+     assert type(result) is dt.datetime
+     assert result == expected

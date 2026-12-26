@@ -1,0 +1,145 @@
+{
+ "id": "bd-move-05",
+ "family": "move",
+ "repo": "rich",
+ "language": "python",
+ "commit": "9d8f9a372cc5916fd4781fec207ced7ddac2f08f",
+ "parent": "9d8f9a372cc5916fd4781fec207ced7ddac2f08f",
+ "subject": "derived move: rich.color.blend_rgb",
+ "start_patch": null,
+ "after_index_patch": null,
+ "start_files": [],
+ "start_functions": [],
+ "test_files": [],
+ "hidden_patch": "diff --git a/tests/test_color.py b/tests/test_color.py\nindex 010d797..028e0d3 100644\n--- a/tests/test_color.py\n+++ b/tests/test_color.py\n@@ -1,12 +1,5 @@\n-from rich.color import (\n-    blend_rgb,\n-    parse_rgb_hex,\n-    Color,\n-    ColorParseError,\n-    ColorSystem,\n-    ColorType,\n-    ColorTriplet,\n-)\n+from rich.color import parse_rgb_hex, Color, ColorParseError, ColorSystem, ColorType, ColorTriplet\n+from rich.color_blend_rgb import blend_rgb\n from rich.style import Style\n from rich.text import Text, Span\n \ndiff --git a/tests/test_phase2_move_blend_rgb.py b/tests/test_phase2_move_blend_rgb.py\nnew file mode 100644\nindex 0000000..8b085f4\n--- /dev/null\n+++ b/tests/test_phase2_move_blend_rgb.py\n@@ -0,0 +1,6 @@\n+import importlib\n+\n+\n+def test_phase2_moved_blend_rgb():\n+    new = importlib.import_module('rich.color_blend_rgb')\n+    assert getattr(new, 'blend_rgb').__module__ == 'rich.color_blend_rgb'\n",
+ "visible_tests": [
+  "tests/test_color.py"
+ ],
+ "tests_run": [
+  "tests/test_color.py",
+  "tests/test_phase2_move_blend_rgb.py"
+ ],
+ "fail_to_pass": {
+  "tests/test_color.py": [
+   "test_color::test_blend_rgb",
+   "test_color::test_color_system_repr",
+   "test_color::test_default",
+   "test_color::test_downgrade",
+   "test_color::test_from_ansi",
+   "test_color::test_from_rgb",
+   "test_color::test_from_triplet",
+   "test_color::test_get_ansi_codes",
+   "test_color::test_parse_error",
+   "test_color::test_parse_rgb_hex",
+   "test_color::test_parse_success",
+   "test_color::test_repr",
+   "test_color::test_rich",
+   "test_color::test_str",
+   "test_color::test_system",
+   "test_color::test_truecolor",
+   "test_color::test_windows"
+  ],
+  "tests/test_phase2_move_blend_rgb.py": [
+   "test_phase2_move_blend_rgb::test_phase2_moved_blend_rgb"
+  ]
+ },
+ "pass_to_pass": {},
+ "visible_start_pass": {
+  "tests/test_color.py": [
+   "test_color::test_str",
+   "test_color::test_repr",
+   "test_color::test_color_system_repr",
+   "test_color::test_rich",
+   "test_color::test_system",
+   "test_color::test_windows",
+   "test_color::test_truecolor",
+   "test_color::test_parse_success",
+   "test_color::test_from_triplet",
+   "test_color::test_from_rgb",
+   "test_color::test_from_ansi",
+   "test_color::test_default",
+   "test_color::test_parse_error",
+   "test_color::test_get_ansi_codes",
+   "test_color::test_downgrade",
+   "test_color::test_parse_rgb_hex",
+   "test_color::test_blend_rgb"
+  ]
+ },
+ "gold_files": [
+  "rich/color.py",
+  "rich/color_blend_rgb.py",
+  "rich/console.py",
+  "rich/progress_bar.py",
+  "rich/style.py",
+  "rich/syntax.py"
+ ],
+ "gold_functions": [
+  "rich/color.py::blend_rgb",
+  "rich/color_blend_rgb.py::blend_rgb"
+ ],
+ "prompt": "Move the function `blend_rgb` from `rich/color.py` (it is defined at line 580) into a new module `rich/color_blend_rgb.py`. Update every import of it across the repository, including tests and package re-exports, to import it from the new module. `rich/color.py` must no longer define or re-export it (it may import it from the new module if it still uses it itself). Remaining tests must still pass.\n\nWhen your changes are complete, call done.\n\nWhen you call done, the harness checks your work: `blend_rgb` is defined in `rich/color_blend_rgb.py` and nothing imports it from `rich/color.py`, and the tests in `tests/test_color.py` that passed at the start still pass (a test you delete is not counted). If the check fails, done is rejected, you are told what is still missing, and you continue. Run `run_tests` yourself before calling done. You have 60 turns in total; a rejected done uses one.",
+ "anchor": "rich/color.py::blend_rgb",
+ "anchor_qname": "rich.color.blend_rgb",
+ "target_display": "the function `blend_rgb`",
+ "target_line": 580,
+ "derived": {
+  "kind": "move",
+  "file": "rich/color.py",
+  "name": "blend_rgb",
+  "new_file": "rich/color_blend_rgb.py",
+  "ignore": [
+   "tests/test_phase2_move_blend_rgb.py"
+  ],
+  "baseline": {}
+ },
+ "done_gate": true,
+ "explicit_tools": true,
+ "restore_scored_tests": true,
+ "dependents": {
+  "files": 5,
+  "test_files": 1,
+  "agreed": 5,
+  "prism_only": 0,
+  "benchmark_only": 0,
+  "grep_precision": 1.0,
+  "grep_noise_files": 0,
+  "qualified_uses": 0,
+  "aliased_imports": 0,
+  "reexports": 0
+ },
+ "gold_patch_sha": "2f9f7f1d5d5892612717d7f1a6c60174272e5702e8022c076aa61dccf2b72508",
+ "derived_id": "p2-move-05",
+ "scoring_check": {
+  "gold_resolved": true,
+  "empty_resolved": false,
+  "gold_gate_accepted": true,
+  "empty_gate_accepted": false,
+  "gold_derived": {
+   "ok": true,
+   "remaining": 0,
+   "problems": []
+  },
+  "empty_derived": {
+   "ok": false,
+   "remaining": 4,
+   "problems": [
+    "`blend_rgb` is not defined in rich/color_blend_rgb.py",
+    "`blend_rgb` is still defined in rich/color.py",
+    "4 import(s) still take `blend_rgb` from its old module"
+   ]
+  },
+  "gold_file_f1": 0.9231,
+  "gold_function_f1": 1.0
+ },
+ "gate_check": {
+  "gold": true,
+  "empty": false
+ },
+ "env": {
+  "python_version": "3.12",
+  "strategy": "pip",
+  "node_version": null,
+  "pm_version": null,
+  "built": false
+ }
+}

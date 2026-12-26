@@ -1,0 +1,103 @@
+diff --git a/examples/open_source_examples/openrouter.py b/examples/open_source_examples/openrouter.py
+index ea7ad7d6..8631b44e 100644
+--- a/examples/open_source_examples/openrouter.py
++++ b/examples/open_source_examples/openrouter.py
+@@ -40,7 +40,7 @@ if __name__ == "__main__":
+         )
+ 
+     for content in data:
+-        MaybeUser = Maybe(UserDetail)
++        MaybeUser = Maybe(model=UserDetail)
+         user = client.chat.completions.create(
+             response_model=MaybeUser,
+             model="teknium/openhermes-2.5-mistral-7b",
+diff --git a/examples/open_source_examples/perplexity.py b/examples/open_source_examples/perplexity.py
+index b567ca5f..1bcc2ccb 100644
+--- a/examples/open_source_examples/perplexity.py
++++ b/examples/open_source_examples/perplexity.py
+@@ -52,7 +52,7 @@ if __name__ == "__main__":
+         )
+ 
+     for content in data:
+-        MaybeUser = Maybe(UserDetail)
++        MaybeUser = Maybe(model=UserDetail)
+         user = client.chat.completions.create(
+             response_model=MaybeUser,
+             model="pplx-70b-chat",
+diff --git a/examples/simple-extraction/maybe_user.py b/examples/simple-extraction/maybe_user.py
+index 15332bab..9d08fd54 100644
+--- a/examples/simple-extraction/maybe_user.py
++++ b/examples/simple-extraction/maybe_user.py
+@@ -13,7 +13,7 @@ class UserDetail(BaseModel):
+     role: Optional[str] = Field(default=None)
+ 
+ 
+-MaybeUser = instructor.Maybe(UserDetail)
++MaybeUser = instructor.Maybe(model=UserDetail)
+ 
+ 
+ def get_user_detail(string) -> MaybeUser:  # type: ignore
+diff --git a/instructor/v2/dsl/maybe.py b/instructor/v2/dsl/maybe.py
+index d0f40c8a..5808c7a7 100644
+--- a/instructor/v2/dsl/maybe.py
++++ b/instructor/v2/dsl/maybe.py
+@@ -17,7 +17,7 @@ class MaybeBase(BaseModel, Generic[T]):
+         return self.result is not None
+ 
+ 
+-def Maybe(model: type[T]) -> type[MaybeBase[T]]:
++def Maybe(*, model: type[T]) -> type[MaybeBase[T]]:
+     """
+     Create a Maybe model for a given Pydantic model. This allows you to return a model that includes fields for `result`, `error`, and `message` for sitatations where the data may not be present in the context.
+ 
+diff --git a/tests/coverage/test_dsl_small_coverage.py b/tests/coverage/test_dsl_small_coverage.py
+index 35da3d88..b39539f4 100644
+--- a/tests/coverage/test_dsl_small_coverage.py
++++ b/tests/coverage/test_dsl_small_coverage.py
+@@ -115,7 +115,7 @@ def test_json_tracker_uses_siblings_for_partial_lists_and_objects() -> None:
+ 
+ 
+ def test_maybe_model_validates_results_defaults_and_truthiness() -> None:
+-    maybe_user = Maybe(User)
++    maybe_user = Maybe(model=User)
+ 
+     present = maybe_user.model_validate({"result": {"name": "Ada"}})
+     absent = maybe_user.model_validate({"error": True, "message": "No user found"})
+diff --git a/tests/coverage/test_phase2_signature_Maybe.py b/tests/coverage/test_phase2_signature_Maybe.py
+new file mode 100644
+index 00000000..e6954075
+--- /dev/null
++++ b/tests/coverage/test_phase2_signature_Maybe.py
+@@ -0,0 +1,8 @@
++import importlib
++import inspect
++
++
++def test_phase2_keyword_only_model():
++    owner = importlib.import_module('instructor.v2.dsl.maybe')
++    p = inspect.signature(getattr(owner, 'Maybe')).parameters['model']
++    assert p.kind is inspect.Parameter.KEYWORD_ONLY
+diff --git a/tests/typing/test_installed_package.py b/tests/typing/test_installed_package.py
+index da6494df..45430c3b 100644
+--- a/tests/typing/test_installed_package.py
++++ b/tests/typing/test_installed_package.py
+@@ -45,5 +45,5 @@ def check_public_factories(
+ 
+ def check_public_model_helpers() -> None:
+     assert_type(response_schema(User), type[User])
+-    assert_type(Maybe(User), type[MaybeBase[User]])
++    assert_type(Maybe(model=User), type[MaybeBase[User]])
+     assert_type(Partial[User], type[User])
+diff --git a/tests/typing/test_public_surface.py b/tests/typing/test_public_surface.py
+index 67486db7..986fefeb 100644
+--- a/tests/typing/test_public_surface.py
++++ b/tests/typing/test_public_surface.py
+@@ -257,7 +257,7 @@ def check_provider_factories(
+ 
+ def check_base_model_helpers() -> None:
+     assert_type(response_schema(User), type[User])
+-    assert_type(Maybe(User), type[MaybeBase[User]])
++    assert_type(Maybe(model=User), type[MaybeBase[User]])
+     assert_type(Partial[User], type[User])
+ 
+ 
