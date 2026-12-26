@@ -1,6 +1,6 @@
 # No-anchor prompts: flagged and rejected
 
-11 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
+21 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
 
 ## v2-delete-01 (delete) - REJECTED
 
@@ -10,6 +10,15 @@ When an error happens while processing a web request, a function is dynamically 
 - flag: little to describe: no docstring and at most 3 body lines
 - violation: names a function that must change: `Request`
 - violation: names a function that must change: `_handle`
+- attempts: 2
+
+## v2-delete-11 (delete) - REJECTED
+
+The application includes a mechanism for cleaning up resources associated with dependency injection. This cleanup involves iterating through a collection of asynchronous generators. There's a function responsible for initiating this cleanup process, handling single generators directly and using a task group for multiple generators. Remove the function that handles this cleanup initiation. Ensure all tests still pass after this removal.
+
+- violation: names the target `cleanup`
+- violation: names the target `DependencyCleanupGroup`
+- violation: names a function that must change: `_cleanup`
 - attempts: 2
 
 ## v2-move-02 (move) - REJECTED
@@ -38,6 +47,17 @@ The application has a function that takes a list of message conversations, an op
 - violation: backticks
 - attempts: 2
 
+## v2-rename-11 (rename_hidden) - REJECTED
+
+A URL object is created from a scope, which is a dictionary-like structure containing connection details. The method responsible for this creation needs to be renamed to 'perform_step'. Please find every place where the code calls or references the method that builds a URL from a scope, and update it to call 'perform_step' instead. This includes test cases, any template files, stub files, and code embedded in strings. Ensure that all existing tests pass after making this change.
+
+- flag: homonyms: `from_scope` is defined more than once in the repository
+- violation: names the target `from_scope`
+- violation: names the target `URL`
+- violation: names a function that must change: `URL`
+- violation: names a function that must change: `url`
+- attempts: 2
+
 ## v2-rename-14 (rename_hidden) - REJECTED
 
 There's a mechanism for building a version object from its individual components. This is currently done using a method that takes epoch, release, pre-release, and other versioning details as input. I need this method renamed to 'perform step'.  Please update every call and reference to this method throughout the entire project, including tests, stub files, and string literals. The goal is to ensure that no code uses the old method name. After the change, all tests must still pass. Be careful to only modify this specific method; other functions with similar names in different parts of the code should not be affected.
@@ -55,6 +75,25 @@ There's a function that handles loading locale information, accepting either a l
 - violation: names the target `Locale`
 - violation: names a function that must change: `Locale`
 - violation: names a function that must change: `locale`
+- violation: backticks
+- attempts: 2
+
+## v2-rename-18 (rename_hidden) - REJECTED
+
+There is a method within a schema generation process that finalizes a schema. This method is called multiple times throughout the codebase, including in tests and potentially within string literals or template definitions. I need to rename this method to `perform_step` and update all instances where it is used to reflect this change. Other similarly named methods elsewhere in the project should not be affected. The goal is to ensure all references use the new name and that the existing test suite continues to pass after the change.
+
+- flag: little to describe: no docstring and at most 3 body lines
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: backticks
+- attempts: 2
+
+## v2-rename-22 (rename_hidden) - REJECTED
+
+The code manages a stack of visual styles, and a method removes the last style from the stack and returns the new top style. I need to rename this method to `perform_step`. This change must be applied everywhere the method is called or referenced throughout the entire project, including tests, template files, stub files, and any code embedded within strings. Ensure that all instances of the old method name are replaced with the new name, and that all tests continue to pass after the change. It's important to only rename this specific method and not any other similarly named functions or methods in the project.
+
+- flag: homonyms: `pop` is defined more than once in the repository
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: names the target `StyleStack` (every word of it)
 - violation: backticks
 - attempts: 2
 
@@ -83,6 +122,23 @@ Currently, when informing a connected client about an event, the notification ob
 - violation: backticks
 - attempts: 2
 
+## v2-signature-12 (signature) - REJECTED
+
+A function determines if an object is a collection type. Currently, its single required input is passed as a positional argument. I need to modify this function so that its input must be passed as a keyword argument. Update all call sites throughout the project and tests to reflect this change, ensuring all tests still pass. The input, representing the object being checked, remains a required parameter.
+
+- flag: signature: the parameter name stays in the request
+- violation: names the target `is_collection`
+- attempts: 2
+
+## v2-signature-14 (signature) - REJECTED
+
+There's a function that validates a JSON schema. Currently, you can pass the schema to be validated either as the first positional argument, or by name. I need to change it so the schema must always be passed by name, using the keyword `schema`. Update all places where this function is called to use the keyword argument instead of passing the schema as the first argument. Ensure all tests continue to pass after this change.
+
+- flag: signature: the parameter name stays in the request
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: backticks
+- attempts: 2
+
 ## v2-delete-07 (delete)
 
 There is a script that sets up a server, discovers skills available on it, and downloads them to a temporary directory. The script includes a function that orchestrates this entire process, printing output to the console as it goes. Remove this orchestration function. The remaining functionality, including skill discovery and downloading, should still work correctly and all tests should continue to pass.
@@ -91,9 +147,40 @@ There is a script that sets up a server, discovers skills available on it, and d
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
+## v2-delete-10 (delete)
+
+There's a piece of code that checks if a streaming option is enabled in the input parameters when making a request to an external service. If it is, it flags the expected response format as needing to handle streaming data. This functionality is no longer needed, so please remove it. Ensure that all existing tests continue to pass after removing this check and flagging behaviour.
+
+- flag: homonyms: `_register_streaming_from_kwargs` is defined more than once in the repository
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
+## v2-delete-20 (delete)
+
+The system includes a feature that converts a series generation expression into SQL compatible with a specific data warehouse. This conversion involves handling the inclusivity or exclusivity of the series' end value. I need to remove this conversion feature completely, ensuring that all existing tests still pass after the removal. The code currently defines a function to perform this conversion.
+
+- flag: homonyms: `generateseries_sql` is defined more than once in the repository
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
 ## v2-signature-11 (signature)
 
 There is a function that creates a new model based on a provided Pydantic model. Currently, the Pydantic model is passed as the first argument to this function. I need to change this so that the Pydantic model must be passed using a keyword argument. Update all places where this function is called to use the keyword argument instead of passing it positionally. Ensure all tests continue to pass after this change.
+
+- flag: signature: the parameter name stays in the request
+- attempts: 1
+
+## v2-signature-13 (signature)
+
+Currently, when reporting an issue, the code accepts the description of the problem as a regular, positional argument. I need to change this so that the description must be passed using a keyword, specifically by writing description equals some value. This change needs to be applied everywhere in the project and its tests where this description is provided. All existing tests should continue to pass after this modification.
+
+- flag: reveals the target: the requested name `error` contains it; the task needs a neutral new name or destination (re-derive and re-gate)
+- flag: signature: the parameter name stays in the request
+- attempts: 2
+
+## v2-signature-16 (signature)
+
+The function that creates a string from a mapping or iterable currently accepts its input as a positional argument. Change this so that the input must be passed as a keyword argument. Update all places where this function is called to use the keyword argument instead of a positional one. The overall behaviour of the function and the application should remain the same, and all tests should continue to pass after the change.
 
 - flag: signature: the parameter name stays in the request
 - attempts: 1
