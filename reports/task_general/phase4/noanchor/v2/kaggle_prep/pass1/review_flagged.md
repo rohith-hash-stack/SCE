@@ -1,6 +1,6 @@
 # No-anchor prompts: flagged and rejected
 
-54 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
+60 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
 
 ## v2-delete-01 (delete) - REJECTED
 
@@ -21,6 +21,16 @@ A tool creation function contains a nested function that finds tools matching a 
 - violation: names the target `CodeMode`
 - violation: names a function that must change: `Search`
 - violation: names a function that must change: `search`
+- attempts: 2
+
+## v2-delete-06 (delete) - REJECTED
+
+The server has a feature that allows retrieval of a list of available prompts. This functionality is no longer required. Please remove the code responsible for listing these prompts, ensuring that all existing tests still pass after the removal. I don't have enough information to describe this unambiguously, as there might be other functions that also list prompts.
+
+- flag: homonyms: `list_prompts` is defined more than once in the repository
+- flag: writer: ambiguous (Multiple functions might list prompts.)
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: names the target `list_prompts` (every word of it)
 - attempts: 2
 
 ## v2-delete-11 (delete) - REJECTED
@@ -48,6 +58,17 @@ A component exists that dynamically evaluates a string expression using a potent
 - flag: homonyms: `evaluate` is defined more than once in the repository
 - flag: little to describe: no docstring and at most 3 body lines
 - violation: names the target `evaluate` (every word of it)
+- attempts: 2
+
+## v2-delete-24 (delete) - REJECTED
+
+An HTTP response object has a property that provides access to and modification of a specific header related to the range of content being sent. This property returns a dedicated object representing that header's value. Remove this property, ensuring that all existing tests still pass without modification.
+
+- flag: homonyms: `content_range` is defined more than once in the repository
+- violation: names the target `content_range`
+- violation: names the target `Response`
+- violation: names a function that must change: `Response`
+- violation: names a function that must change: `to_header`
 - attempts: 2
 
 ## v2-delete-25 (delete) - REJECTED
@@ -81,6 +102,14 @@ A function determines if a type is considered 'bare' based on its attributes. Th
 ## v2-move-15 (move) - REJECTED
 
 There's a function that renders a template file, replacing variables within it and optionally renaming the file if it has a `.tmpl` extension. This function is currently located in a utility module. I need to move this function into a newly created utility module called `scrapy/utils/relocated_ops.py`. After moving it, I need to update all places where this function is imported and used throughout the entire project, including tests and any re-exports, so they point to the new location. The original module should no longer define or expose this function, but may import it from the new module if needed. All existing tests must continue to pass after this change.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: backticks
+- attempts: 2
+
+## v2-rename-02 (rename) - REJECTED
+
+The code generates a function to distinguish between different classes based on their attributes. Currently, this function is named in a way that doesn't clearly reflect its purpose as a processing step. I need this function's name changed to `perform_step` throughout the entire codebase, including all calls, imports, type hints, and test cases. The function accepts a converter, a list of classes, a boolean indicating literal usage, and overrides as input, returning a callable that maps input data to a class or None. Ensure all instances of the old name are replaced and that the tests continue to pass after the change.
 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - violation: backticks
@@ -235,6 +264,15 @@ There is a function that adds a rule or factory to a mapping and binds it. This 
 - violation: backticks
 - attempts: 2
 
+## v2-rename-25 (rename) - REJECTED
+
+The code defines a data class representing a file uploaded as part of a multipart form. This class is used throughout the project for handling file uploads and related operations. I need to rename this data class to `Conduit`. Please update all instances of the original name throughout the entire project, including all references in code, tests, and type hints. Ensure no code continues to refer to the original name. The tests should continue to pass after this change.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: names the target `File`
+- violation: backticks
+- attempts: 2
+
 ## v2-signature-01 (signature) - REJECTED
 
 There is a function that checks if a given input is a valid timestamp. Currently, the input can be passed as a positional argument. I need to modify this so the input must be passed using a keyword. This change should be applied to every place in the project and its tests where this function is called, updating the calls to use the keyword argument syntax. All existing tests must continue to pass after this change.
@@ -294,6 +332,21 @@ There's a function that validates a JSON schema. Currently, you can pass the sch
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - violation: backticks
 - attempts: 2
+
+## v2-delete-02 (delete)
+
+There is a function that takes a list of routes and returns the same list unchanged. This function is used to allow authentication providers to modify the standard routes. It is no longer needed, so please remove it. Ensure that all existing tests continue to pass after removing this functionality.
+
+- flag: homonyms: `customize_auth_routes` is defined more than once in the repository
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
+## v2-delete-04 (delete)
+
+The system currently preloads capabilities from a backend service when the server starts up. This involves connecting to the backend and retrieving information about its features. This preloading process is causing issues, and is no longer needed. Please remove the code that handles this startup preloading of backend capabilities, ensuring that all existing tests continue to pass after the removal.
+
+- flag: homonyms: `lifespan` is defined more than once in the repository
+- attempts: 1
 
 ## v2-delete-05 (delete)
 
