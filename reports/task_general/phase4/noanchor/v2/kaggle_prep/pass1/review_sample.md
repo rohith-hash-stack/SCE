@@ -1,13 +1,6 @@
 # No-anchor prompts: review sample
 
-25 of 34 accepted prompts (60 generated, 26 rejected by the scrubber), drawn with seed 907.
-
-## v2-delete-05 (delete)
-
-There is a property that returns the object itself. It's intended for backwards compatibility with older versions of the software, and logs a warning when accessed. This property is no longer needed and should be removed. Ensure that all existing tests continue to pass after removing it.
-
-- flag: homonyms: `settings` is defined more than once in the repository
-- attempts: 1
+25 of 43 accepted prompts (75 generated, 32 rejected by the scrubber), drawn with seed 907.
 
 ## v2-delete-07 (delete)
 
@@ -16,30 +9,6 @@ There is a script that sets up a server, discovers skills available on it, and d
 - flag: homonyms: `main` is defined more than once in the repository
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
-
-## v2-delete-09 (delete)
-
-There is a function within a handler class that takes a response model, a response, and a parsed object as input. It handles different types of parsed objects, like iterables, parallel models, adapters, and base models, and returns a modified version of the parsed object. This function should be removed, but all existing tests should continue to pass after the removal.
-
-- flag: homonyms: `_finalize_parsed_result` is defined more than once in the repository
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 1
-
-## v2-delete-10 (delete)
-
-There's a piece of code that checks if a streaming option is enabled in the input parameters when making a request to an external service. If it is, it flags the expected response format as needing to handle streaming data. This functionality is no longer needed, so please remove it. Ensure that all existing tests continue to pass after removing this check and flagging behaviour.
-
-- flag: homonyms: `_register_streaming_from_kwargs` is defined more than once in the repository
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 1
-
-## v2-delete-13 (delete)
-
-A function exists that verifies the number of arguments given when defining a model. It compares the actual number of arguments to the expected number, as stored in the model's internal data. If there's a mismatch, it throws an error. Remove this argument-counting function, but make sure all the tests still work correctly afterward.
-
-- flag: homonyms: `check_parameters_count` is defined more than once in the repository
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 2
 
 ## v2-delete-18 (delete)
 
@@ -71,9 +40,9 @@ The system currently has a function that parses a partitioning specification, ex
 - flag: writer: ambiguous (It is not clear how the parsing logic is used elsewhere, or if removing this function requires changes to other parts of the code.)
 - attempts: 1
 
-## v2-delete-23 (delete)
+## v2-move-03 (move)
 
-There is a transformation that modifies queries to replace column aliases in the group by clause with their numerical position in the select statement. This is done to resolve ambiguity when the alias is used in the group by. Remove this transformation entirely. Ensure that all existing tests continue to pass after removing this functionality.
+There is a utility function that performs a deep copy of a type, substituting values from a provided mapping. This function is currently located in a module that also contains other generic type handling logic. Move this deep copy function into a new, dedicated module. After moving it, update all places where the function is used – including in tests, other modules, and any string literals – to import it from the new module. The original module should no longer define or expose this function, but may import it from the new module if needed. Ensure all tests continue to pass after this refactoring.
 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
@@ -84,21 +53,9 @@ There is a function that checks if a callable is asynchronous. It's currently lo
 
 - attempts: 1
 
-## v2-move-05 (move)
-
-There is a function that raises a runtime error and is used as a placeholder for a send function. This function is currently defined in a module related to base connections. I need to move this function into a newly created module focused on relocated operations. After moving it, I need to update all places where this function is imported and used throughout the entire project – including tests, type stubs, and any code embedded within strings – to point to its new location. The original module should no longer define or re-export this function, but it may import it from the new module if it still needs to use it.
-
-- attempts: 1
-
 ## v2-move-06 (move)
 
 There's a function that currently lives in the main connection module that always raises a runtime error. This function is used in a few places throughout the project, including in tests and potentially in string-based code or type stubs. I need to move this function into a newly created module dedicated to relocated operations. After moving it, I need to update all import statements that use this function to point to its new location. The original module should no longer define or re-export this function, but may import it from the new module if it still needs to use it. All tests must continue to pass after this change.
-
-- attempts: 1
-
-## v2-move-07 (move)
-
-There is a utility function that parses environment variables as boolean flags. It's currently located in a general utilities file. Please move this function into a new file dedicated to relocated operations. After moving it, update all instances where this function is used throughout the entire project, including tests, type stubs, and any places where the code is embedded within strings. The original utilities file should no longer define or re-export this function, but may import it from the new location if it still needs to use it. Ensure all tests continue to pass after this refactoring.
 
 - attempts: 1
 
@@ -109,9 +66,30 @@ There is a function that generates a unique name based on a base name and a set 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
+## v2-move-09 (move)
+
+There is a function that splits a string into sections of text and sections marked as 'thinking'. This function is currently defined in a module alongside other related functions. Move this specific function into a new module named pydantic_ai_slim/pydantic_ai/relocated_ops.py. After moving it, update all places where this function is used throughout the project – including in tests, other modules, and any string-based references – to import it from this new module. The original module should no longer define or re-export this function, but may import it from the new module if needed.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
+## v2-move-10 (move)
+
+A function exists that provides a model profile for a specific cloud provider's models. Currently, this function resides in a file focused on profiles for that provider. I need to move this function to a new file intended for relocated profile-related operations. Following the move, all usages of the function – within the codebase, tests, and string literals – must be updated to reflect its new location. The original file should no longer define or export this function, but may import it from the new file if it still depends on it. All tests should pass after this refactoring.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
 ## v2-move-11 (move)
 
 A function that provides a profile for a specific type of AI model is currently located in a file within the profiles directory. I need to move this function to a new file, also within the profiles directory. Following the move, all uses of the function – in other modules, tests, and generated code – must be updated to reflect its new location. The original file should no longer define or expose this function, but may import it from the new file if needed. All tests must pass after this change.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
+## v2-move-12 (move)
+
+A function retrieves a model profile for a specific model. It's currently defined in a file within a directory for model profiles. I need to move this function to a new file within that same directory. After the move, update all uses of this function throughout the entire project – including tests, re-exports, and any occurrences within strings or stub files – to reflect its new location. The original file should no longer define or re-export it, but may import it if needed.
 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
@@ -131,18 +109,25 @@ There's a function that finds spider classes within a module. Currently, it's lo
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
-## v2-move-16 (move)
-
-There is a utility function that converts a string or number to an integer, returning None if the conversion fails or the number is too large. This function is currently defined in a general helper module. I need to move this function into a new, dedicated module for numerical operations. After moving it, update all places where this function is used throughout the project, including tests and any re-exports, to import it from the new module. The original helper module should no longer contain or re-export this function, but may import it from the new module if it still needs to use it.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 1
-
 ## v2-rename-01 (rename)
 
 There is a function that takes a tuple and a class, and constructs an instance of that class from the tuple's values, using the class's fields to guide the conversion. This function is used in multiple places throughout the project. I need to rename this function to 'perform_step' and update all references to the old name everywhere in the codebase, including tests, type hints, and any generated files. The goal is to ensure that no code still uses the original function name after the change.
 
 - attempts: 1
+
+## v2-rename-08 (rename)
+
+The system currently uses a class representing a callable function with a defined type. This class is used throughout the project in various places like function calls, type hints, and within tests. I need to rename this class to 'Conduit' and update every instance of its usage across the entire codebase. This includes updating all imports, references, and any places where the class is mentioned, such as in test cases or type annotations. The goal is to completely replace the old name with the new one, ensuring all tests continue to pass after the change.
+
+- flag: little to describe: no docstring and at most 3 body lines
+- attempts: 1
+
+## v2-rename-16 (rename)
+
+There is a function that returns a set of strings representing available time zones. This function is used throughout the project in various places like function calls, imports, and type hints. I need to rename this function to perform_step and update all instances of its old name to the new name everywhere in the codebase, including tests, stub files, and string literals. The goal is to ensure that after the renaming, all tests continue to pass and the application functions as expected.
+
+- flag: little to describe: no docstring and at most 3 body lines
+- attempts: 2
 
 ## v2-rename-20 (rename_hidden)
 
@@ -157,12 +142,19 @@ There is a function that takes a floating-point number representing a timestamp 
 - flag: signature: the parameter name stays in the request
 - attempts: 1
 
-## v2-signature-06 (signature)
+## v2-signature-05 (signature)
 
-The method that retrieves a value from a session-scoped store currently accepts a string identifier as a positional argument. Change this so the identifier must be passed as a keyword argument. Update all places where this method is called to use keyword-style passing for this identifier. Ensure that all tests continue to pass after this change.
+The authorization check function currently accepts the context as a positional argument. Change this so that the context must be passed as a keyword argument. Update all places where this function is called to use the keyword argument syntax when providing the context. Ensure that all tests continue to pass after this change.
 
 - flag: signature: the parameter name stays in the request
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
+## v2-signature-11 (signature)
+
+There is a function that creates a new model based on a provided Pydantic model. Currently, the Pydantic model is passed as the first argument to this function. I need to change this so that the Pydantic model must be passed using a keyword argument. Update all places where this function is called to use the keyword argument instead of passing it positionally. Ensure all tests continue to pass after this change.
+
+- flag: signature: the parameter name stays in the request
 - attempts: 1
 
 ## v2-signature-15 (signature)
@@ -179,3 +171,11 @@ The code takes a string and parses it into a dictionary, splitting key-value pai
 
 - flag: signature: the parameter name stays in the request
 - attempts: 1
+
+## v2-signature-18 (signature)
+
+There is a function that checks if a hostname is trusted, and it accepts an optional list of domains to consider trusted. Currently, this list can be provided either as a positional or keyword argument. I need to enforce that this list must always be passed as a keyword argument. This requires updating all call sites to use the keyword argument syntax. Ensure all existing tests continue to pass after this change.
+
+- flag: signature: the parameter name stays in the request
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2

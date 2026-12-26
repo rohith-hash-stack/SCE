@@ -1,6 +1,6 @@
 # No-anchor prompts: flagged and rejected
 
-42 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
+54 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
 
 ## v2-delete-01 (delete) - REJECTED
 
@@ -10,6 +10,17 @@ When an error happens while processing a web request, a function is dynamically 
 - flag: little to describe: no docstring and at most 3 body lines
 - violation: names a function that must change: `Request`
 - violation: names a function that must change: `_handle`
+- attempts: 2
+
+## v2-delete-03 (delete) - REJECTED
+
+A tool creation function contains a nested function that finds tools matching a given text query. This nested function returns a list of tool definitions or a string. I need to remove this nested search function, but all existing tests must still pass. The tool creation process should remain functional after the removal.
+
+- flag: homonyms: `search` is defined more than once in the repository
+- violation: names the target `search`
+- violation: names the target `CodeMode`
+- violation: names a function that must change: `Search`
+- violation: names a function that must change: `search`
 - attempts: 2
 
 ## v2-delete-11 (delete) - REJECTED
@@ -30,6 +41,15 @@ There is a function that determines if a class is a standard library dataclass, 
 - violation: copies text from the code: if a class is a
 - attempts: 2
 
+## v2-delete-19 (delete) - REJECTED
+
+A component exists that dynamically evaluates a string expression using a potentially unsafe built-in function, within a provided context. This component needs to be removed from the codebase. The removal must not cause any existing tests to fail, indicating that the functionality it provided is no longer needed or is handled elsewhere. The component takes an expression and a context as input and produces an output based on the evaluation.
+
+- flag: homonyms: `evaluate` is defined more than once in the repository
+- flag: little to describe: no docstring and at most 3 body lines
+- violation: names the target `evaluate` (every word of it)
+- attempts: 2
+
 ## v2-delete-25 (delete) - REJECTED
 
 There is a method that, when called on an object, is supposed to return a mutable mapping. However, it always raises a `NotImplementedError`. Remove this method. The application should continue to function correctly, and all existing tests should still pass after the removal.
@@ -38,6 +58,15 @@ There is a method that, when called on an object, is supposed to return a mutabl
 - flag: little to describe: no docstring and at most 3 body lines
 - scrubber warning: code-like token `NotImplementedError` (not a repository name)
 - violation: backticks
+- attempts: 2
+
+## v2-delete-27 (delete) - REJECTED
+
+The application currently limits the size of incoming request data when it's accessed as a stream, to protect against denial-of-service attacks. Remove this size limitation. The application should continue to process requests without errors, and all existing tests must still pass. Ensure that removing this protection doesn't create new security issues related to handling potentially very large requests.
+
+- violation: names a function that must change: `Request`
+- violation: names a function that must change: `application`
+- violation: names a function that must change: `stream`
 - attempts: 2
 
 ## v2-move-02 (move) - REJECTED
@@ -54,6 +83,15 @@ A function determines if a type is considered 'bare' based on its attributes. Th
 There's a function that renders a template file, replacing variables within it and optionally renaming the file if it has a `.tmpl` extension. This function is currently located in a utility module. I need to move this function into a newly created utility module called `scrapy/utils/relocated_ops.py`. After moving it, I need to update all places where this function is imported and used throughout the entire project, including tests and any re-exports, so they point to the new location. The original module should no longer define or expose this function, but may import it from the new module if needed. All existing tests must continue to pass after this change.
 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: backticks
+- attempts: 2
+
+## v2-rename-03 (rename) - REJECTED
+
+The system authenticates users with a component responsible for handling OAuth flows. This component's name should be updated to `Conduit` everywhere in the codebase. This includes all places where it is referenced: in import statements, class definitions, variable assignments, type hints, and within tests. Ensure all references to the previous name are removed and that all tests continue to pass after this change. The component manages the OAuth process, including opening a browser for authorization and handling the callback.
+
+- violation: names the target `OAuth`
+- violation: names a function that must change: `OAuth`
 - violation: backticks
 - attempts: 2
 
@@ -101,6 +139,14 @@ A URL object is created from a scope, which is a dictionary-like structure conta
 - violation: names a function that must change: `url`
 - attempts: 2
 
+## v2-rename-12 (rename) - REJECTED
+
+There's a function that registers a method to be invoked before data is deserialized. This function currently has a name that suggests it happens before loading, but it's more generally a step in the processing. Rename this function to `perform_step`. Ensure that all references to the old name are updated throughout the codebase, including in tests and any generated files. The functionality should remain exactly the same, and all tests must continue to pass after the change.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: backticks
+- attempts: 2
+
 ## v2-rename-14 (rename_hidden) - REJECTED
 
 There's a mechanism for building a version object from its individual components. This is currently done using a method that takes epoch, release, pre-release, and other versioning details as input. I need this method renamed to 'perform step'.  Please update every call and reference to this method throughout the entire project, including tests, stub files, and string literals. The goal is to ensure that no code uses the old method name. After the change, all tests must still pass. Be careful to only modify this specific method; other functions with similar names in different parts of the code should not be affected.
@@ -145,6 +191,17 @@ A class includes a method that validates a status value, raising an error if it'
 
 - violation: names the target `check`
 - violation: names the target `GraphNodeStatusError`
+- violation: backticks
+- attempts: 2
+
+## v2-rename-21 (rename) - REJECTED
+
+A method creates a default style instance. Its current name implies it returns nothing, which is misleading; it actually returns a pre-defined style. I need to rename this method to `perform_step` and update every use of the old name throughout the project, including tests and any generated files. The application should function identically after this change, and all tests must continue to pass. I'm unsure if there are multiple places this default style creation happens, potentially with the same logic.
+
+- flag: writer: ambiguous (It's unclear if the default style is created in multiple places with the same underlying logic, which could make the rename more complex.)
+- violation: names the target `null`
+- violation: names the target `Style`
+- violation: names a function that must change: `Style`
 - violation: backticks
 - attempts: 2
 
@@ -277,6 +334,15 @@ A function exists that verifies the number of arguments given when defining a mo
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
 
+## v2-delete-17 (delete)
+
+There is a function that constructs a dictionary of additional parameters to send to a large language model, based on a user's specified 'thinking' preference and the model's profile. This function handles different model providers like Anthropic, OpenAI, and Qwen, translating the user's preference into the provider's specific parameter format. Remove this function. The rest of the application should continue to work as before, and all existing tests should still pass.
+
+- flag: homonyms: `_translate_thinking` is defined more than once in the repository
+- scrubber warning: code-like token `OpenAI` (not a repository name)
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
 ## v2-delete-18 (delete)
 
 There is a method on a response object that is intended to provide an iterator of events from a stream. However, this method always returns immediately without yielding any events, effectively doing nothing. Remove this method, as it is unused and misleading. Ensure that all existing tests continue to pass after removing it.
@@ -300,6 +366,20 @@ The system currently has a function that parses a partitioning specification, ex
 - flag: writer: ambiguous (It is not clear how the parsing logic is used elsewhere, or if removing this function requires changes to other parts of the code.)
 - attempts: 1
 
+## v2-rename-08 (rename)
+
+The system currently uses a class representing a callable function with a defined type. This class is used throughout the project in various places like function calls, type hints, and within tests. I need to rename this class to 'Conduit' and update every instance of its usage across the entire codebase. This includes updating all imports, references, and any places where the class is mentioned, such as in test cases or type annotations. The goal is to completely replace the old name with the new one, ensuring all tests continue to pass after the change.
+
+- flag: little to describe: no docstring and at most 3 body lines
+- attempts: 1
+
+## v2-rename-16 (rename)
+
+There is a function that returns a set of strings representing available time zones. This function is used throughout the project in various places like function calls, imports, and type hints. I need to rename this function to perform_step and update all instances of its old name to the new name everywhere in the codebase, including tests, stub files, and string literals. The goal is to ensure that after the renaming, all tests continue to pass and the application functions as expected.
+
+- flag: little to describe: no docstring and at most 3 body lines
+- attempts: 2
+
 ## v2-signature-02 (signature)
 
 There is a function that takes a floating-point number representing a timestamp and normalizes it, converting it from milliseconds or microseconds to seconds if necessary. Currently, this function accepts the timestamp as a positional argument. I need to modify the function so that the timestamp must be passed as a keyword argument. This change must be applied to every place in the code and tests where the timestamp is passed to this function. All tests should continue to pass after this modification.
@@ -321,6 +401,20 @@ The method that retrieves a value from a session-scoped store currently accepts 
 
 - flag: signature: the parameter name stays in the request
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
+## v2-signature-08 (signature)
+
+There is a method that stores data associated with a session. Currently, when calling this method to store data, you provide the data as a regular argument. I need to change this so that the data must be passed using a keyword argument. This means you must specify the argument's name when calling the method. Update all places where this method is called to use the keyword argument, ensuring all tests continue to pass. The data being stored is referred to as value.
+
+- flag: signature: the parameter name stays in the request
+- attempts: 2
+
+## v2-signature-10 (signature)
+
+There is a function that takes a list of content and a boolean flag to automatically detect images. Currently, the flag can be passed as a regular argument. I need to change this so the flag must be passed by name. Update all places where this function is called to use the named argument, ensuring all tests continue to pass. The default value of the flag should remain unchanged.
+
+- flag: signature: the parameter name stays in the request
 - attempts: 1
 
 ## v2-signature-11 (signature)
@@ -359,3 +453,11 @@ The code takes a string and parses it into a dictionary, splitting key-value pai
 
 - flag: signature: the parameter name stays in the request
 - attempts: 1
+
+## v2-signature-18 (signature)
+
+There is a function that checks if a hostname is trusted, and it accepts an optional list of domains to consider trusted. Currently, this list can be provided either as a positional or keyword argument. I need to enforce that this list must always be passed as a keyword argument. This requires updating all call sites to use the keyword argument syntax. Ensure all existing tests continue to pass after this change.
+
+- flag: signature: the parameter name stays in the request
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
