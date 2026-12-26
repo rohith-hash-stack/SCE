@@ -1,13 +1,14 @@
 # No-anchor prompts: review sample
 
-25 of 65 accepted prompts (86 generated, 21 rejected by the scrubber), drawn with seed 907.
+25 of 69 accepted prompts (86 generated, 17 rejected by the scrubber), drawn with seed 907.
 
-## v2-delete-04 (delete)
+## v2-delete-03 (delete)
 
-The system currently preloads capabilities from a backend service when the server starts up. This involves connecting to the backend and retrieving information about its features. This preloading process is causing issues, and is no longer needed. Please remove the code that handles this startup preloading of backend capabilities, ensuring that all existing tests continue to pass after the removal.
+The system can find tools based on a user's text input. This functionality is currently built inside a function that sets up tools. I need to remove the ability to find tools using text, but the overall tool setup process must still work correctly, and any existing tests must continue to pass. Users should no longer be able to ask the system to locate tools by describing what they do.
 
-- flag: homonyms: `lifespan` is defined more than once in the repository
-- attempts: 1
+- flag: homonyms: `search` is defined more than once in the repository
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
 
 ## v2-delete-05 (delete)
 
@@ -15,19 +16,6 @@ There is a property that returns the object itself. It's intended for backwards 
 
 - flag: homonyms: `settings` is defined more than once in the repository
 - attempts: 1
-
-## v2-delete-08 (delete)
-
-There is a function that determines whether to serialize data using aliases. It checks if a given input is a data model and, if so, looks at the model's configuration to see if alias serialization is enabled. If the configuration doesn't specify a preference, it defaults to using aliases. Please remove this function, ensuring that all existing tests continue to pass after the removal. It seems to be related to how data is converted to a string format.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 2
-
-## v2-delete-11 (delete)
-
-When an application shuts down, resources acquired during dependency injection are supposed to be released. Currently, there's a mechanism that handles this release, especially when multiple resources need to be released at once. I need to remove this mechanism. The application should still shut down cleanly and release all necessary resources, even after this removal. The user should not observe any errors or unexpected behavior during shutdown.
-
-- attempts: 2
 
 ## v2-delete-12 (delete)
 
@@ -42,12 +30,10 @@ There is a function that attempts to evaluate a type annotation, falling back to
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
-## v2-delete-17 (delete)
+## v2-delete-15 (delete)
 
-There is a function that constructs a dictionary of additional parameters to send to a large language model, based on a user's specified 'thinking' preference and the model's profile. This function handles different model providers like Anthropic, OpenAI, and Qwen, translating the user's preference into the provider's specific parameter format. Remove this function. The rest of the application should continue to work as before, and all existing tests should still pass.
+There is a function that determines the return type of another function. It checks if an explicit return type is provided; if not, it attempts to retrieve it from the function's type annotation. I need to remove this function entirely, ensuring that all existing tests continue to pass after its removal. It appears to be used internally to help determine types.
 
-- flag: homonyms: `_translate_thinking` is defined more than once in the repository
-- scrubber warning: code-like token `OpenAI` (not a repository name)
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
@@ -65,6 +51,21 @@ The system includes a feature that converts a series generation expression into 
 
 - flag: homonyms: `generateseries_sql` is defined more than once in the repository
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
+## v2-delete-24 (delete)
+
+The application currently provides information about the portion of a resource being sent in a response, even if that information isn't explicitly provided. A user expects to receive the full resource if no partial content information is given. Please remove the mechanism that calculates and provides this partial content information. All existing tests should continue to pass after this change.
+
+- flag: homonyms: `content_range` is defined more than once in the repository
+- attempts: 2
+
+## v2-delete-25 (delete)
+
+The application sometimes crashes with an error indicating that a required feature is not implemented when trying to access certain data. This happens when the application attempts to retrieve a mapping from an object. Remove the part of the code that causes this error. The application should then work as expected, and all tests should still pass. Users expect to be able to retrieve this data without a crash.
+
+- flag: homonyms: `lookup` is defined more than once in the repository
+- flag: little to describe: no docstring and at most 3 body lines
 - attempts: 2
 
 ## v2-delete-27 (delete)
@@ -91,12 +92,12 @@ There is a utility function that parses environment variables as boolean flags. 
 
 - attempts: 1
 
-## v2-move-08 (move)
+## v2-move-10 (move)
 
-There is a function that generates a unique name based on a base name and a set of existing names. This function is currently located in a general utility module. Please move this function into a new, dedicated utility module. After moving it, update all places where this function is used throughout the entire project – including tests, type stubs, and any string-based code – to import it from the new module. The original module should no longer define or re-export this function, but may import it from the new module if needed. Ensure all tests continue to pass after this change.
+A function exists that provides a model profile for a specific cloud provider's models. Currently, this function resides in a file focused on profiles for that provider. I need to move this function to a new file intended for relocated profile-related operations. Following the move, all usages of the function – within the codebase, tests, and string literals – must be updated to reflect its new location. The original file should no longer define or export this function, but may import it from the new file if it still depends on it. All tests should pass after this refactoring.
 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 1
+- attempts: 2
 
 ## v2-move-13 (move)
 
@@ -126,24 +127,11 @@ The system currently prepares a collection of requests from a list of conversati
 
 - attempts: 3
 
-## v2-rename-09 (rename)
-
-There's a specific error class used throughout the project to signal issues with validating data from a language model. This error class needs to be renamed to 'Conduit'. Please update all instances of the current name to 'Conduit' everywhere in the codebase. This includes updating import statements, type hints, variable assignments, and any places where the error is caught or raised. Ensure all tests continue to pass after this change. I'm unsure if the current name is used in string literals or template files, so please check for those too.
-
-- attempts: 1
-
 ## v2-rename-11 (rename_hidden)
 
 When setting up a web application route, the system currently uses a specific process to build the address for handling requests. This process is identified by a name relating to a defined area. I need to change this name to 'perform step' and update everywhere in the project where this process is used – in tests, configuration, and within the application code itself. The goal is that the application continues to correctly handle requests as before, but the internal name for this address-building process is different. All tests must pass after this change.
 
 - flag: homonyms: `from_scope` is defined more than once in the repository
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- attempts: 2
-
-## v2-rename-13 (rename)
-
-A fundamental component used to define data characteristics needs to be renamed. This component is central to how data is processed when converting between Python objects and external formats. Update all occurrences of this component's identifier to 'Conduit', encompassing imports, type hints, attribute access, and test references. Verify that all tests pass after the modification, ensuring any instances within string literals or stub files are also updated. The aim is a complete replacement of the original identifier with 'Conduit' throughout the project.
-
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
 
@@ -160,6 +148,13 @@ The application has a function that calculates the space a piece of text will ta
 
 - attempts: 2
 
+## v2-rename-25 (rename)
+
+The code defines a data structure representing a file uploaded as part of a multipart form. Currently, this structure is identified by a specific name. I need to rename this structure to 'Conduit' throughout the entire project. This includes all places where it's referenced – in function calls, import statements, type hints, attribute access, and within test cases. Ensure all instances of the old name are replaced with 'Conduit', and no alias remains for the original name. The application should continue to function correctly, with all tests passing after this change.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
 ## v2-signature-06 (signature)
 
 The method that retrieves a value from a session-scoped store currently accepts a string identifier as a positional argument. Change this so the identifier must be passed as a keyword argument. Update all places where this method is called to use keyword-style passing for this identifier. Ensure that all tests continue to pass after this change.
@@ -168,9 +163,18 @@ The method that retrieves a value from a session-scoped store currently accepts 
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
-## v2-signature-11 (signature)
+## v2-signature-13 (signature)
 
-There is a function that creates a new model based on a provided Pydantic model. Currently, the Pydantic model is passed as the first argument to this function. I need to change this so that the Pydantic model must be passed using a keyword argument. Update all places where this function is called to use the keyword argument instead of passing it positionally. Ensure all tests continue to pass after this change.
+Currently, when reporting an issue, the code accepts the description of the problem as a regular, positional argument. I need to change this so that the description must be passed using a keyword, specifically by writing description equals some value. This change needs to be applied everywhere in the project and its tests where this description is provided. All existing tests should continue to pass after this modification.
+
+- flag: reveals the target: the requested name `error` contains it; the task needs a neutral new name or destination (re-derive and re-gate)
+- flag: signature: the parameter name stays in the request
+- attempts: 2
+
+## v2-signature-15 (signature)
+
+A method that searches a tree for nodes currently accepts a filter condition as either a positional or keyword argument. I need to modify this so the filter condition must always be passed using its name. Update all call sites of this method to use the named argument, ensuring all tests continue to pass. The filter condition itself remains required, and its type is unchanged.
 
 - flag: signature: the parameter name stays in the request
-- attempts: 1
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2

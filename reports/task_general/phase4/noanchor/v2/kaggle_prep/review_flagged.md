@@ -1,46 +1,13 @@
 # No-anchor prompts: flagged and rejected
 
-55 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
-
-## v2-delete-03 (delete) - REJECTED
-
-A tool creation function contains a nested function that finds tools matching a given text query. This nested function returns a list of tool definitions or a string. I need to remove this nested search function, but all existing tests must still pass. The tool creation process should remain functional after the removal.
-
-- flag: homonyms: `search` is defined more than once in the repository
-- violation: names the target `search`
-- violation: names the target `CodeMode`
-- violation: names a function that must change: `Search`
-- violation: names a function that must change: `search`
-- attempts: 2
-
-## v2-delete-06 (delete) - REJECTED
-
-The server has a feature that allows retrieval of a list of available prompts. This functionality is no longer required. Please remove the code responsible for listing these prompts, ensuring that all existing tests still pass after the removal. I don't have enough information to describe this unambiguously, as there might be other functions that also list prompts.
-
-- flag: homonyms: `list_prompts` is defined more than once in the repository
-- flag: writer: ambiguous (Multiple functions might list prompts.)
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- violation: names the target `list_prompts` (every word of it)
-- attempts: 2
-
-## v2-delete-24 (delete) - REJECTED
-
-An HTTP response object has a property that provides access to and modification of a specific header related to the range of content being sent. This property returns a dedicated object representing that header's value. Remove this property, ensuring that all existing tests still pass without modification.
-
-- flag: homonyms: `content_range` is defined more than once in the repository
-- violation: names the target `content_range`
-- violation: names the target `Response`
-- violation: names a function that must change: `Response`
-- violation: names a function that must change: `to_header`
-- attempts: 2
+54 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
 
 ## v2-rename-02 (rename) - REJECTED
 
-The code generates a function to distinguish between different classes based on their attributes. Currently, this function is named in a way that doesn't clearly reflect its purpose as a processing step. I need this function's name changed to `perform_step` throughout the entire codebase, including all calls, imports, type hints, and test cases. The function accepts a converter, a list of classes, a boolean indicating literal usage, and overrides as input, returning a callable that maps input data to a class or None. Ensure all instances of the old name are replaced and that the tests continue to pass after the change.
+The application sometimes misinterprets the kind of data it's processing when multiple possibilities exist. It tries to figure out the correct data type by looking at specific values within the data. The process it uses to do this is currently identified in a certain way. I need this process replaced with a new one, but it must still work exactly the same way – correctly identifying data types. The new process should be called `perform_step`, and everything that currently uses the old process, including tests and any automatically created parts of the application, must be changed to use the new name. A user should continue to see the application correctly understand their data.
 
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - violation: backticks
-- attempts: 2
+- attempts: 3
 
 ## v2-rename-03 (rename) - REJECTED
 
@@ -117,14 +84,10 @@ The application sometimes displays an error message when a process is not in the
 
 ## v2-rename-21 (rename) - REJECTED
 
-A method creates a default style instance. Its current name implies it returns nothing, which is misleading; it actually returns a pre-defined style. I need to rename this method to `perform_step` and update every use of the old name throughout the project, including tests and any generated files. The application should function identically after this change, and all tests must continue to pass. I'm unsure if there are multiple places this default style creation happens, potentially with the same logic.
+The application sometimes needs to create a basic, empty style to use as a starting point. Currently, the way this is done isn't clearly named internally. I want to rename this internal process to `perform_step` and update all related code to reflect this change. From the user's perspective, nothing should change – the application should continue to display styles correctly. The primary goal is to improve the internal clarity of the code, and all tests must continue to pass after the rename.
 
-- flag: writer: ambiguous (It's unclear if the default style is created in multiple places with the same underlying logic, which could make the rename more complex.)
-- violation: names the target `null`
-- violation: names the target `Style`
-- violation: names a function that must change: `Style`
 - violation: backticks
-- attempts: 2
+- attempts: 3
 
 ## v2-rename-22 (rename_hidden) - REJECTED
 
@@ -151,15 +114,6 @@ When defining routes for the application, a particular process is used to regist
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - violation: backticks
 - attempts: 3
-
-## v2-rename-25 (rename) - REJECTED
-
-The code defines a data class representing a file uploaded as part of a multipart form. This class is used throughout the project for handling file uploads and related operations. I need to rename this data class to `Conduit`. Please update all instances of the original name throughout the entire project, including all references in code, tests, and type hints. Ensure no code continues to refer to the original name. The tests should continue to pass after this change.
-
-- scrubber warning: partial_hint: a gold module stem or half a gold name's words
-- violation: names the target `File`
-- violation: backticks
-- attempts: 2
 
 ## v2-signature-01 (signature) - REJECTED
 
@@ -203,6 +157,14 @@ There is a function that takes a list of routes and returns the same list unchan
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
+## v2-delete-03 (delete)
+
+The system can find tools based on a user's text input. This functionality is currently built inside a function that sets up tools. I need to remove the ability to find tools using text, but the overall tool setup process must still work correctly, and any existing tests must continue to pass. Users should no longer be able to ask the system to locate tools by describing what they do.
+
+- flag: homonyms: `search` is defined more than once in the repository
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
 ## v2-delete-04 (delete)
 
 The system currently preloads capabilities from a backend service when the server starts up. This involves connecting to the backend and retrieving information about its features. This preloading process is causing issues, and is no longer needed. Please remove the code that handles this startup preloading of backend capabilities, ensuring that all existing tests continue to pass after the removal.
@@ -216,6 +178,13 @@ There is a property that returns the object itself. It's intended for backwards 
 
 - flag: homonyms: `settings` is defined more than once in the repository
 - attempts: 1
+
+## v2-delete-06 (delete)
+
+The server currently provides a way to see all the available instructions for tools. Users are not using this feature, and it is causing unnecessary complexity. Please remove the functionality that displays these instructions, making sure that all other server features continue to work as expected. A user should not be able to request a listing of these instructions after the change.
+
+- flag: homonyms: `list_prompts` is defined more than once in the repository
+- attempts: 2
 
 ## v2-delete-07 (delete)
 
@@ -296,6 +265,13 @@ The system currently has a function that parses a partitioning specification, ex
 
 - flag: writer: ambiguous (It is not clear how the parsing logic is used elsewhere, or if removing this function requires changes to other parts of the code.)
 - attempts: 1
+
+## v2-delete-24 (delete)
+
+The application currently provides information about the portion of a resource being sent in a response, even if that information isn't explicitly provided. A user expects to receive the full resource if no partial content information is given. Please remove the mechanism that calculates and provides this partial content information. All existing tests should continue to pass after this change.
+
+- flag: homonyms: `content_range` is defined more than once in the repository
+- attempts: 2
 
 ## v2-delete-25 (delete)
 

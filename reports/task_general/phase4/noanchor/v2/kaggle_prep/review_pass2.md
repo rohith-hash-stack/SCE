@@ -1,6 +1,13 @@
 # No-anchor prompts: Pass 2
 
-30 of 36 target tasks rewritten (15 accepted), relaxed scrubber (class names banned only as written), at most 3 tries.
+36 of 36 target tasks rewritten (19 accepted), relaxed scrubber (class names banned only as written), at most 3 tries.
+
+## v2-rename-02 (rename) - REJECTED
+
+The application sometimes misinterprets the kind of data it's processing when multiple possibilities exist. It tries to figure out the correct data type by looking at specific values within the data. The process it uses to do this is currently identified in a certain way. I need this process replaced with a new one, but it must still work exactly the same way – correctly identifying data types. The new process should be called `perform_step`, and everything that currently uses the old process, including tests and any automatically created parts of the application, must be changed to use the new name. A user should continue to see the application correctly understand their data.
+
+- tries: 3; banned-word hint shown: True; reason: pass 1 rejected
+- violation: backticks
 
 ## v2-rename-03 (rename) - REJECTED
 
@@ -75,6 +82,13 @@ The application sometimes displays an error message when a process is not in the
 - violation: backticks
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 
+## v2-rename-21 (rename) - REJECTED
+
+The application sometimes needs to create a basic, empty style to use as a starting point. Currently, the way this is done isn't clearly named internally. I want to rename this internal process to `perform_step` and update all related code to reflect this change. From the user's perspective, nothing should change – the application should continue to display styles correctly. The primary goal is to improve the internal clarity of the code, and all tests must continue to pass after the rename.
+
+- tries: 3; banned-word hint shown: True; reason: pass 1 rejected
+- violation: backticks
+
 ## v2-rename-22 (rename_hidden) - REJECTED
 
 When a visual style is no longer needed, the system updates the displayed text. I need to change how this update is triggered. The current trigger needs to be renamed to `perform_step` throughout the entire project – in all code, tests, templates, and any files containing code snippets. The goal is to ensure that when a style is no longer needed, the text still updates correctly, and all existing tests pass, but the internal process initiating this update is now called something different. Avoid changing any other similar operations in the project.
@@ -135,6 +149,21 @@ When an error occurs while processing a web request, the application currently u
 - flag: homonyms: `handler` is defined more than once in the repository
 - flag: little to describe: no docstring and at most 3 body lines
 
+## v2-delete-03 (delete)
+
+The system can find tools based on a user's text input. This functionality is currently built inside a function that sets up tools. I need to remove the ability to find tools using text, but the overall tool setup process must still work correctly, and any existing tests must continue to pass. Users should no longer be able to ask the system to locate tools by describing what they do.
+
+- tries: 2; banned-word hint shown: True; reason: pass 1 rejected
+- flag: homonyms: `search` is defined more than once in the repository
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+
+## v2-delete-06 (delete)
+
+The server currently provides a way to see all the available instructions for tools. Users are not using this feature, and it is causing unnecessary complexity. Please remove the functionality that displays these instructions, making sure that all other server features continue to work as expected. A user should not be able to request a listing of these instructions after the change.
+
+- tries: 2; banned-word hint shown: True; reason: pass 1 rejected
+- flag: homonyms: `list_prompts` is defined more than once in the repository
+
 ## v2-delete-11 (delete)
 
 When an application shuts down, resources acquired during dependency injection are supposed to be released. Currently, there's a mechanism that handles this release, especially when multiple resources need to be released at once. I need to remove this mechanism. The application should still shut down cleanly and release all necessary resources, even after this removal. The user should not observe any errors or unexpected behavior during shutdown.
@@ -156,6 +185,13 @@ The system allows users to define custom checks using strings. Currently, these 
 - tries: 2; banned-word hint shown: True; reason: pass 1 rejected
 - flag: homonyms: `evaluate` is defined more than once in the repository
 - flag: little to describe: no docstring and at most 3 body lines
+
+## v2-delete-24 (delete)
+
+The application currently provides information about the portion of a resource being sent in a response, even if that information isn't explicitly provided. A user expects to receive the full resource if no partial content information is given. Please remove the mechanism that calculates and provides this partial content information. All existing tests should continue to pass after this change.
+
+- tries: 2; banned-word hint shown: True; reason: pass 1 rejected
+- flag: homonyms: `content_range` is defined more than once in the repository
 
 ## v2-delete-25 (delete)
 
@@ -204,6 +240,13 @@ When setting up a web application route, the system currently uses a specific pr
 The application sometimes fails to correctly interpret version numbers when they are built from individual components instead of being parsed from a string. This happens when creating a version object programmatically. I need a change that ensures version objects are consistently created with the correct values when built piece by piece. Specifically, the method used to assemble these versions needs to be renamed to 'perform step', and all places where that assembly process is invoked must be updated to use the new name. The goal is to fix the incorrect version interpretation and ensure all tests pass after the change. Other version-building processes should not be affected.
 
 - tries: 2; banned-word hint shown: True; reason: pass 1 rejected
+
+## v2-rename-25 (rename)
+
+The code defines a data structure representing a file uploaded as part of a multipart form. Currently, this structure is identified by a specific name. I need to rename this structure to 'Conduit' throughout the entire project. This includes all places where it's referenced – in function calls, import statements, type hints, attribute access, and within test cases. Ensure all instances of the old name are replaced with 'Conduit', and no alias remains for the original name. The application should continue to function correctly, with all tests passing after this change.
+
+- tries: 1; banned-word hint shown: False; reason: pass 1 rejected
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
 
 ## v2-signature-04 (signature)
 
