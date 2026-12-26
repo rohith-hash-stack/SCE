@@ -39,8 +39,8 @@ import urllib.request
 
 # ---------- Config (pinned) ----------
 BRANCH = "feature/option3-contract-axis"
-CODE_COMMIT = "SET_AT_PIN"
-CODE_TREES = {"src": "SET_AT_PIN", "harness": "SET_AT_PIN"}
+CODE_COMMIT = "f9a595266c75cc5718a5f36b6024f04cc3e83f4e"
+CODE_TREES = {"src": "04b21cd5fd068cba284d58bd480be254005eac65", "harness": "3ea0e63c869fcf3022532966341ad7b2c5579fea"}
 REPO_URL = "https://github.com/rohith-hash-stack/SCE.git"
 EXPECTED_GITHUB_USER = "rohith-hash-stack"
 WRITER = "gemma3:27b"        # v1's writer: Google, neither the solver's family (Mistral) nor the card writer's (Qwen)
@@ -52,8 +52,9 @@ PORT = 11434
 V2 = "reports/task_general/phase4/noanchor/v2"
 CANDIDATES = f"{V2}/tasks_v2_candidates.json"
 INPUTS_DIR = f"{V2}/inputs"
-PINNED_SHA = {CANDIDATES: "SET_AT_PIN", f"{INPUTS_DIR}/writer_inputs.jsonl": "SET_AT_PIN",
-              f"{INPUTS_DIR}/repo_definitions.json": "SET_AT_PIN",
+PINNED_SHA = {CANDIDATES: "6c4ea2a4e58f855c12be0c483861171afcab9b08599fcda9400469162bbdcf52",
+              f"{INPUTS_DIR}/writer_inputs.jsonl": "ea2cc5fc2b66dc7b6ab9ba3d0928694c552a014a467765bca1e15c55da76a1b1",
+              f"{INPUTS_DIR}/repo_definitions.json": "c4c382e1bf89cf74bb6379f314a20ab0cd2d60802f30e4d874ef591742e769ad",
               "harness/experiments/r4/noanchor/dense_plan.json":
                   "4e29ef6cbb75a4107c643972144b27b8e55badda3efb965d0e2bc9df469229f9"}
 N_CANDIDATES = 86
