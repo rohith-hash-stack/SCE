@@ -2,7 +2,8 @@
 # NO-ANCHOR V2 SWEEP: 72 refactor tasks x 3 seeds x 2 arms = 432 runs (docs/r4/phase4/NO_ANCHOR_DESIGN.md §16.18
 # pre-registration, §16.20 gateway fixes, §16.21 this cell; user, 2026-12-26: "Build the 72 x 3 sweep cell").
 #
-# NOT PINNED YET. Every SET_AT_PIN field below is filled in a reviewed commit AFTER the v2 prep job
+# PINNED (§16.22) to d67c1d5b: the prep job's 45 frozen tasks, both indexes' plans, v2's counts. History: every
+# SET_AT_PIN field below was filled in a reviewed commit AFTER the v2 prep job
 # (kaggle/noanchor_v2_prep_cell.py) has finished and its outputs are reviewed:
 #   - frozen_prompts_v2.json + tasks_v2.json copied from reports/.../noanchor/v2/kaggle_prep/ into
 #     harness/experiments/r4/noanchor/ (FROZEN_V2_SHA, TASKS_V2_SHA);
@@ -42,8 +43,8 @@ import urllib.request
 
 # ---------- Config (pinned at review) ----------
 BRANCH = "feature/option3-contract-axis"
-CODE_COMMIT = "SET_AT_PIN"
-CODE_TREES = {"src": "SET_AT_PIN", "harness": "SET_AT_PIN"}
+CODE_COMMIT = "d67c1d5b26a5c8aea7b08add483535a55b44f071"
+CODE_TREES = {"src": "04b21cd5fd068cba284d58bd480be254005eac65", "harness": "bfcb1bcc61f9dac239f74940dfb71a69158d61a6"}
 REPO_URL = "https://github.com/rohith-hash-stack/SCE.git"
 EXPECTED_GITHUB_USER = "rohith-hash-stack"
 HARNESS_VERSION = "3"
@@ -53,9 +54,9 @@ N_TASKS = 72
 FROZEN_V1 = "harness/experiments/r4/noanchor/frozen_prompts_v1.json"
 FROZEN_V1_SHA = "49bdd6146f49c9dba1055926120c7a32c4e5e7079131051898cf7bb3556a12a2"
 FROZEN_V2 = "harness/experiments/r4/noanchor/frozen_prompts_v2.json"
-FROZEN_V2_SHA = "SET_AT_PIN"
+FROZEN_V2_SHA = "540280ff0f3af342d6558b00700d82e4c1e97641efcd779e21a01b0c7e9272b9"
 TASKS_V2 = "harness/experiments/r4/noanchor/tasks_v2.json"
-TASKS_V2_SHA = "SET_AT_PIN"
+TASKS_V2_SHA = "edc91cb361972ae9cc56652a63891c196b9a37900c52a55f94587e67dba3dee3"
 MODEL = "devstral-small-2:24b-instruct-2512-q4_K_M"
 MODEL_LAYERS = {"model": "sha256:c580819bed79c92d01a42227bd6d8fd66b9ec60d5329f5eb73f812f156af7807",
                 "template": "sha256:580f051b6624bd17f29bb37554ec19feb4ab18cda4f948739016b6a5f300b026",
@@ -80,10 +81,10 @@ ENCODER_REPO = "jinaai/jina-embeddings-v2-base-code"
 MODEL_REV = "516f4baf13dec4ddddda8631e019b5737c8bc250"
 V1_INDEX_DATASET = "noanchor-index-jina-v2"
 V1_INDEX = (147, 281819)                       # states, vectors
-V1_PLAN_SHA = "SET_AT_PIN"                     # sha256 of each index manifest's plan: how the cell finds each
-V2_PLAN_SHA = "SET_AT_PIN"                     # attached index, whatever the dataset's slug (sweep.identify_indexes)
-V2_INDEX_DATASET = "SET_AT_PIN"                # the NEW dataset saved from the prep job (recorded; never v1's)
-V2_INDEX = ("SET_AT_PIN", "SET_AT_PIN")        # states, vectors (from kaggle_prep/dense/manifest.json)
+V1_PLAN_SHA = "8a7bdd8836de9bd4539590f5364a7512716811e7ec1a6ae004045f009613c36a"                     # sha256 of each index manifest's plan: how the cell finds each
+V2_PLAN_SHA = "b901b710e596e2d7509cd61ca56533a872b72f80ea21bd71eb546fb0be7b5a9e"                     # attached index, whatever the dataset's slug (sweep.identify_indexes)
+V2_INDEX_DATASET = None                        # the NEW dataset's slug: not given yet (found by V2_PLAN_SHA)
+V2_INDEX = (11, 75850)                        # states, vectors (from kaggle_prep/dense/manifest.json)
 PREP_RESULTS = "reports/task_general/phase4/noanchor/v2/kaggle_prep"     # its expected/<id>.json: v2's filters
 REPO_URLS = {
     "aiohttp": "https://github.com/aio-libs/aiohttp.git", "arrow": "https://github.com/arrow-py/arrow.git",

@@ -291,12 +291,55 @@ def test_audit_writes_to_the_callers_report_dir(tmp_path):
 CELL = os.path.join(ROOT, "kaggle/noanchor_v2_sweep_cell.py")
 
 
-def test_unpinned_cell_stops_before_any_network_or_gpu_step(tmp_path):
+def test_cell_stops_before_any_network_or_gpu_step_without_a_token(tmp_path):
+    """Pinned (§16.22): with no GITHUB_TOKEN and no Kaggle secrets the cell stops at its first step, before any
+    network call (no clone, no download, no GPU)."""
     r = subprocess.run([sys.executable, CELL], cwd=tmp_path, capture_output=True, text=True, timeout=60,
                        env={"PATH": os.environ["PATH"]})
-    assert r.returncode == 1 and "this cell is not pinned yet" in r.stderr
-    for k in ("CODE_COMMIT", "FROZEN_V2_SHA", "TASKS_V2_SHA", "V2_INDEX_DATASET", "V2_INDEX"):
-        assert k in r.stderr or "code" in r.stderr
+    assert r.returncode == 1 and "GITHUB_TOKEN unavailable" in r.stderr
+    assert "$ git" not in r.stdout and "$ curl" not in r.stdout
+
+
+def _cell_value(name):
+    import ast
+    tree = ast.parse(open(CELL).read())
+    return next(ast.literal_eval(n.value) for n in tree.body if isinstance(n, ast.Assign)
+                and getattr(n.targets[0], "id", None) == name)
+
+
+def test_cell_pins_match_the_repository():
+    import hashlib
+    sha = lambda p: hashlib.sha256(open(os.path.join(ROOT, p), "rb").read()).hexdigest()  # noqa: E731
+    assert sha(_cell_value("FROZEN_V1")) == _cell_value("FROZEN_V1_SHA")
+    assert sha(_cell_value("FROZEN_V2")) == _cell_value("FROZEN_V2_SHA")
+    assert sha(_cell_value("TASKS_V2")) == _cell_value("TASKS_V2_SHA")
+    prep = "reports/task_general/phase4/noanchor/v2/kaggle_prep/"
+    for f in ("frozen_prompts_v2.json", "tasks_v2.json"):                  # copied unchanged from the prep job
+        assert sha(prep + f) == sha("harness/experiments/r4/noanchor/" + f)
+    v1m, v2m = json.load(open(V1_MAN)), json.load(open(V2_MAN))
+    assert SW.plan_sha(v1m["plan"]["states"]) == _cell_value("V1_PLAN_SHA")
+    assert SW.plan_sha(v2m["plan"]["states"]) == _cell_value("V2_PLAN_SHA")
+    assert v1m["plan"]["states"] == json.load(open(os.path.join(ROOT, "harness/experiments/r4/noanchor/"
+                                                                      "dense_plan.json")))["states"]
+    assert _cell_value("V2_INDEX") == (v2m["stats"]["states"], v2m["stats"]["embedded"]) == (11, 75850)
+    assert _cell_value("V1_INDEX") == (v1m["stats"]["states"], v1m["stats"]["embedded"])
+    assert v2m["complete"] and v2m["model"]["revision"] == _cell_value("MODEL_REV")
+    commit, trees = _cell_value("CODE_COMMIT"), _cell_value("CODE_TREES")
+    git = lambda *a: subprocess.run(["git", "-C", ROOT, *a], capture_output=True, text=True).stdout.strip()  # noqa
+    assert {k: git("rev-parse", f"{commit}:{k}") for k in trees} == trees
+    assert git("rev-parse", f"{commit}:harness/experiments/r4/noanchor/tasks_v2.json") == \
+        git("rev-parse", "HEAD:harness/experiments/r4/noanchor/tasks_v2.json")
+    for k in ("src", "harness"):                                           # nothing the runs read changed since
+        assert git("rev-parse", f"HEAD:{k}") == trees[k]
+
+
+def test_pinned_tasks_resolve_in_the_two_indexes():
+    t = SW.sweep_tasks(SW.v1_tasks(), SW.v2_tasks())
+    v1s = json.load(open(V1_MAN))["plan"]["states"]
+    v2s = json.load(open(V2_MAN))["plan"]["states"]
+    where = collections.Counter("v1" if x["parent"] in v1s.get(x["repo"], []) else
+                                "v2" if x["parent"] in v2s.get(x["repo"], []) else "none" for x in t)
+    assert where == {"v1": 57, "v2": 15}
 
 
 def test_cell_runs_every_run_with_v2_and_the_pinned_settings():
