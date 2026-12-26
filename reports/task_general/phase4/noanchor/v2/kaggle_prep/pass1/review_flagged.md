@@ -1,6 +1,6 @@
 # No-anchor prompts: flagged and rejected
 
-32 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
+42 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
 
 ## v2-delete-01 (delete) - REJECTED
 
@@ -28,6 +28,16 @@ There is a function that determines if a class is a standard library dataclass, 
 - flag: homonyms: `is_builtin_dataclass` is defined more than once in the repository
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - violation: copies text from the code: if a class is a
+- attempts: 2
+
+## v2-delete-25 (delete) - REJECTED
+
+There is a method that, when called on an object, is supposed to return a mutable mapping. However, it always raises a `NotImplementedError`. Remove this method. The application should continue to function correctly, and all existing tests should still pass after the removal.
+
+- flag: homonyms: `lookup` is defined more than once in the repository
+- flag: little to describe: no docstring and at most 3 body lines
+- scrubber warning: code-like token `NotImplementedError` (not a repository name)
+- violation: backticks
 - attempts: 2
 
 ## v2-move-02 (move) - REJECTED
@@ -61,6 +71,14 @@ A component within a provider is responsible for incorporating new instructions,
 A provider has a method that processes incoming items, which can be either pre-defined data structures or functions intended to be turned into data structures. The method also handles enabling or disabling these items. I need this method's functionality to be renamed to `perform_step`. Update all uses of the method throughout the codebase – calls, references, and tests – to reflect this change. Ensure that all tests pass after the renaming.
 
 - flag: homonyms: `add_resource` is defined more than once in the repository
+- violation: backticks
+- attempts: 2
+
+## v2-rename-06 (rename_hidden) - REJECTED
+
+A provider has a function that incorporates new functionality into its managed components. It can accept pre-built components or process decorated functions to create them, handling configuration details like enabling, disabling, and metadata. I need this function renamed to `perform_step` and all uses of the original name updated across the entire project, including tests and any places where the name appears as a string. The existing functionality should remain unchanged, and all tests must still pass after the renaming.
+
+- flag: homonyms: `add_tool` is defined more than once in the repository
 - violation: backticks
 - attempts: 2
 
@@ -140,6 +158,16 @@ The code manages a stack of visual styles, and a method removes the last style f
 - violation: backticks
 - attempts: 2
 
+## v2-rename-23 (rename_hidden) - REJECTED
+
+A function parses a string, typically from an HTTP header, and constructs an object based on its content. This function is used in several places across the codebase. I need to rename this function to `perform_step` and ensure all calls and references to the original function name are updated accordingly, including within tests and string literals. Other functions with similar names should remain unchanged. All tests must still pass after this change.
+
+- flag: homonyms: `from_header` is defined more than once in the repository
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: names the target `from_header` (every word of it)
+- violation: backticks
+- attempts: 2
+
 ## v2-rename-24 (rename_hidden) - REJECTED
 
 There is a function that adds a rule or factory to a mapping and binds it. This function is used throughout the project, including in tests. I need to rename this function to `perform_step` and update all usages of the old name to the new name. This includes calls, references, and uses within tests, templates, stub files, and strings. All tests must continue to pass after the change. Other functions named `add` elsewhere in the project should remain unchanged.
@@ -185,6 +213,14 @@ Currently, when informing a connected client about an event, the notification ob
 - violation: backticks
 - attempts: 2
 
+## v2-signature-09 (signature) - REJECTED
+
+There is a function that verifies if a mode is correctly associated with a provider. Currently, the mode can be passed as a standard argument. I need to modify this so the mode must be passed using a keyword, specifically named 'mode'. This change needs to be applied to every call of this function throughout the codebase and tests, and all tests must still pass. The accepted values for the mode are defined by the `mode` enumeration.
+
+- flag: signature: the parameter name stays in the request
+- violation: backticks
+- attempts: 2
+
 ## v2-signature-12 (signature) - REJECTED
 
 A function determines if an object is a collection type. Currently, its single required input is passed as a positional argument. I need to modify this function so that its input must be passed as a keyword argument. Update all call sites throughout the project and tests to reflect this change, ensuring all tests still pass. The input, representing the object being checked, remains a required parameter.
@@ -202,11 +238,26 @@ There's a function that validates a JSON schema. Currently, you can pass the sch
 - violation: backticks
 - attempts: 2
 
+## v2-delete-05 (delete)
+
+There is a property that returns the object itself. It's intended for backwards compatibility with older versions of the software, and logs a warning when accessed. This property is no longer needed and should be removed. Ensure that all existing tests continue to pass after removing it.
+
+- flag: homonyms: `settings` is defined more than once in the repository
+- attempts: 1
+
 ## v2-delete-07 (delete)
 
 There is a script that sets up a server, discovers skills available on it, and downloads them to a temporary directory. The script includes a function that orchestrates this entire process, printing output to the console as it goes. Remove this orchestration function. The remaining functionality, including skill discovery and downloading, should still work correctly and all tests should continue to pass.
 
 - flag: homonyms: `main` is defined more than once in the repository
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
+## v2-delete-09 (delete)
+
+There is a function within a handler class that takes a response model, a response, and a parsed object as input. It handles different types of parsed objects, like iterables, parallel models, adapters, and base models, and returns a modified version of the parsed object. This function should be removed, but all existing tests should continue to pass after the removal.
+
+- flag: homonyms: `_finalize_parsed_result` is defined more than once in the repository
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
@@ -217,6 +268,14 @@ There's a piece of code that checks if a streaming option is enabled in the inpu
 - flag: homonyms: `_register_streaming_from_kwargs` is defined more than once in the repository
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
+
+## v2-delete-13 (delete)
+
+A function exists that verifies the number of arguments given when defining a model. It compares the actual number of arguments to the expected number, as stored in the model's internal data. If there's a mismatch, it throws an error. Remove this argument-counting function, but make sure all the tests still work correctly afterward.
+
+- flag: homonyms: `check_parameters_count` is defined more than once in the repository
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
 
 ## v2-delete-18 (delete)
 
@@ -256,6 +315,14 @@ The authorization check function currently accepts the context as a positional a
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
+## v2-signature-06 (signature)
+
+The method that retrieves a value from a session-scoped store currently accepts a string identifier as a positional argument. Change this so the identifier must be passed as a keyword argument. Update all places where this method is called to use keyword-style passing for this identifier. Ensure that all tests continue to pass after this change.
+
+- flag: signature: the parameter name stays in the request
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
 ## v2-signature-11 (signature)
 
 There is a function that creates a new model based on a provided Pydantic model. Currently, the Pydantic model is passed as the first argument to this function. I need to change this so that the Pydantic model must be passed using a keyword argument. Update all places where this function is called to use the keyword argument instead of passing it positionally. Ensure all tests continue to pass after this change.
@@ -271,9 +338,24 @@ Currently, when reporting an issue, the code accepts the description of the prob
 - flag: signature: the parameter name stays in the request
 - attempts: 2
 
+## v2-signature-15 (signature)
+
+A method that searches a tree for nodes currently accepts a filter condition as either a positional or keyword argument. I need to modify this so the filter condition must always be passed using its name. Update all call sites of this method to use the named argument, ensuring all tests continue to pass. The filter condition itself remains required, and its type is unchanged.
+
+- flag: signature: the parameter name stays in the request
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
 ## v2-signature-16 (signature)
 
 The function that creates a string from a mapping or iterable currently accepts its input as a positional argument. Change this so that the input must be passed as a keyword argument. Update all places where this function is called to use the keyword argument instead of a positional one. The overall behaviour of the function and the application should remain the same, and all tests should continue to pass after the change.
+
+- flag: signature: the parameter name stays in the request
+- attempts: 1
+
+## v2-signature-17 (signature)
+
+The code takes a string and parses it into a dictionary, splitting key-value pairs. Currently, the input string is passed as a positional argument. Change this so the input string must be passed as a keyword argument. Update all places where this function is called to use the keyword argument instead of a positional one, ensuring all tests continue to pass after the change.
 
 - flag: signature: the parameter name stays in the request
 - attempts: 1
