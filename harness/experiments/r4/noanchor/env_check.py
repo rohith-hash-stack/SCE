@@ -169,7 +169,8 @@ def main(argv=None) -> int:
         print(json.dumps({k: rep[k] for k in ("tasks", "ok", "pass")}))
         return 0 if rep["pass"] else 8
     from harness.experiments.r4.noanchor.phase_b import phase_b_tasks
-    task = next(t for t in phase_b_tasks() if t["id"] == a.task)
+    task = json.load(open(a.task)) if a.task.endswith(".json") else \
+        next(t for t in phase_b_tasks() if t["id"] == a.task)       # a task record (the v2 sweep's 72) or a v1 id
     rec = check(task, os.path.abspath(a.clone), a.cache, run_tests=not a.no_tests, expected_dir=a.expected_dir)
     with open(a.out, "a") as fh:
         fh.write(json.dumps(rec) + "\n")

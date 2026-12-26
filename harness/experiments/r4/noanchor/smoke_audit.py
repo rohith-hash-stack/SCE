@@ -11,7 +11,8 @@ Inputs (the smoke cell's results folder):
 
     python -m harness.experiments.r4.noanchor.smoke_audit RESULTS_DIR [--seed 910]
 
-Writes `smoke_audit.json`, `anchor_log.jsonl` and `SMOKE_AUDIT.md` into RESULTS_DIR. Exit 0 when all six checks pass.
+Writes `smoke_audit.json`, `anchor_log.jsonl` and `SMOKE_AUDIT.md` into `--report-dir`, or into RESULTS_DIR only if
+it holds none yet (never over a committed audit; `report_target`). Exit 0 when all six checks pass.
 
 **The checks (pre-registered in §16.6, tightened in §16.8 before any smoke run):**
 1. Infrastructure: every planned run has a score, no `.error.json` is left, no run ended in `model_error`.
@@ -322,12 +323,30 @@ def spurious_commits(commits: list[dict], calls: list[dict]) -> list[dict]:
     return out
 
 
+REPORT_FILES = ("smoke_audit.json", "anchor_log.jsonl", "SMOKE_AUDIT.md")
+
+
+def report_target(out_dir: str, report_dir: str | None) -> str:
+    """Where `audit(write=True)` writes its reports (§16.21): `report_dir` when the caller gives one (created; its own
+    earlier reports are replaced); otherwise the run folder itself, but never over reports already there (a
+    committed smoke audit is not overwritten by an ad-hoc re-audit: pass `report_dir`)."""
+    if report_dir is not None:
+        os.makedirs(report_dir, exist_ok=True)
+        return report_dir
+    there = [f for f in REPORT_FILES if os.path.exists(os.path.join(out_dir, f))]
+    if there:
+        raise FileExistsError(f"{out_dir} already holds {there}: pass report_dir (CLI --report-dir) for a re-audit")
+    return out_dir
+
+
 def audit(out_dir: str, tasks: list[dict], seed: int, arms=ARMS, write: bool = True, v2: bool = False,
-          extra_hidden: dict[str, list[str]] | None = None) -> dict:
+          extra_hidden: dict[str, list[str]] | None = None, report_dir: str | None = None) -> dict:
     """`v2` (Phase B v2, §16.12): check 2 = every tool executes cleanly (no unknown tool, no tool that ended the run),
     with usage reported; check 3 adds the truncation guards (no prompt above PROMPT_HARD_MAX, no guard error, no
     `truncating input prompt` in the saved Ollama log); check 4 decides on the refined rule (the original is logged);
-    and the re-smoke bar (zero-edit and turn-cap runs) plus the cycle-trigger and scratch-test counts are added."""
+    and the re-smoke bar (zero-edit and turn-cap runs) plus the cycle-trigger and scratch-test counts are added.
+    `report_dir`: where the reports go (`report_target`); checked before any work, so a refused write costs nothing."""
+    target = report_target(out_dir, report_dir) if write else None
     by_id = {t["id"]: t for t in tasks}
     iso_p = os.path.join(out_dir, "isolation.json")
     iso = {r["id"]: r for r in json.load(open(iso_p))["rows"]} if os.path.exists(iso_p) else {}
@@ -516,13 +535,13 @@ def audit(out_dir: str, tasks: list[dict], seed: int, arms=ARMS, write: bool = T
            "outcomes": {a: {o: sum(1 for r in arm_rows(a) if r["outcome"] == o) for o in
                             sorted({r["outcome"] for r in arm_rows(a)})} for a in arms}}
     if write:
-        with open(os.path.join(out_dir, "smoke_audit.json"), "w") as fh:
+        with open(os.path.join(target, "smoke_audit.json"), "w") as fh:
             json.dump(rep, fh, indent=1, default=str)
-        with open(os.path.join(out_dir, "anchor_log.jsonl"), "w") as fh:
+        with open(os.path.join(target, "anchor_log.jsonl"), "w") as fh:
             for r in rows:
                 fh.write(json.dumps({k: r[k] for k in ("run", "task", "arm", "family", "repo", "outcome", "anchor")},
                                     default=str) + "\n")
-        with open(os.path.join(out_dir, "SMOKE_AUDIT.md"), "w") as fh:
+        with open(os.path.join(target, "SMOKE_AUDIT.md"), "w") as fh:
             fh.write(markdown(rep))
     return rep
 
@@ -582,7 +601,8 @@ def markdown(rep: dict) -> str:
                                                                                         default=str)[:6000], "```",
           "", "## Anchor discovery (2×2, descriptive)", "", "```", json.dumps(rep["two_by_two"], indent=1), "```", "",
           "## Outcomes (descriptive; decide nothing)", "", "```", json.dumps(rep["outcomes"], indent=1), "```", ""]
-    return "\n".join(L)
+    from harness.experiments.r4.noanchor.mechanisms import post_run_markdown
+    return "\n".join(L) + post_run_markdown(smoke=rep)
 
 
 def main(argv=None) -> int:
@@ -591,10 +611,11 @@ def main(argv=None) -> int:
     p.add_argument("--seed", type=int, default=910)
     p.add_argument("--v2", action="store_true", help="Phase B v2 checks and the re-smoke bar (§16.12)")
     p.add_argument("--ids", nargs="*", help="task ids (default: the 16 smoke tasks)")
+    p.add_argument("--report-dir", help="write the reports here (required when RESULTS_DIR already holds them)")
     a = p.parse_args(argv)
     from harness.experiments.r4.noanchor.phase_b import phase_b_tasks, smoke_tasks
     tasks = [t for t in phase_b_tasks() if t["id"] in a.ids] if a.ids else smoke_tasks()
-    rep = audit(a.out, tasks, a.seed, v2=a.v2)
+    rep = audit(a.out, tasks, a.seed, v2=a.v2, report_dir=a.report_dir)
     print(markdown(rep)[:4000])
     return 0 if rep["pass"] else 7
 

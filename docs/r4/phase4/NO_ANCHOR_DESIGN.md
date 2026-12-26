@@ -2883,3 +2883,105 @@ the derived check passes; moves use Move Option (a) from `v2_verify/moves.json`.
 
 With the fixes, the replay shows U's move-05 run accepted at turn 21 on a tree that resolves. So the bug turned
 PRISM_GW_U from 4/8 into 3/8.
+
+### 16.21 The 72 × 3 sweep cell and the mechanism checklist (user, 2026-12-26; `sweep.py`, `kaggle/noanchor_v2_sweep_cell.py`, `mechanisms.py`)
+
+**Three edge cases, checked before building the cell.**
+- **A file absent from the start tree.** `phase_b.start_text_reader` (lifted out of `run` so it can be tested) answers
+  None when `git show <start tree>:<file>` fails. `UGateway._in_start` then says "not in the start tree" and never
+  falls back to `base._orig`.
+  - This matters for a file the agent creates outside `edit_file` (e.g. with `run_shell`): there `_orig` holds the
+    agent's own definitions.
+  - Test: `test_git_show_reader_treats_a_new_file_as_absent_without_fallback`.
+- **Scratch-test edits no longer reset the blocked-`done` cap.** Writing `tests/test_scratch_*.py` is not progress on
+  the code, so it no longer resets the count (one line in `ugateway.after`).
+- **The smoke audit never overwrites a committed report.** `audit(report_dir=...)` writes where the caller says.
+  - Without `report_dir`, it refuses (`FileExistsError`) to write over `smoke_audit.json`, `anchor_log.jsonl` or
+    `SMOKE_AUDIT.md` already in the run folder.
+  - The CLI gains `--report-dir`. The sweep cell writes each seed's audit to `sweep_v2/audit/seed_<s>/`.
+
+**The sweep (`sweep.py`; the cell only orchestrates).**
+- **Tasks:** v1's 27 refactors and v2's 45, every run with `--v2`.
+  - v2's are built from `frozen_prompts_v2.json` + `tasks_v2.json` the way `phase_b_tasks` builds v1's.
+  - Each task's record is passed to `phase_b` as a JSON file. `env_check` now also takes a task record, so v1 and v2
+    filters are computed by the same code.
+- **Seeds:** 911, 912, 913. §16.6 put the full sweep at seed 911; 910 was the smoke test.
+- **Order:** seed by seed. Inside a seed, the families go round-robin, and inside a family the tasks follow
+  `v2_select.family_queue` (pilot / held-out alternating, repositories in turn; ties by id). Each (task, seed) pair runs
+  both arms back-to-back.
+- **Arm order:** the arm that goes first alternates inside each family and flips by seed.
+  - Alternating by pair index alone would have given rename and move BASE first, and signature and delete U first,
+    in every seed.
+- **Dual index:** both datasets must be attached, under different names, with the same encoder files and pinned
+  state / vector counts.
+  - Every start state is resolved (v1's first) before Ollama starts.
+  - A state in neither index stops the cell, naming the task.
+- **The expected-test filter:**
+  - v2's 45 come from the prep job (`kaggle_prep/expected/`); v1's 27 are computed on CPU in the first session. Each
+    is copied once into `sweep_v2/expected/`.
+  - After each pair, `filter_parity` checks that both runs read the file as written: source `pre-step`, the same
+    before / after / dropped.
+- **Resume:** the results folder is restored from GitHub, and the run order resumes at the first unfinished run.
+  - A run with 2 failed attempts is given up and reported.
+  - A run killed by the soft stop is not counted as a failure.
+- **Soft stop:** no pair starts after 10.5 h, or when its runs would not end by 11 h at the slowest run so far
+  (30 min before any). A run still going at 11.25 h is killed and runs again next session. That leaves about 45 min for
+  the audit and the final push before Kaggle's 12 h.
+- **Pushes:** after every pair, and at the end of the session.
+- **Diagnostics, per session and cumulative** (`SWEEP_STATUS.md`, `sweep_status.jsonl`):
+  - checks 3 / 4 / 5 per seed;
+  - PRISM_GW_U's commits, spurious commits, skipped `not_in_start` changes, `target_unresolved`, `blocked_done_cap`
+    and done blocks;
+  - filter parity;
+  - cycle triggers (on a compacted read or not, an edit within 5 turns);
+  - `edit_file` mismatches;
+  - scratch tests (made / run / removed);
+  - outcomes;
+  - `ollama ps` after load and at the end;
+  - one Ollama server log per session, joined for check 3's truncation search.
+- **Not pinned yet:** the commit, the trees, the v2 frozen files' sha256, the v2 index dataset's name and counts.
+  These are filled after the prep job's outputs are reviewed. Until then the cell stops at its first check
+  (tested).
+- **Output size:** smoke 1's 32 runs took 11 MB, so 432 runs come to about 150 MB in the results folder, plus about
+  3 MB of Ollama log per session. No single file is near GitHub's limits.
+
+**The mechanism checklist** (`mechanisms.py`; document `docs/r4/phase4/noanchor_mechanism_checklist.md`, generated
+from it).
+- **What it holds:** 42 items in 6 groups. Each names its checks: pytest tests, the cell's pre-flight, post-run audit
+  keys, or manual.
+  - 40 items have at least one automated check; 2 are manual only.
+  - P8: `prism_find_references` does no scoring. This is a reading of the code and of the paper's wording.
+  - A7: the wording of the paper, and explaining each failing row.
+- **What keeps it honest** (`tests/test_noanchor_mechanisms.py`, a few seconds):
+  - every named test must exist;
+  - the document must equal what the manifest generates;
+  - the post-run section must be printed in `SWEEP_STATUS.md` and `SMOKE_AUDIT.md`. On smoke 1 it marks check 5's
+    spurious `ColorTriplet` commit FAIL.
+- **New contract tests:**
+  - **Inactive mechanisms in PRISM_GW_U:** a real U run on the tiny repository (lookups, change context, a rename,
+    done), with every inactive mechanism wrapped to record a call. The wrapped entry points:
+    - four-axis tags: `TaggingEngine`;
+    - Dijkstra / D_hybrid: `DistanceEngine` and `continuous_dijkstra`'s functions;
+    - the packers: `ContextKnapsackPacker` and `submodular_knapsack`;
+    - the sibling exemplar;
+    - `capture_pre_snapshot`.
+  - What that run asserts: none of these is called; `walk_callers` is; the index is built with `lazy_tags=True`; the
+    loop gets no ledger.
+  - **Negative control:** routing the same run's change context to PRISM's knapsack-packed `get_symbol_context`
+    records `ContextKnapsackPacker`, `DistanceEngine` and `TaggingEngine`, so the wrappers do catch these calls.
+    The exemplar's wrapper has no such control: on the tiny repository it would only run for a registry.
+  - **The other new tests:** live tools = the documented menu; pinned constants across code and cells; outcome gated
+    on done; possible references never block done; `static_guard` reads confident CALLS edges only (frozen source as
+    the contract); frozen code untouched (the FROZEN_OK check as a test).
+- **Gaps the request did not list, now on the checklist:**
+  - the encoder match between the two indexes (S3);
+  - arm-order counterbalancing (F6);
+  - the attempts / given-up policy (A5);
+  - Ollama logs joined across sessions (H3);
+  - the frozen-code check (P9);
+  - the checklist's own integrity (A6).
+- **Too brittle or not worth automating:**
+  - P8's "no scoring", and the paper's wording;
+  - the exemplar's negative control.
+  - Look-alike rules and `static_guard` behaviour are covered by tests in the slow PRISM suites
+    (`test_prism_gateway.py`, `test_phase1.py`). The checklist names those tests rather than copying them.

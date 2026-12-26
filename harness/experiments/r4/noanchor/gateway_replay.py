@@ -43,11 +43,9 @@ def replay(log_path: str, clone: str, task: dict, fixes: bool, until: int | None
         layer.shared = shared
         layer.menu = layer.route_symbols = layer.honest_impact = layer.fanout_compact = True
 
-        def start_text(rel):
-            x = R._git("-C", work, "show", f"{start_tree}:{rel}", check=False)
-            return x.stdout if x.returncode == 0 else None
+        from harness.experiments.r4.noanchor.phase_b import start_text_reader
         gw = UGateway(work, layer.reference_places, static_guard=layer.static_check, fixes=fixes,
-                      start_text=start_text if fixes else None)
+                      start_text=start_text_reader(work, start_tree) if fixes else None)
         layer.guard = StaticGuard(layer.wi.shadow, is_test=gw.base.is_test)
         layer.pre_gateway = gw.base
         gate = DoneGate(task, work, None, start_tree, binding=True)

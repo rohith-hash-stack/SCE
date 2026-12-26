@@ -322,6 +322,18 @@ def _strip_prompts(path: str) -> None:
 
 
 # ------------------------------------------------------------------------------------------------ the runner
+def start_text_reader(work: str, start_tree: str):
+    """v2 fix 1 (§16.20): `rel -> the file's text in the start tree`, or None when `git show` fails (the file did not
+    exist at the start, e.g. one the agent created). None never falls back to the gateway's `_orig` (`UGateway._in_start`),
+    so a definition in a new file is never a start-tree definition."""
+    import subprocess
+
+    def start_text(rel: str) -> str | None:
+        x = subprocess.run(["git", "-C", work, "show", f"{start_tree}:{rel}"], capture_output=True, text=True)
+        return x.stdout if x.returncode == 0 else None
+    return start_text
+
+
 def run(task: dict, arm: str, seed: int, clone: str, out: str, cache: str, model, turn_cap: int, index_dir=None,
         encoder=None, score_run: bool = True, record_full: bool = False, hygiene: bool = False,
         compact: bool = False, feedback: bool = False, guards: bool = False, edit_fix: bool = False,
@@ -425,11 +437,8 @@ def run(task: dict, arm: str, seed: int, clone: str, out: str, cache: str, model
                 from harness.experiments.r4.noanchor.ugateway import UGateway
                 layer.menu = layer.route_symbols = layer.honest_impact = True    # arm R's menu outputs
                 layer.fanout_compact = True
-                def start_text(rel, _t=start_tree):        # v2 fix 1: a file's text in the start tree
-                    x = R._git("-C", work, "show", f"{_t}:{rel}", check=False)
-                    return x.stdout if x.returncode == 0 else None
                 gateway = UGateway(work, layer.reference_places, static_guard=layer.static_check, fixes=v2,
-                                   start_text=start_text if v2 else None)
+                                   start_text=start_text_reader(work, start_tree) if v2 else None)
                 layer.guard = StaticGuard(layer.wi.shadow, is_test=gateway.base.is_test)
                 layer.pre_gateway = gateway.base
                 hlog.wrap_gateway(gateway)

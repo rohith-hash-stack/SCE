@@ -26,14 +26,16 @@
 **Phase B v2 fixes** (`fixes=True`, set by `phase_b.run` under `--v2` only; NO_ANCHOR_DESIGN.md §16.20). Without
 `fixes` the gateway behaves exactly as above (smoke 1 / smoke 2 replays):
 1. **Start-tree definitions only.** A classified change commits a target only if the definition existed in the start
-   tree (`start_text(file)`, else the file's text at its first edit, `base._orig`). Removing, renaming, moving or
+   tree (`start_text(file)`: `phase_b.start_text_reader`, `git show <start tree>:<file>`, where a file absent at the
+   start reads None and never falls back; without `start_text`, the file's text at its first edit, `base._orig`).
+   Removing, renaming, moving or
    re-signing a definition the run itself added (a helper in a file it created, or a temporary helper added to an
    existing file) commits nothing; it is logged as `def_change` with status `not_in_start`. (Smoke 1's
    `bd-move-05-na` U run: removing its own copy of `ColorTriplet` committed a `delete` that blocked `done` for 40
    turns.)
 2. **Blocked-`done` cap.** At most `DONE_BLOCK_CAP` (3) consecutive gateway `done` blocks with no applied edit
    between them; the next `done` is let through to the neutral done gate (as `"confirm": true` would be), logged
-   `blocked_done_cap`. Any applied edit resets the count. (A gateway block never counts toward the loop's
+   `blocked_done_cap`. Any applied edit resets the count, except an edit of a scratch test (`tests/test_scratch_*.py`). (A gateway block never counts toward the loop's
    3-rejections exit, `r3/loop.py:1071,1118`, so without this the run loops on `done` until the turn cap.)
 3. **Pre-edit lookups for whitespace-fixed edits.** `_actual_changes` runs before `base.after`, whose static guard
    re-indexes: a definition the edit removed is still resolved on the pre-edit index.
@@ -192,7 +194,8 @@ class UGateway:
         return find
 
     def _in_start(self, f: str, qual: str) -> bool:
-        """Fix 1: whether `qual` was defined in `f` in the start tree."""
+        """Fix 1: whether `qual` was defined in `f` in the start tree. With `start_text`, a file absent there (None)
+        is not in the start tree, and `base._orig` (a file's text at its first edit) is never consulted."""
         text = self.start_text(f) if self.start_text is not None else self.base._orig.get(f)
         return bool(text) and _find_def(_tree(text), qual)[0] is not None
 
@@ -312,7 +315,8 @@ class UGateway:
         early = None
         if applied and self.fixes:                            # fix 3: before the static guard re-indexes
             early = self._actual_changes(turn)
-            self.done_blocks = 0                              # fix 2: an applied edit resets the count
+            if not is_scratch(str(args.get("path", "")).replace("\\", "/").removeprefix("./")):
+                self.done_blocks = 0                          # fix 2: an applied edit (not a scratch test) resets it
         text = self.base.after(turn, tool, args, output, blocked)
         extra = []
         for t in self.targets:
