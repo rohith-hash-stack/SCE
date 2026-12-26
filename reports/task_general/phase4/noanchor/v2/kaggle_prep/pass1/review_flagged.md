@@ -1,6 +1,6 @@
 # No-anchor prompts: flagged and rejected
 
-21 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
+32 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
 
 ## v2-delete-01 (delete) - REJECTED
 
@@ -21,6 +21,15 @@ The application includes a mechanism for cleaning up resources associated with d
 - violation: names a function that must change: `_cleanup`
 - attempts: 2
 
+## v2-delete-16 (delete) - REJECTED
+
+There is a function that determines if a class is a standard library dataclass, excluding those created with a specific framework. It checks if a given class is a dataclass, and then verifies it doesn't have a particular attribute that identifies it as belonging to that framework. It also confirms that the class's declared attributes are consistent with its dataclass fields. Please remove this function, ensuring all tests still pass.
+
+- flag: homonyms: `is_builtin_dataclass` is defined more than once in the repository
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: copies text from the code: if a class is a
+- attempts: 2
+
 ## v2-move-02 (move) - REJECTED
 
 A function determines if a type is considered 'bare' based on its attributes. This function is currently located in a compatibility module. I need to move this function to a new module dedicated to relocated operations. Following the move, update all usages of this function throughout the entire project – including tests, type stubs, and any code referencing it – to point to its new location. The original compatibility module should no longer define or expose this function, but may import it from the new module if necessary. All tests must continue to pass after this refactoring.
@@ -30,12 +39,28 @@ A function determines if a type is considered 'bare' based on its attributes. Th
 - violation: names a function that must change: `is_bare`
 - attempts: 2
 
+## v2-move-15 (move) - REJECTED
+
+There's a function that renders a template file, replacing variables within it and optionally renaming the file if it has a `.tmpl` extension. This function is currently located in a utility module. I need to move this function into a newly created utility module called `scrapy/utils/relocated_ops.py`. After moving it, I need to update all places where this function is imported and used throughout the entire project, including tests and any re-exports, so they point to the new location. The original module should no longer define or expose this function, but may import it from the new module if needed. All existing tests must continue to pass after this change.
+
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: backticks
+- attempts: 2
+
 ## v2-rename-04 (rename_hidden) - REJECTED
 
 A component within a provider is responsible for incorporating new instructions, which can be provided as structured data or through decorated functions. This process is triggered by a specific function that needs to be renamed to `perform_step`. Please update all uses of this function – including calls, references, and occurrences in tests, strings, and templates – to reflect the new name. The goal is to ensure the same functionality is achieved with the updated naming, and all tests remain functional.
 
 - flag: homonyms: `add_prompt` is defined more than once in the repository
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: backticks
+- attempts: 2
+
+## v2-rename-05 (rename_hidden) - REJECTED
+
+A provider has a method that processes incoming items, which can be either pre-defined data structures or functions intended to be turned into data structures. The method also handles enabling or disabling these items. I need this method's functionality to be renamed to `perform_step`. Update all uses of the method throughout the codebase – calls, references, and tests – to reflect this change. Ensure that all tests pass after the renaming.
+
+- flag: homonyms: `add_resource` is defined more than once in the repository
 - violation: backticks
 - attempts: 2
 
@@ -78,12 +103,30 @@ There's a function that handles loading locale information, accepting either a l
 - violation: backticks
 - attempts: 2
 
+## v2-rename-17 (rename_hidden) - REJECTED
+
+A property retrieves the last configuration wrapper from a stack. This property is used throughout the project, including in tests and potentially in generated code. Rename this property to `perform_step` and update all references to the old name. Ensure all tests pass after the change, and that no instances of the old name remain. Other similarly named elements elsewhere in the codebase should not be modified.
+
+- flag: little to describe: no docstring and at most 3 body lines
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: backticks
+- attempts: 2
+
 ## v2-rename-18 (rename_hidden) - REJECTED
 
 There is a method within a schema generation process that finalizes a schema. This method is called multiple times throughout the codebase, including in tests and potentially within string literals or template definitions. I need to rename this method to `perform_step` and update all instances where it is used to reflect this change. Other similarly named methods elsewhere in the project should not be affected. The goal is to ensure all references use the new name and that the existing test suite continues to pass after the change.
 
 - flag: little to describe: no docstring and at most 3 body lines
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: backticks
+- attempts: 2
+
+## v2-rename-19 (rename_hidden) - REJECTED
+
+A class includes a method that validates a status value, raising an error if it's invalid. This method is called from various parts of the project, and its functionality is also tested. Rename this validation method to `perform_step` and update all calls to it throughout the codebase, including tests, to use the new name. Ensure all tests pass after the change and that no instances of the old method name remain. Only this specific validation method should be renamed; other code using the name `check` should be left as is.
+
+- violation: names the target `check`
+- violation: names the target `GraphNodeStatusError`
 - violation: backticks
 - attempts: 2
 
@@ -94,6 +137,16 @@ The code manages a stack of visual styles, and a method removes the last style f
 - flag: homonyms: `pop` is defined more than once in the repository
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - violation: names the target `StyleStack` (every word of it)
+- violation: backticks
+- attempts: 2
+
+## v2-rename-24 (rename_hidden) - REJECTED
+
+There is a function that adds a rule or factory to a mapping and binds it. This function is used throughout the project, including in tests. I need to rename this function to `perform_step` and update all usages of the old name to the new name. This includes calls, references, and uses within tests, templates, stub files, and strings. All tests must continue to pass after the change. Other functions named `add` elsewhere in the project should remain unchanged.
+
+- flag: homonyms: `add` is defined more than once in the repository
+- violation: names the target `add`
+- violation: names the target `Map`
 - violation: backticks
 - attempts: 2
 
@@ -111,6 +164,16 @@ A function determines if a provided type is a generic type. The type being check
 
 - flag: signature: the parameter name stays in the request
 - violation: names the target `is_generic`
+- attempts: 2
+
+## v2-signature-04 (signature) - REJECTED
+
+There is a function that generates a mapping of type variables to actual types. Currently, when calling this function, a dictionary representing an existing mapping can be passed as a positional argument. I need to change this so that the existing mapping must be passed using a keyword, specifically by writing `old_mapping=...`. Update all calls to this function throughout the codebase and its tests to use this keyword argument. Ensure all tests continue to pass after this change.
+
+- flag: signature: the parameter name stays in the request
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: names the target `generate_mapping` (every word of it)
+- violation: backticks
 - attempts: 2
 
 ## v2-signature-07 (signature) - REJECTED
@@ -155,6 +218,14 @@ There's a piece of code that checks if a streaming option is enabled in the inpu
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 1
 
+## v2-delete-18 (delete)
+
+There is a method on a response object that is intended to provide an iterator of events from a stream. However, this method always returns immediately without yielding any events, effectively doing nothing. Remove this method, as it is unused and misleading. Ensure that all existing tests continue to pass after removing it.
+
+- flag: homonyms: `_get_event_iterator` is defined more than once in the repository
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
 ## v2-delete-20 (delete)
 
 The system includes a feature that converts a series generation expression into SQL compatible with a specific data warehouse. This conversion involves handling the inclusivity or exclusivity of the series' end value. I need to remove this conversion feature completely, ensuring that all existing tests still pass after the removal. The code currently defines a function to perform this conversion.
@@ -162,6 +233,28 @@ The system includes a feature that converts a series generation expression into 
 - flag: homonyms: `generateseries_sql` is defined more than once in the repository
 - scrubber warning: partial_hint: a gold module stem or half a gold name's words
 - attempts: 2
+
+## v2-delete-22 (delete)
+
+The system currently has a function that parses a partitioning specification, extracting the start, end, and interval values. This function is used when defining how data is divided into segments. The function should be removed, but the rest of the system must continue to function correctly, and all existing tests must still pass after the removal. It's unclear if other parts of the code depend on the values returned by this function, or if the parsing logic is duplicated elsewhere.
+
+- flag: writer: ambiguous (It is not clear how the parsing logic is used elsewhere, or if removing this function requires changes to other parts of the code.)
+- attempts: 1
+
+## v2-signature-02 (signature)
+
+There is a function that takes a floating-point number representing a timestamp and normalizes it, converting it from milliseconds or microseconds to seconds if necessary. Currently, this function accepts the timestamp as a positional argument. I need to modify the function so that the timestamp must be passed as a keyword argument. This change must be applied to every place in the code and tests where the timestamp is passed to this function. All tests should continue to pass after this modification.
+
+- flag: signature: the parameter name stays in the request
+- attempts: 1
+
+## v2-signature-05 (signature)
+
+The authorization check function currently accepts the context as a positional argument. Change this so that the context must be passed as a keyword argument. Update all places where this function is called to use the keyword argument syntax when providing the context. Ensure that all tests continue to pass after this change.
+
+- flag: signature: the parameter name stays in the request
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
 
 ## v2-signature-11 (signature)
 
