@@ -2798,3 +2798,88 @@ the scrubber, as expected.
 - **The frozen set:** `frozen_prompts_v2.json` and `tasks_v2.json` are written to the job's results folder. They are
   copied into `harness/experiments/r4/noanchor/` in a reviewed local commit; v1's files are never written.
 - **If fewer than 45 pass:** nothing is frozen and no index is built.
+
+### 16.20 PRISM_GW_U's live architecture at `ad58c989`, and four gateway fixes for v2 (user, 2026-12-26; `ugateway.py`, `gateway_replay.py`)
+
+**What PRISM_GW_U actually runs (the code at `ad58c989`; this corrects earlier, broader descriptions).**
+- **No four-axis tags.** The index is built with `lazy_tags=True`. No U tool or gateway path reads the tags. The P4
+  sibling-exemplar packer is not wired into U.
+- **Callers are found by a 0–1 BFS.** `prism_change_context`'s callers and impact sections call
+  `walk_callers` (`src/prism/packer/candidate_index.py:365`). It runs over the reverse call graph, up to 6 hops; a
+  0-weight step goes to the front of the deque (`:277`). U uses no Dijkstra, no budgeted knapsack and no packer
+  scoring.
+- **`prism_find_references` does no scoring.** It lists resolved places (whole statements) and text mentions in file
+  order, without ranking.
+- **`static_guard` is advisory and runs only after an edit.** It runs after each applied edit, never at `done`, and
+  never blocks. Its arity check uses only confident CALLS edges. It skips TENTATIVE_CALL edges, `name_match` edges
+  (`static_guard.py:240`) and INSTANTIATES edges.
+- **`capture_pre_snapshot` is unused.** `phase_b.py` never calls it, so U carries none of the delete packets (D1–D3).
+- **The v2 prep cell is unaffected.** `kaggle/noanchor_v2_prep_cell.py` runs prompts, the gate, the
+  freeze and the index. Its env_check imports only `prepare` / `start_expected` from `phase_b`, which imports
+  `UGateway` lazily inside `run()`. The prep cell therefore never runs `ugateway.py`, and these fixes do not require
+  rebuilding or re-running it.
+
+**The bug (smoke 1, `bd-move-05-na`, PRISM_GW_U).**
+- At turn 7 the agent created `rich/relocated.py`, including its own temporary copy of `class ColorTriplet`.
+- At turn 20 it removed that copy. The gateway classified the removal as a delete and committed the target
+  `rich.relocated.ColorTriplet`, which never existed in the start tree.
+- That target then blocked every `done` from turn 21 to turn 60. A blocked `done` never counts toward
+  `STUCK_DONE_REJECTIONS`, so the run ended at the turn cap, stuck, with a tree that passes 18/18 hidden tests under
+  Move Option (a).
+
+**The four fixes.** All are on only with `--v2` (`UGateway(fixes=True)`); a v1 run is unchanged.
+1. **Only start-tree definitions are committed.** A changed definition becomes a target only if it exists in the
+   start tree. The check uses `git show <start_tree>:<file>` (`phase_b.start_text`), falling back to the gateway's
+   own `base._orig`. Anything else is logged as a `def_change` with status `not_in_start`. This covers both a file
+   the run created and a temporary helper added to an existing file. Every `target_commit` event now records
+   `in_start`.
+2. **A cap on consecutive gateway `done` blocks** (`DONE_BLOCK_CAP = 3`, in `ugateway.py`; `r3/loop.py` is
+   untouched).
+   - The 1st to 3rd consecutive blocked `done` with no applied edit in between are blocked as before. The 3rd
+     message adds: "PRISM will not block done again until you edit a file".
+   - The 4th passes the gateway and goes to the neutral done gate, the same gate either arm meets. It is logged as
+     `blocked_done_cap`.
+   - Any applied edit resets the count.
+   - Why this design: it keeps the gateway's worklist binding while the agent is still working. It turns a
+     gateway-only dead end into what BASE_IDE would face, without giving the gateway a veto that outlives the
+     agent's attention. The cap of 3 matches `STUCK_DONE_REJECTIONS`, which the gateway could otherwise dodge.
+3. **The whitespace-fixed edit is resolved against the pre-edit index.** `_actual_changes` now runs before
+   `base.after`. `base.after` calls the static guard, which re-indexes. Until that call the layer's builder is still
+   the pre-edit index (`reference_places` does not sync), so a delete whose text was whitespace-fixed resolves its
+   definition correctly.
+4. **No static-guard notes on `tests/test_scratch_*.py`.** The agent's scratch tests are its own; the guard is
+   never called on them.
+
+**Smoke audit, check 5.** It now also fails a run with a `target_commit` whose symbol was not in the start tree
+(`spurious_commits`).
+- v2 runs are judged by the event's `in_start` field.
+- Older logs use a lower bound: a commit in a file the run created.
+- On smoke 1 it flags exactly one run, `bd-move-05-na__PRISM_GW_U__910`, which committed `rich.relocated.ColorTriplet`
+  at turn 20 (`v2_verify/gateway_replay/smoke1_check5.json`).
+
+**Replay (`gateway_replay.py`, CPU).** The logged tool calls of `bd-move-05-na__PRISM_GW_U__910` (turns 1–26) were
+replayed through a fresh UGateway on the real index of the rich clone.
+- **Legacy:** this reproduces the run exactly. Turn 20 commits the `rich.relocated.ColorTriplet` delete, and turns
+  21–25 are all blocked, matching the log.
+- **With the fixes:** turn 20 gives `def_change` `not_in_start` and no commit; the only target is still
+  `rich.color.blend_rgb` (move). The turn-21 `done` is not blocked, and the neutral gate's binding check raises no
+  challenge, so `done` succeeds at turn 21.
+- Outputs: `v2_verify/gateway_replay/bd-move-05-na_U{,_fixes}.json`.
+
+**Smoke 1 refactors, outcome-gated.** A run counts as resolved only if it ended by `done`, its hidden tests pass and
+the derived check passes; moves use Move Option (a) from `v2_verify/moves.json`.
+
+| task | BASE_IDE | PRISM_GW_U |
+|---|---|---|
+| bd-delete-05 | – (target kept) | – (target kept) |
+| bd-delete-08 | – (target kept) | **R** |
+| bd-move-05-na | **R** (done 19) | – stuck at 60 (tree 18/18 + derived OK) |
+| bd-move-07-na | **R** | **R** |
+| bd-signature-02 | – (4/500 fail) | – stuck |
+| bd-signature-03 | – (10/998 fail) | – (10/998 fail) |
+| p3-hidden-07-na | – stuck | – stuck |
+| p3-hidden-10-na | **R** | **R** |
+| **total** | **3/8** | **3/8** |
+
+With the fixes, the replay shows U's move-05 run accepted at turn 21 on a tree that resolves. So the bug turned
+PRISM_GW_U from 4/8 into 3/8.

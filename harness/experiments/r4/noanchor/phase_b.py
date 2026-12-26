@@ -425,7 +425,11 @@ def run(task: dict, arm: str, seed: int, clone: str, out: str, cache: str, model
                 from harness.experiments.r4.noanchor.ugateway import UGateway
                 layer.menu = layer.route_symbols = layer.honest_impact = True    # arm R's menu outputs
                 layer.fanout_compact = True
-                gateway = UGateway(work, layer.reference_places, static_guard=layer.static_check)
+                def start_text(rel, _t=start_tree):        # v2 fix 1: a file's text in the start tree
+                    x = R._git("-C", work, "show", f"{_t}:{rel}", check=False)
+                    return x.stdout if x.returncode == 0 else None
+                gateway = UGateway(work, layer.reference_places, static_guard=layer.static_check, fixes=v2,
+                                   start_text=start_text if v2 else None)
                 layer.guard = StaticGuard(layer.wi.shadow, is_test=gateway.base.is_test)
                 layer.pre_gateway = gateway.base
                 hlog.wrap_gateway(gateway)

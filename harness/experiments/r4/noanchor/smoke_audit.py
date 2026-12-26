@@ -24,9 +24,10 @@ Writes `smoke_audit.json`, `anchor_log.jsonl` and `SMOKE_AUDIT.md` into RESULTS_
    outside the working tree (an absolute path, `..`, or the task files) and was answered without an error.
    Pass-to-pass test failures that name an anchor (`run_tests` answers, gate regressions caused by the agent's own
    edit) are listed apart (§5.2 `anchor_leak_check`), not failures.
-5. PRISM_GW_U's gateway, every U run: it fails only if the agent *applied* a definition-changing edit (rename, remove,
+5. PRISM_GW_U's gateway, every U run: it fails if the agent *applied* a definition-changing edit (rename, remove,
    move, re-sign) and the gateway did not commit it: a `def_change` event whose status is `unresolved`, or a definition
-   change in the final tree (`def_changes`) with no `target_commit`. A run that never makes such an edit passes. A move
+   change in the final tree (`def_changes`) with no `target_commit`; or (§16.20) if the gateway committed a
+   definition that did not exist in the start tree (`spurious_commits`). A run that never makes such an edit passes. A move
    the agent made delete-first (the gateway commits `delete`; the final tree shows `move`) is committed, and is
    reported in the move audit with the done blocks it caused.
 6. Cost: mean wall seconds per run per arm, projected to 152 tasks × 2 arms; above 70 GPU-hours fails.
@@ -275,12 +276,15 @@ def analyze(run: dict, task: dict, iso: dict | None, extra_hidden: list[str] | N
         changes = [e for e in ev if e["type"] == "def_change"]
         final = res.get("def_changes") or []
         missed = [c for c in final if (c["file"], c["qual"]) not in committed]
+        spurious = spurious_commits(commits, calls)
         out["gateway"] = {"def_change_events": len(changes), "commits": len(commits),
                           "commit_families": [e["family"] for e in commits], "unresolved": unresolved,
                           "final_def_changes": final, "final_not_committed": missed,
+                          "spurious_commits": spurious,
                           "def_changes_error": res.get("def_changes_error"),
                           "done_blocks": sum(1 for r in calls if r["tool"] == "done" and r.get("gateway_blocked")),
-                          "fail": bool(unresolved or missed or res.get("def_changes_error"))}
+                          "blocked_done_caps": sum(1 for e in ev if e["type"] == "blocked_done_cap"),
+                          "fail": bool(unresolved or missed or spurious or res.get("def_changes_error"))}
         if task["noanchor"]["family"] == "move":
             moved = {c["qual"] for c in final if c["family"] == "move"}
             dbc = [e for e in commits if e["family"] == "delete" and e.get("qual") in moved]
@@ -299,6 +303,25 @@ def analyze(run: dict, task: dict, iso: dict | None, extra_hidden: list[str] | N
 
 
 # ------------------------------------------------------------------------------------------------ the report
+def spurious_commits(commits: list[dict], calls: list[dict]) -> list[dict]:
+    """§16.20: check 5's spurious-commit rule: a `target_commit` whose definition did not exist in the start tree. The
+    gateway records it (`in_start`, v2 runs); for earlier runs without the field, a commit in a file the run itself
+    created (an `edit_file` with an empty `old` answered "created") is flagged, a lower bound (a helper added to an
+    existing file is not seen)."""
+    created = {str((r.get("args") or {}).get("path", "")).removeprefix("./") for r in calls
+               if r["tool"] == "edit_file" and (r.get("args") or {}).get("old") == "" and _text(r).startswith("created")}
+    out = []
+    for e in commits:
+        if "in_start" in e:
+            if not e["in_start"]:
+                out.append({"target": e.get("target"), "family": e.get("family"), "turn": e.get("turn"),
+                            "rule": "in_start"})
+        elif e.get("file") in created:
+            out.append({"target": e.get("target"), "family": e.get("family"), "turn": e.get("turn"),
+                        "rule": "created_file"})
+    return out
+
+
 def audit(out_dir: str, tasks: list[dict], seed: int, arms=ARMS, write: bool = True, v2: bool = False,
           extra_hidden: dict[str, list[str]] | None = None) -> dict:
     """`v2` (Phase B v2, §16.12): check 2 = every tool executes cleanly (no unknown tool, no tool that ended the run),
@@ -391,7 +414,8 @@ def audit(out_dir: str, tasks: list[dict], seed: int, arms=ARMS, write: bool = T
                            "commits": sum(r["gateway"]["commits"] for r in u),
                            "runs_failing": [{"run": r["run"], **{k: r["gateway"][k] for k in
                                                                 ("unresolved", "final_not_committed",
-                                                                 "def_changes_error")}} for r in u
+                                                                 "def_changes_error", "spurious_commits",
+                                                                 "blocked_done_caps")}} for r in u
                                             if r["gateway"]["fail"]],
                            "refactor_runs": sum(1 for r in u if r["family"] != "bugfix"),
                            "gateway_exceptions": gw_exc}

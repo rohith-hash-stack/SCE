@@ -22,6 +22,22 @@
 - **Dropped.** A committed target whose change is undone (every one of its places pending again) is dropped and
   announced.
 - **Possible references** (calls matched only by name) stay as in arm R: listed apart, never pending, never blocking.
+
+**Phase B v2 fixes** (`fixes=True`, set by `phase_b.run` under `--v2` only; NO_ANCHOR_DESIGN.md §16.20). Without
+`fixes` the gateway behaves exactly as above (smoke 1 / smoke 2 replays):
+1. **Start-tree definitions only.** A classified change commits a target only if the definition existed in the start
+   tree (`start_text(file)`, else the file's text at its first edit, `base._orig`). Removing, renaming, moving or
+   re-signing a definition the run itself added (a helper in a file it created, or a temporary helper added to an
+   existing file) commits nothing; it is logged as `def_change` with status `not_in_start`. (Smoke 1's
+   `bd-move-05-na` U run: removing its own copy of `ColorTriplet` committed a `delete` that blocked `done` for 40
+   turns.)
+2. **Blocked-`done` cap.** At most `DONE_BLOCK_CAP` (3) consecutive gateway `done` blocks with no applied edit
+   between them; the next `done` is let through to the neutral done gate (as `"confirm": true` would be), logged
+   `blocked_done_cap`. Any applied edit resets the count. (A gateway block never counts toward the loop's
+   3-rejections exit, `r3/loop.py:1071,1118`, so without this the run loops on `done` until the turn cap.)
+3. **Pre-edit lookups for whitespace-fixed edits.** `_actual_changes` runs before `base.after`, whose static guard
+   re-indexes: a definition the edit removed is still resolved on the pre-edit index.
+4. **No static-guard notes on scratch tests** (`arms.is_scratch`).
 """
 from __future__ import annotations
 
@@ -34,6 +50,7 @@ from prism.gateway.gateway import (EDIT_TOOLS, MAX_SUGGEST, PREFIX, Decision, Ga
                                    _simulate_line_edit, _tree)
 
 LOOKUP_TOOLS = ("prism_find_references", "prism_change_context")
+DONE_BLOCK_CAP = 3                 # v2 fix 2: consecutive gateway `done` blocks with no applied edit between them
 
 
 def _defs(tree, prefix: str = "") -> list[tuple[str, ast.AST, bool]]:
@@ -120,10 +137,16 @@ class UGateway:
     compact_references = True
     loop_fixes = True
 
-    def __init__(self, root: str, refs, static_guard=None, is_test=None):
+    def __init__(self, root: str, refs, static_guard=None, is_test=None, fixes: bool = False, start_text=None):
         """`refs(symbol)`: the tool layer's `reference_places` (PRISM's places of a symbol, on the index as it is now).
-        `static_guard`: the tool layer's `static_check` (arm R's post-edit guard)."""
+        `static_guard`: the tool layer's `static_check` (arm R's post-edit guard). `fixes`: the Phase B v2 fixes
+        (module docstring); `start_text(rel)`: a file's text in the start tree (None: absent), for fix 1."""
         self.root, self.refs, self.is_test = os.path.abspath(root), refs, is_test
+        self.fixes, self.start_text = fixes, start_text
+        self.done_blocks = 0                                   # fix 2: consecutive, since the last applied edit
+        if fixes and static_guard is not None:                 # fix 4: no static-guard note on a scratch test
+            raw = static_guard
+            static_guard = lambda path: "" if is_scratch(path) else raw(path)   # noqa: E731
         b = self.base = Gateway(root, "", refs, is_test=is_test, exact_fix=True)
         b.stall_on_refusal, b.uncertainty = False, True        # harness version 2's gateway switches
         b.live_worklist = b.loop_fixes = b.timeout_warning = True
@@ -167,6 +190,11 @@ class UGateway:
                     return f
             return None
         return find
+
+    def _in_start(self, f: str, qual: str) -> bool:
+        """Fix 1: whether `qual` was defined in `f` in the start tree."""
+        text = self.start_text(f) if self.start_text is not None else self.base._orig.get(f)
+        return bool(text) and _find_def(_tree(text), qual)[0] is not None
 
     def _family_gateway(self, prompt: str, d: dict, f: str, before: str, family: str) -> Gateway | None:
         g = Gateway(self.root, prompt, lambda _s, d=d: d, is_test=self.is_test, exact_fix=family == "rename",
@@ -220,6 +248,8 @@ class UGateway:
         tracked = {(t["file"], t["qual"]) for t in self.targets}
         out = []
         for c in classify(before, after, self._created_def(f)):
+            if self.fixes and not self._in_start(f, c["qual"]):
+                continue                                       # fix 1: logged in `_actual_changes`
             if (f, c["qual"]) not in tracked and (x := self._candidate(turn, c, f, before)) is not None:
                 out.append({**x, "source": "simulated"})
         return out
@@ -238,7 +268,9 @@ class UGateway:
         pending = {c["qual"] for c in self._pending}
         extra = []
         for c in classify(before, now, self._created_def(f)):
-            if (f, c["qual"]) in tracked:
+            if self.fixes and not self._in_start(f, c["qual"]):
+                status = "not_in_start"                        # fix 1: a definition this run added
+            elif (f, c["qual"]) in tracked:
                 status = "already_tracked"
             elif c["qual"] in pending:
                 status = "candidate"
@@ -261,21 +293,34 @@ class UGateway:
         for t in self.targets:
             dt = t["gw"].before(turn, tool, args)
             if dt.block:
+                if self.fixes and tool == "done":
+                    if self.done_blocks >= DONE_BLOCK_CAP:       # fix 2: let it through to the neutral gate
+                        self._event(turn, "blocked_done_cap", target=t["q"], blocks=self.done_blocks)
+                        return Decision(False)
+                    self.done_blocks += 1
+                    if self.done_blocks == DONE_BLOCK_CAP:
+                        return Decision(True, dt.message + f"\n(PRISM will not block done again until you edit a "
+                                                           f"file: this is its {DONE_BLOCK_CAP}rd block in a row.)",
+                                        dt.intervention)
                 return dt
         if tool in EDIT_TOOLS:
             self._pending = self._candidates(turn, tool, args)
         return d
 
     def after(self, turn: int, tool: str, args: dict, output: str, blocked: bool = False) -> str:
+        applied = not blocked and tool in EDIT_TOOLS and output.startswith(("edited", "created"))
+        early = None
+        if applied and self.fixes:                            # fix 3: before the static guard re-indexes
+            early = self._actual_changes(turn)
+            self.done_blocks = 0                              # fix 2: an applied edit resets the count
         text = self.base.after(turn, tool, args, output, blocked)
         extra = []
         for t in self.targets:
             s = t["gw"].after(turn, tool, args, output, blocked)
             if s.strip():
                 extra.append(s.strip())
-        applied = not blocked and tool in EDIT_TOOLS and output.startswith(("edited", "created"))
         if applied:
-            self._pending += self._actual_changes(turn)
+            self._pending += early if early is not None else self._actual_changes(turn)
             for c in self._pending:
                 g = c["gw"]
                 note = g.after(turn, tool, args, output, False).strip()
@@ -290,7 +335,7 @@ class UGateway:
                        f"({n} place(s) left; live worklist at the end of the prompt).")
                 self._event(turn, "target_commit", target=c["q"], family=c["family"], file=c["file"],
                             qual=c["qual"], places_total=g.places_total, pending=n, source=c.get("source"),
-                            via_tentative=c["q"] == self.tentative)
+                            via_tentative=c["q"] == self.tentative, in_start=self._in_start(c["file"], c["qual"]))
                 extra.append(msg + (("\n" + note) if note and "place(s) left" not in note else ""))
             for t in list(self.targets):                      # undone: every place pending again
                 g = t["gw"]
