@@ -3055,3 +3055,35 @@ from it).
   - their sha256;
   - both index plans' sha256 and v2's counts (11 states, 75,850 vectors);
   - the code commit and its `src` / `harness` trees.
+
+### 16.23 The v2 index, rebuilt by an index-only cell (user, 2026-12-26; `kaggle/noanchor_v2_index_only_cell.py`)
+
+**What happened.** The prep job built the index completely: its manifest says `complete`, and it measured 134.8 MB of
+files under `/kaggle/working/noanchor_index_v2` just before its last push (`af59ef5a`, 06:02 UTC). Nothing in the
+cell deletes it. The notebook's Output tab nonetheless showed no files, so the index could not be saved as a dataset.
+The repository records do not say how that session was run. The likely causes:
+- an interactive run, which keeps no Output Data (only "Save Version → Save & Run All" does);
+- or a `/kaggle/working` too large to keep: the prep cell also put two copies of the SCE repository there (the clone
+  and the push worktree, about 28,000 tracked files each, plus the editable install).
+
+**The index-only cell.**
+- **What it rebuilds:** the same plan (`kaggle_prep/dense_plan_v2.json`, sha-pinned): 11 start states of 7
+  repositories.
+- **Code:** the sweep's pinned commit `d67c1d5b`. `dense_index.py` and the chunker are unchanged since the prep job's
+  `f9a59526`.
+- **Encoder:** the same, with its three files sha-checked against v1's index; fp16 on CUDA.
+- **Output:** written into `/kaggle/working/noanchor_index_v2` and nothing else. The code, the clones and the Hugging
+  Face cache stay under `/tmp`.
+- **GitHub:** read only, and only with a token if the repository is private. It never pushes.
+- **Checks before it finishes** (any failure raises):
+  - the index is complete;
+  - 11 states, 97,893 chunks and 75,850 vectors;
+  - every repository's vector count equals the prep job's manifest (the chunker is deterministic, so these are exact);
+  - the plan's sha256 equals the sweep cell's `V2_PLAN_SHA`, so the sweep cell recognises the new dataset whatever
+    its slug, with no re-pin;
+  - fp16 vs fp32 cosine ≥ 0.999;
+  - the on-disk counts the sweep cell checks.
+- **At the end** it prints `ls -lh` of the index. Run it with "Save Version → Save & Run All (Commit)", then create a
+  NEW dataset from the version's `noanchor_index_v2` output.
+- **Tests:** `tests/test_noanchor_index_cell.py`. The pins agree with the repository and the sweep cell; the checks
+  accept the prep job's own manifest and refuse a wrong one.
