@@ -2737,3 +2737,64 @@ Before choosing between the refactor tasks and a stronger model or prompt setup,
 - **The pick order's first 45:** rename 12, signature 11, move 11, delete 11; 24 pilot / 21 held-out.
 - **The first 50:** 13 / 13 / 12 / 12.
 - **Margin:** 86 is about 1.9 × 45, so it covers a prompt-stage loss well beyond 10 %.
+
+### 16.19 The v2 prep job: prompts, gate, freeze, index (user, 2026-12-26; `kaggle/noanchor_v2_prep_cell.py`)
+
+**Candidate records** (`v2_tasks.py`; `reports/task_general/phase4/noanchor/v2/`):
+- **Derived (59):** all rebuilt with `rederive.py`'s neutral names. Each carries `derive_tasks` / `hidden_tasks`'s
+  fields and prompt, and v4's text-uses rule and `text_places` for renames and moves.
+- **End-to-end scoring check** (`derive_scoring_check.check_task`), 59 of 59: the gold tree resolves and passes the
+  done gate; the start does neither.
+- **Deletes (27):** taken from the delete builds, already checked the same way, under fresh `v2-delete-NN` ids.
+- **The file:** `tasks_v2_candidates.json` (86, in pick order), with gold patches in `v2/gold/`.
+- **Runtimes:** every environment is Python 3.12 (pip or uv.lock); none needs 3.11.
+
+**Writer inputs** (`v2/inputs/`): exported in pick order with `prompts.writer_request`. All 86 original wordings fail
+the scrubber, as expected.
+
+**Picker tie-breaks, locked** (`v2_select.family_queue`, `pick_order`, `freeze`):
+1. **Pilot runs out:** within a family, turns alternate pilot / held-out. When one side runs out, the other side's
+   next candidate of the same family takes the turn.
+2. **Repositories:** within each (family, side), repositories take turns round-robin (`PILOT` / `HELD_OUT` order),
+   so fastmcp, pydantic-ai and werkzeug do not cluster. Within a repository: most caller files first, then the target
+   name.
+3. **Renames:** the 12 rename slots take hidden renames first. Plain renames are used only after every hidden rename
+   (14 hidden are available).
+- **Quotas:** rename 12, signature 11, move 11, delete 11, filled round-robin. A family that runs out gives its slots
+  to the others, round-robin.
+- **If every candidate passes:** the 45 are 12 hidden renames, 11 / 11 / 11, 22 pilot / 23 held-out, at most 5 per
+  repository.
+
+**The gate** (`v2_prep.prompt_gate`, `setup_gate`): consumed in pick order, only as far as the freeze needs.
+- **The prompt:**
+  - accepted by the scrubber (v1's Pass 1, then Pass 2; no Pass 3);
+  - no "reveals the target" flag. One candidate has it: v2-signature-13, whose parameter is named like the target.
+  - `prompt_leaks`: no hidden test name (fail-to-pass functions and classes, the generated test's stem), and no
+    `.py` path.
+- **The start state:**
+  - the isolation audit;
+  - for a move, the Move Option (a) dry check;
+  - the baseline set-up / start check on the pinned 3.12.13 / uv 0.13.10 / Rust 1.97.0 image. It also writes the
+    expected-test filter each Phase B run reads.
+- **Local dry run:** 5 candidates (one per family, plus a pydantic-ai move) all pass the start-state gate on the
+  same pins.
+
+**Move Option (a) on the real v2 moves** (`v2/move_dry_check.json`):
+- All 16 v2 move tasks' hidden patches were retargeted to a sibling module in the same package directory.
+- 16 of 16 rewritten cleanly, with nothing left naming the expected module.
+- That includes the 5 pydantic-ai moves (`pydantic_ai.relocated_ops`, `pydantic_ai.profiles.relocated_ops`).
+- A unit test builds the nested `pydantic_ai_slim/pydantic_ai/` layout itself.
+
+**The job (one GPU session, about 2–3 h):**
+- **Order:**
+  - prompts for all 86 in pick order, with 2 CPU workers running the start-state gates (the first quota + 6 of each
+    family) beside the writer;
+  - then the freeze;
+  - then the dense index of only the frozen 45's new start states (`v2_prep.dense_plan_v2`: those not in
+    `dense_plan.json`).
+- **The index:** written to `/kaggle/working/noanchor_index_v2`, built with the pinned encoder (revision `516f4baf`,
+  files sha-checked against v1's index). It is saved as a new dataset, never as a version of
+  `noanchor-index-jina-v2`. A sweep looks up each task's state in v1's index, then v2's (`index_dir_for`).
+- **The frozen set:** `frozen_prompts_v2.json` and `tasks_v2.json` are written to the job's results folder. They are
+  copied into `harness/experiments/r4/noanchor/` in a reviewed local commit; v1's files are never written.
+- **If fewer than 45 pass:** nothing is frozen and no index is built.

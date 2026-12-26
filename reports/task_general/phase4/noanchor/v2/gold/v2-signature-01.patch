@@ -1,0 +1,105 @@
+diff --git a/arrow/arrow.py b/arrow/arrow.py
+index eecf232..8e6cd33 100644
+--- a/arrow/arrow.py
++++ b/arrow/arrow.py
+@@ -254,7 +254,7 @@ class Arrow:
+         elif isinstance(tzinfo, str):
+             tzinfo = parser.TzinfoParser.parse(tzinfo)
+ 
+-        if not util.is_timestamp(timestamp):
++        if not util.is_timestamp(value=timestamp):
+             raise ValueError(f"The provided timestamp {timestamp!r} is invalid.")
+ 
+         timestamp = util.normalize_timestamp(float(timestamp))
+@@ -280,7 +280,7 @@ class Arrow:
+ 
+         """
+ 
+-        if not util.is_timestamp(timestamp):
++        if not util.is_timestamp(value=timestamp):
+             raise ValueError(f"The provided timestamp {timestamp!r} is invalid.")
+ 
+         timestamp = util.normalize_timestamp(float(timestamp))
+@@ -1840,7 +1840,7 @@ class Arrow:
+             return expr.datetime
+         elif isinstance(expr, dt_datetime):
+             return expr
+-        elif util.is_timestamp(expr):
++        elif util.is_timestamp(value=expr):
+             timestamp = float(expr)
+             return cls.utcfromtimestamp(timestamp).datetime
+         else:
+diff --git a/arrow/factory.py b/arrow/factory.py
+index 0913bfe..b88c74a 100644
+--- a/arrow/factory.py
++++ b/arrow/factory.py
+@@ -220,7 +220,7 @@ class ArrowFactory:
+                 raise TypeError("Cannot parse argument of type None.")
+ 
+             # try (int, float) -> from timestamp @ tzinfo
+-            elif not isinstance(arg, str) and is_timestamp(arg):
++            elif not isinstance(arg, str) and is_timestamp(value=arg):
+                 if tz is None:
+                     # set to UTC by default
+                     tz = timezone.utc
+diff --git a/arrow/util.py b/arrow/util.py
+index 7171d92..c7241e0 100644
+--- a/arrow/util.py
++++ b/arrow/util.py
+@@ -42,7 +42,7 @@ def next_weekday(
+     return rrule(freq=WEEKLY, dtstart=start_date, byweekday=weekday, count=1)[0]
+ 
+ 
+-def is_timestamp(value: Any) -> bool:
++def is_timestamp(*, value: Any) -> bool:
+     """Check if value is a valid timestamp."""
+     if isinstance(value, bool):
+         return False
+diff --git a/tests/test_phase2_signature_is_timestamp.py b/tests/test_phase2_signature_is_timestamp.py
+new file mode 100644
+index 0000000..a953623
+--- /dev/null
++++ b/tests/test_phase2_signature_is_timestamp.py
+@@ -0,0 +1,8 @@
++import importlib
++import inspect
++
++
++def test_phase2_keyword_only_value():
++    owner = importlib.import_module('arrow.util')
++    p = inspect.signature(getattr(owner, 'is_timestamp')).parameters['value']
++    assert p.kind is inspect.Parameter.KEYWORD_ONLY
+diff --git a/tests/test_util.py b/tests/test_util.py
+index 2454dac..56fb6d0 100644
+--- a/tests/test_util.py
++++ b/tests/test_util.py
+@@ -40,21 +40,21 @@ class TestUtil:
+         timestamp_float = time.time()
+         timestamp_int = int(timestamp_float)
+ 
+-        assert util.is_timestamp(timestamp_int)
+-        assert util.is_timestamp(timestamp_float)
+-        assert util.is_timestamp(str(timestamp_int))
+-        assert util.is_timestamp(str(timestamp_float))
++        assert util.is_timestamp(value=timestamp_int)
++        assert util.is_timestamp(value=timestamp_float)
++        assert util.is_timestamp(value=str(timestamp_int))
++        assert util.is_timestamp(value=str(timestamp_float))
+ 
+-        assert not util.is_timestamp(True)
+-        assert not util.is_timestamp(False)
++        assert not util.is_timestamp(value=True)
++        assert not util.is_timestamp(value=False)
+ 
+         class InvalidTimestamp:
+             pass
+ 
+-        assert not util.is_timestamp(InvalidTimestamp())
++        assert not util.is_timestamp(value=InvalidTimestamp())
+ 
+         full_datetime = "2019-06-23T13:12:42"
+-        assert not util.is_timestamp(full_datetime)
++        assert not util.is_timestamp(value=full_datetime)
+ 
+     def test_validate_ordinal(self):
+         timestamp_float = 1607066816.815537

@@ -1,0 +1,380 @@
+diff --git a/src/marshmallow/fields.py b/src/marshmallow/fields.py
+index c14c89cc..a848c2e0 100644
+--- a/src/marshmallow/fields.py
++++ b/src/marshmallow/fields.py
+@@ -395,13 +395,6 @@ class Field(FieldABC):
+         """
+         return value
+ 
+-    # Properties
+-
+-    @property
+-    def context(self):
+-        """The context dictionary for the parent :class:`Schema`."""
+-        return self.parent.context
+-
+ 
+ class Raw(Field):
+     """Field that applies no formatting."""
+@@ -498,8 +491,6 @@ class Nested(Field):
+             Renamed from `serializer` to `schema`.
+         """
+         if not self._schema:
+-            # Inherit context from parent.
+-            context = getattr(self.parent, "context", {})
+             if callable(self.nested) and not isinstance(self.nested, type):
+                 nested = self.nested()
+             else:
+@@ -512,7 +503,6 @@ class Nested(Field):
+ 
+             if isinstance(nested, SchemaABC):
+                 self._schema = copy.copy(nested)
+-                self._schema.context.update(context)
+                 # Respect only and exclude passed from parent and re-initialize fields
+                 set_class = self._schema.set_class
+                 if self.only is not None:
+@@ -539,7 +529,6 @@ class Nested(Field):
+                     many=self.many,
+                     only=self.only,
+                     exclude=self.exclude,
+-                    context=context,
+                     load_only=self._nested_normalized_option("load_only"),
+                     dump_only=self._nested_normalized_option("dump_only"),
+                 )
+@@ -1909,14 +1898,12 @@ class Function(Field):
+ 
+     :param serialize: A callable from which to retrieve the value.
+         The function must take a single argument ``obj`` which is the object
+-        to be serialized. It can also optionally take a ``context`` argument,
+-        which is a dictionary of context variables passed to the serializer.
++        to be serialized.
+         If no callable is provided then the ```load_only``` flag will be set
+         to True.
+     :param deserialize: A callable from which to retrieve the value.
+         The function must take a single argument ``value`` which is the value
+-        to be deserialized. It can also optionally take a ``context`` argument,
+-        which is a dictionary of context variables passed to the deserializer.
++        to be deserialized.
+         If no callable is provided then ```value``` will be passed through
+         unchanged.
+ 
+@@ -1951,21 +1938,13 @@ class Function(Field):
+         self.deserialize_func = deserialize and utils.callable_or_raise(deserialize)
+ 
+     def _serialize(self, value, attr, obj, **kwargs):
+-        return self._call_or_raise(self.serialize_func, obj, attr)
++        return self.serialize_func(obj)
+ 
+     def _deserialize(self, value, attr, data, **kwargs):
+         if self.deserialize_func:
+-            return self._call_or_raise(self.deserialize_func, value, attr)
++            return self.deserialize_func(value)
+         return value
+ 
+-    def _call_or_raise(self, func, value, attr):
+-        if len(utils.get_func_args(func)) > 1:
+-            if self.parent.context is None:
+-                msg = f"No context available for Function field {attr!r}"
+-                raise ValidationError(msg)
+-            return func(value, self.parent.context)
+-        return func(value)
+-
+ 
+ class Constant(Field):
+     """A field that (de)serializes to a preset constant.  If you only want the
+diff --git a/src/marshmallow/schema.py b/src/marshmallow/schema.py
+index 83bdc7b6..9303c181 100644
+--- a/src/marshmallow/schema.py
++++ b/src/marshmallow/schema.py
+@@ -263,8 +263,6 @@ class Schema(base.SchemaABC, metaclass=SchemaMeta):
+         delimiters.
+     :param many: Should be set to `True` if ``obj`` is a collection
+         so that the object will be serialized to a list.
+-    :param context: Optional context passed to :class:`fields.Method` and
+-        :class:`fields.Function` fields.
+     :param load_only: Fields to skip during serialization (write-only fields)
+     :param dump_only: Fields to skip during deserialization (read-only fields)
+     :param partial: Whether to ignore missing fields and not require
+@@ -361,7 +359,6 @@ class Schema(base.SchemaABC, metaclass=SchemaMeta):
+         only: types.StrSequenceOrSet | None = None,
+         exclude: types.StrSequenceOrSet = (),
+         many: bool | None = None,
+-        context: dict | None = None,
+         load_only: types.StrSequenceOrSet = (),
+         dump_only: types.StrSequenceOrSet = (),
+         partial: bool | types.StrSequenceOrSet | None = None,
+@@ -388,7 +385,6 @@ class Schema(base.SchemaABC, metaclass=SchemaMeta):
+             if unknown is None
+             else validate_unknown_parameter_value(unknown)
+         )
+-        self.context = context or {}
+         self._normalize_nested_options()
+         #: Dictionary mapping field_names -> :class:`Field` objects
+         self.fields = {}  # type: dict[str, ma_fields.Field]
+diff --git a/tests/test_deserialization.py b/tests/test_deserialization.py
+index 5c1e6d0d..1e4769a3 100644
+--- a/tests/test_deserialization.py
++++ b/tests/test_deserialization.py
+@@ -7,7 +7,16 @@ from unittest.mock import patch
+ 
+ import pytest
+ 
+-from marshmallow import EXCLUDE, INCLUDE, RAISE, Schema, fields, validate
++from marshmallow import (
++    CONTEXT,
++    EXCLUDE,
++    INCLUDE,
++    RAISE,
++    Context,
++    Schema,
++    fields,
++    validate,
++)
+ from marshmallow.exceptions import ValidationError
+ from marshmallow.validate import Equal
+ from tests.base import (
+@@ -1000,10 +1009,11 @@ class TestFieldDeserialization:
+ 
+         field = fields.Function(
+             lambda x: None,
+-            deserialize=lambda val, context: val.upper() + context["key"],
++            deserialize=lambda val: val.upper() + CONTEXT.get()["key"],
+         )
+-        field.parent = Parent(context={"key": "BAR"})
+-        assert field.deserialize("foo") == "FOOBAR"
++        field.parent = Parent()
++        with Context({"key": "BAR"}):
++            assert field.deserialize("foo") == "FOOBAR"
+ 
+     def test_function_field_passed_deserialize_only_is_load_only(self):
+         field = fields.Function(deserialize=lambda val: val.upper())
+diff --git a/tests/test_schema.py b/tests/test_schema.py
+index d47990f0..868f7f36 100644
+--- a/tests/test_schema.py
++++ b/tests/test_schema.py
+@@ -1,6 +1,7 @@
+ import datetime as dt
+ import math
+ import random
++import typing
+ from collections import OrderedDict, namedtuple
+ 
+ import pytest
+@@ -355,15 +356,13 @@ def test_nested_on_bind_field_hook():
+             bar = fields.Str()
+ 
+             def on_bind_field(self, field_name, field_obj):
+-                field_obj.metadata["fname"] = self.context["fname"]
++                assert field_obj.parent is self
++                field_obj.metadata["fname"] = field_name
+ 
+         foo = fields.Nested(NestedSchema)
+ 
+-    schema1 = MySchema(context={"fname": "foobar"})
+-    schema2 = MySchema(context={"fname": "quxquux"})
+-
+-    assert schema1.fields["foo"].schema.fields["bar"].metadata["fname"] == "foobar"
+-    assert schema2.fields["foo"].schema.fields["bar"].metadata["fname"] == "quxquux"
++    schema = MySchema()
++    assert schema.fields["foo"].schema.fields["bar"].metadata["fname"] == "bar"
+ 
+ 
+ class TestValidate:
+@@ -2160,10 +2159,12 @@ def test_deserialization_with_required_field_and_custom_validator():
+ 
+ class UserContextSchema(Schema):
+     is_owner = fields.Method("get_is_owner")
+-    is_collab = fields.Function(lambda user, ctx: user in ctx["blog"])
++    is_collab = fields.Function(
++        lambda user: user in typing.cast(dict, CONTEXT.get())["blog"]
++    )
+ 
+     def get_is_owner(self, user):
+-        return self.context["blog"].user.name == user.name
++        return CONTEXT.get()["blog"].user.name == user.name
+ 
+ 
+ class TestContext:
+@@ -2199,41 +2200,26 @@ class TestContext:
+     def test_context_method(self):
+         owner = User("Joe")
+         blog = Blog(title="Joe Blog", user=owner)
+-        context = {"blog": blog}
+         serializer = UserContextSchema()
+-        serializer.context = context
+-        data = serializer.dump(owner)
+-        assert data["is_owner"] is True
+-        nonowner = User("Fred")
+-        data = serializer.dump(nonowner)
+-        assert data["is_owner"] is False
++        with Context({"blog": blog}):
++            data = serializer.dump(owner)
++            assert data["is_owner"] is True
++            nonowner = User("Fred")
++            data = serializer.dump(nonowner)
++            assert data["is_owner"] is False
+ 
+     def test_context_method_function(self):
+         owner = User("Fred")
+         blog = Blog("Killer Queen", user=owner)
+         collab = User("Brian")
+         blog.collaborators.append(collab)
+-        context = {"blog": blog}
+-        serializer = UserContextSchema()
+-        serializer.context = context
+-        data = serializer.dump(collab)
+-        assert data["is_collab"] is True
+-        noncollab = User("Foo")
+-        data = serializer.dump(noncollab)
+-        assert data["is_collab"] is False
+-
+-    def test_function_field_raises_error_when_context_not_available(self):
+-        # only has a function field
+-        class UserFunctionContextSchema(Schema):
+-            is_collab = fields.Function(lambda user, ctx: user in ctx["blog"])
+-
+-        owner = User("Joe")
+-        serializer = UserFunctionContextSchema()
+-        # no context
+-        serializer.context = None
+-        msg = "No context available for Function field {!r}".format("is_collab")
+-        with pytest.raises(ValidationError, match=msg):
+-            serializer.dump(owner)
++        with Context({"blog": blog}):
++            serializer = UserContextSchema()
++            data = serializer.dump(collab)
++            assert data["is_collab"] is True
++            noncollab = User("Foo")
++            data = serializer.dump(noncollab)
++            assert data["is_collab"] is False
+ 
+     def test_function_field_handles_bound_serializer(self):
+         class SerializeA:
+@@ -2248,32 +2234,21 @@ class TestContext:
+ 
+         owner = User("Joe")
+         serializer = UserFunctionContextSchema()
+-        # no context
+-        serializer.context = None
+         data = serializer.dump(owner)
+         assert data["is_collab"] == "value"
+ 
+-    def test_fields_context(self):
+-        class CSchema(Schema):
+-            name = fields.String()
+-
+-        ser = CSchema()
+-        ser.context["foo"] = 42
+-
+-        assert ser.fields["name"].context == {"foo": 42}
+-
+     def test_nested_fields_inherit_context(self):
+         class InnerSchema(Schema):
+-            likes_bikes = fields.Function(lambda obj, ctx: "bikes" in ctx["info"])
++            likes_bikes = fields.Function(lambda obj: "bikes" in CONTEXT.get()["info"])
+ 
+         class CSchema(Schema):
+             inner = fields.Nested(InnerSchema)
+ 
+         ser = CSchema()
+-        ser.context["info"] = "i like bikes"
+-        obj = {"inner": {}}
+-        result = ser.dump(obj)
+-        assert result["inner"]["likes_bikes"] is True
++        with Context({"info": "i like bikes"}):
++            obj = {"inner": {}}
++            result = ser.dump(obj)
++            assert result["inner"]["likes_bikes"] is True
+ 
+     # Regression test for https://github.com/marshmallow-code/marshmallow/issues/820
+     def test_nested_list_fields_inherit_context(self):
+@@ -2282,19 +2257,17 @@ class TestContext:
+ 
+             @validates("foo")
+             def validate_foo(self, value):
+-                if "foo_context" not in self.context:
++                if "foo_context" not in CONTEXT.get():
+                     raise ValidationError("Missing context")
+ 
+         class OuterSchema(Schema):
+             bars = fields.List(fields.Nested(InnerSchema()))
+ 
+         inner = InnerSchema()
+-        inner.context["foo_context"] = "foo"
+-        assert inner.load({"foo": 42})
++        assert inner.load({"foo": 42}, context={"foo_context": "foo"})
+ 
+         outer = OuterSchema()
+-        outer.context["foo_context"] = "foo"
+-        assert outer.load({"bars": [{"foo": 42}]})
++        assert outer.load({"bars": [{"foo": 42}]}, context={"foo_context": "foo"})
+ 
+     # Regression test for https://github.com/marshmallow-code/marshmallow/issues/820
+     def test_nested_dict_fields_inherit_context(self):
+@@ -2303,19 +2276,19 @@ class TestContext:
+ 
+             @validates("foo")
+             def validate_foo(self, value):
+-                if "foo_context" not in self.context:
++                if "foo_context" not in CONTEXT.get():
+                     raise ValidationError("Missing context")
+ 
+         class OuterSchema(Schema):
+             bars = fields.Dict(values=fields.Nested(InnerSchema()))
+ 
+         inner = InnerSchema()
+-        inner.context["foo_context"] = "foo"
+-        assert inner.load({"foo": 42})
++        assert inner.load({"foo": 42}, context={"foo_context": "foo"})
+ 
+         outer = OuterSchema()
+-        outer.context["foo_context"] = "foo"
+-        assert outer.load({"bars": {"test": {"foo": 42}}})
++        assert outer.load(
++            {"bars": {"test": {"foo": 42}}}, context={"foo_context": "foo"}
++        )
+ 
+     # Regression test for https://github.com/marshmallow-code/marshmallow/issues/1404
+     def test_nested_field_with_unpicklable_object_in_context(self):
+@@ -2327,11 +2300,11 @@ class TestContext:
+             foo = fields.Field()
+ 
+         class OuterSchema(Schema):
+-            inner = fields.Nested(InnerSchema(context={"unp": Unpicklable()}))
++            inner = fields.Nested(InnerSchema())
+ 
+         outer = OuterSchema()
+         obj = {"inner": {"foo": 42}}
+-        assert outer.dump(obj)
++        assert outer.dump(obj, context={"unp": Unpicklable()})
+ 
+ 
+ def test_serializer_can_specify_nested_object_as_attribute(blog):
+diff --git a/tests/test_serialization.py b/tests/test_serialization.py
+index 60db524a..8e3f4c40 100644
+--- a/tests/test_serialization.py
++++ b/tests/test_serialization.py
+@@ -10,7 +10,7 @@ from collections import OrderedDict, namedtuple
+ 
+ import pytest
+ 
+-from marshmallow import Schema, fields
++from marshmallow import CONTEXT, Context, Schema, fields
+ from marshmallow import missing as missing_
+ from tests.base import ALL_FIELDS, DateEnum, GenderEnum, HairColorEnum, User, central
+ 
+@@ -108,10 +108,11 @@ class TestFieldSerialization:
+             pass
+ 
+         field = fields.Function(
+-            serialize=lambda obj, context: obj.name.upper() + context["key"]
++            serialize=lambda obj: obj.name.upper() + CONTEXT.get()["key"]
+         )
+-        field.parent = Parent(context={"key": "BAR"})
+-        assert "FOOBAR" == field.serialize("key", user)
++        field.parent = Parent()
++        with Context({"key": "BAR"}):
++            assert "FOOBAR" == field.serialize("key", user)
+ 
+     def test_function_field_passed_uncallable_object(self):
+         with pytest.raises(TypeError):

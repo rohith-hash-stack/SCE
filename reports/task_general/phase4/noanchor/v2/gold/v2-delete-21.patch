@@ -1,0 +1,531 @@
+diff --git a/sqlglot/expressions.py b/sqlglot/expressions.py
+index 4bf0ab22a..71d695e77 100644
+--- a/sqlglot/expressions.py
++++ b/sqlglot/expressions.py
+@@ -3619,7 +3619,10 @@ class SetOperation(Query):
+ 
+     @property
+     def named_selects(self) -> t.List[str]:
+-        return self.this.unnest().named_selects
++        expression = self
++        while isinstance(expression, SetOperation):
++            expression = expression.this.unnest()
++        return expression.named_selects
+ 
+     @property
+     def is_star(self) -> bool:
+@@ -3627,7 +3630,10 @@ class SetOperation(Query):
+ 
+     @property
+     def selects(self) -> t.List[Expression]:
+-        return self.this.unnest().selects
++        expression = self
++        while isinstance(expression, SetOperation):
++            expression = expression.this.unnest()
++        return expression.selects
+ 
+     @property
+     def left(self) -> Query:
+diff --git a/sqlglot/optimizer/annotate_types.py b/sqlglot/optimizer/annotate_types.py
+index 22cd2ceb5..26f2e71e8 100644
+--- a/sqlglot/optimizer/annotate_types.py
++++ b/sqlglot/optimizer/annotate_types.py
+@@ -220,8 +220,8 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+         self._setop_column_types.clear()
+ 
+     def _set_type(
+-        self, expression: exp.Expression, target_type: t.Optional[exp.DataType | exp.DataType.Type]
+-    ) -> None:
++        self, expression: E, target_type: t.Optional[exp.DataType | exp.DataType.Type]
++    ) -> E:
+         prev_type = expression.type
+         expression_id = id(expression)
+ 
+@@ -250,6 +250,8 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+ 
+             expression.meta.pop("dot_parts", None)
+ 
++        return expression
++
+     def annotate(self, expression: E, annotate_scope: bool = True) -> E:
+         # This flag is used to avoid costly scope traversals when we only care about annotating
+         # non-column expressions (partial type inference), e.g., when simplifying in the optimizer
+@@ -258,7 +260,7 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+                 self.annotate_scope(scope)
+ 
+         # This takes care of non-traversable expressions
+-        expression = self._maybe_annotate(expression)
++        self._annotate_expression(expression)
+ 
+         # Replace NULL type with UNKNOWN, since the former is not an actual type;
+         # it is mostly used to aid type coercion, e.g. in query set operations.
+@@ -334,23 +336,6 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+             else:
+                 selects[name] = {s.alias_or_name: s.type for s in expression.selects}
+ 
+-        # First annotate the current scope's column references
+-        for col in scope.columns:
+-            if not col.table:
+-                continue
+-
+-            source = scope.sources.get(col.table)
+-            if isinstance(source, exp.Table):
+-                self._set_type(col, self.schema.get_column_type(source, col))
+-            elif source:
+-                if col.table in selects and col.name in selects[col.table]:
+-                    self._set_type(col, selects[col.table][col.name])
+-                elif isinstance(source.expression, exp.Unnest):
+-                    self._set_type(col, source.expression.type)
+-
+-            if col.type and col.type.args.get("nullable") is False:
+-                col.meta["nonnull"] = True
+-
+         if isinstance(self.schema, MappingSchema):
+             for table_column in scope.table_columns:
+                 source = scope.sources.get(table_column.name)
+@@ -380,8 +365,8 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+                 ):
+                     self._set_type(table_column, source.expression.meta["query_type"])
+ 
+-        # Then (possibly) annotate the remaining expressions in the scope
+-        self._maybe_annotate(scope.expression)
++        # Iterate through all the expressions of the current scope in post-order, and annotate
++        self._annotate_expression(scope.expression, scope, selects)
+ 
+         if self.schema.dialect == "bigquery" and isinstance(scope.expression, exp.Query):
+             struct_type = exp.DataType(
+@@ -406,31 +391,57 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+                 # annotations, i.e., it shouldn't be interpreted as a STRUCT value.
+                 scope.expression.meta["query_type"] = struct_type
+ 
+-    def _maybe_annotate(self, expression: E) -> E:
+-        if id(expression) in self._visited or (
+-            not self._overwrite_types
+-            and expression.type
+-            and not expression.is_type(exp.DataType.Type.UNKNOWN)
+-        ):
+-            return expression  # We've already inferred the expression's type
++    def _annotate_expression(
++        self,
++        expression: exp.Expression,
++        scope: t.Optional[Scope] = None,
++        selects: t.Optional[t.Dict[str, t.Dict[str, t.Any]]] = None,
++    ) -> None:
++        stack = [(expression, False)]
++        selects = selects or {}
+ 
+-        spec = self.expression_metadata.get(expression.__class__)
++        while stack:
++            expr, children_annotated = stack.pop()
+ 
+-        if spec and (annotator := spec.get("annotator")):
+-            return annotator(self, expression)
++            if id(expr) in self._visited or (
++                not self._overwrite_types
++                and expr.type
++                and not expr.is_type(exp.DataType.Type.UNKNOWN)
++            ):
++                continue  # We've already inferred the expression's type
+ 
+-        if spec and (returns := spec.get("returns")):
+-            expr_type = t.cast(exp.DataType.Type, returns)
+-        else:
+-            expr_type = exp.DataType.Type.UNKNOWN
++            if not children_annotated:
++                stack.append((expr, True))
++                for child_expr in expr.iter_expressions():
++                    stack.append((child_expr, False))
++                continue
+ 
+-        return self._annotate_with_type(expression, expr_type)
++            if scope and isinstance(expr, exp.Column) and expr.table:
++                source = scope.sources.get(expr.table)
++                if isinstance(source, exp.Table):
++                    self._set_type(expr, self.schema.get_column_type(source, expr))
++                elif source:
++                    if expr.table in selects and expr.name in selects[expr.table]:
++                        self._set_type(expr, selects[expr.table][expr.name])
++                    elif isinstance(source.expression, exp.Unnest):
++                        self._set_type(expr, source.expression.type)
++                    else:
++                        self._set_type(expr, exp.DataType.Type.UNKNOWN)
++                else:
++                    self._set_type(expr, exp.DataType.Type.UNKNOWN)
++
++                if expr.type and expr.type.args.get("nullable") is False:
++                    expr.meta["nonnull"] = True
++                continue
+ 
+-    def _annotate_args(self, expression: E) -> E:
+-        for value in expression.iter_expressions():
+-            self._maybe_annotate(value)
++            spec = self.expression_metadata.get(expr.__class__)
+ 
+-        return expression
++            if spec and (annotator := spec.get("annotator")):
++                annotator(self, expr)
++            elif spec and (returns := spec.get("returns")):
++                self._set_type(expr, t.cast(exp.DataType.Type, returns))
++            else:
++                self._set_type(expr, exp.DataType.Type.UNKNOWN)
+ 
+     def _maybe_coerce(
+         self,
+@@ -469,8 +480,6 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+         return type2_value if type2_value in self.coerces_to.get(type1_value, {}) else type1_value
+ 
+     def _annotate_binary(self, expression: B) -> B:
+-        self._annotate_args(expression)
+-
+         left, right = expression.left, expression.right
+         if not left or not right:
+             expression_sql = expression.sql(self.schema.dialect)
+@@ -495,8 +504,6 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+         return expression
+ 
+     def _annotate_unary(self, expression: E) -> E:
+-        self._annotate_args(expression)
+-
+         if isinstance(expression, exp.Not):
+             self._set_type(expression, exp.DataType.Type.BOOLEAN)
+         else:
+@@ -519,12 +526,6 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+ 
+         return expression
+ 
+-    def _annotate_with_type(
+-        self, expression: E, target_type: exp.DataType | exp.DataType.Type
+-    ) -> E:
+-        self._set_type(expression, target_type)
+-        return self._annotate_args(expression)
+-
+     @t.no_type_check
+     def _annotate_by_args(
+         self,
+@@ -533,8 +534,6 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+         promote: bool = False,
+         array: bool = False,
+     ) -> E:
+-        self._annotate_args(expression)
+-
+         expressions: t.List[exp.Expression] = []
+         for arg in args:
+             arg_expr = expression.args.get(arg)
+@@ -573,8 +572,6 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+     def _annotate_timeunit(
+         self, expression: exp.TimeUnit | exp.DateTrunc
+     ) -> exp.TimeUnit | exp.DateTrunc:
+-        self._annotate_args(expression)
+-
+         if expression.this.type.this in exp.DataType.TEXT_TYPES:
+             datatype = _coerce_date_literal(expression.this, expression.unit)
+         elif expression.this.type.this in exp.DataType.TEMPORAL_TYPES:
+@@ -586,8 +583,6 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+         return expression
+ 
+     def _annotate_bracket(self, expression: exp.Bracket) -> exp.Bracket:
+-        self._annotate_args(expression)
+-
+         bracket_arg = expression.expressions[0]
+         this = expression.this
+ 
+@@ -605,8 +600,6 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+         return expression
+ 
+     def _annotate_div(self, expression: exp.Div) -> exp.Div:
+-        self._annotate_args(expression)
+-
+         left_type, right_type = expression.left.type.this, expression.right.type.this  # type: ignore
+ 
+         if (
+@@ -625,7 +618,6 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+         return expression
+ 
+     def _annotate_dot(self, expression: exp.Dot) -> exp.Dot:
+-        self._annotate_args(expression)
+         self._set_type(expression, None)
+         this_type = expression.this.type
+ 
+@@ -638,12 +630,10 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+         return expression
+ 
+     def _annotate_explode(self, expression: exp.Explode) -> exp.Explode:
+-        self._annotate_args(expression)
+         self._set_type(expression, seq_get(expression.this.type.expressions, 0))
+         return expression
+ 
+     def _annotate_unnest(self, expression: exp.Unnest) -> exp.Unnest:
+-        self._annotate_args(expression)
+         child = seq_get(expression.expressions, 0)
+ 
+         if child and child.is_type(exp.DataType.Type.ARRAY):
+@@ -672,7 +662,6 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+         return expression.type
+ 
+     def _annotate_struct(self, expression: exp.Struct) -> exp.Struct:
+-        self._annotate_args(expression)
+         self._set_type(
+             expression,
+             exp.DataType(
+@@ -690,8 +679,6 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+     def _annotate_map(self, expression: exp.VarMap) -> exp.VarMap: ...
+ 
+     def _annotate_map(self, expression):
+-        self._annotate_args(expression)
+-
+         keys = expression.args.get("keys")
+         values = expression.args.get("values")
+ 
+@@ -708,8 +695,6 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+         return expression
+ 
+     def _annotate_to_map(self, expression: exp.ToMap) -> exp.ToMap:
+-        self._annotate_args(expression)
+-
+         map_type = exp.DataType(this=exp.DataType.Type.MAP)
+         arg = expression.this
+         if arg.is_type(exp.DataType.Type.STRUCT):
+@@ -724,7 +709,6 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+         return expression
+ 
+     def _annotate_extract(self, expression: exp.Extract) -> exp.Extract:
+-        self._annotate_args(expression)
+         part = expression.name
+         if part == "TIME":
+             self._set_type(expression, exp.DataType.Type.TIME)
+@@ -735,8 +719,6 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+         return expression
+ 
+     def _annotate_by_array_element(self, expression: exp.Expression) -> exp.Expression:
+-        self._annotate_args(expression)
+-
+         array_arg = expression.this
+         if array_arg.type.is_type(exp.DataType.Type.ARRAY):
+             element_type = seq_get(array_arg.type.expressions, 0) or exp.DataType.Type.UNKNOWN
+diff --git a/sqlglot/typing/__init__.py b/sqlglot/typing/__init__.py
+index b216590d5..0ec7cf1e6 100644
+--- a/sqlglot/typing/__init__.py
++++ b/sqlglot/typing/__init__.py
+@@ -250,7 +250,7 @@ EXPRESSION_METADATA: ExpressionMetadataType = {
+         }
+     },
+     **{
+-        expr_type: {"annotator": lambda self, e: self._annotate_with_type(e, e.args["to"])}
++        expr_type: {"annotator": lambda self, e: self._set_type(e, e.args["to"])}
+         for expr_type in {
+             exp.Cast,
+             exp.TryCast,
+@@ -268,16 +268,16 @@ EXPRESSION_METADATA: ExpressionMetadataType = {
+     exp.Bracket: {"annotator": lambda self, e: self._annotate_bracket(e)},
+     exp.Case: {"annotator": lambda self, e: self._annotate_by_args(e, "default", "ifs")},
+     exp.Count: {
+-        "annotator": lambda self, e: self._annotate_with_type(
++        "annotator": lambda self, e: self._set_type(
+             e, exp.DataType.Type.BIGINT if e.args.get("big_int") else exp.DataType.Type.INT
+         )
+     },
+     exp.DateDiff: {
+-        "annotator": lambda self, e: self._annotate_with_type(
++        "annotator": lambda self, e: self._set_type(
+             e, exp.DataType.Type.BIGINT if e.args.get("big_int") else exp.DataType.Type.INT
+         )
+     },
+-    exp.DataType: {"annotator": lambda self, e: self._annotate_with_type(e, e.copy())},
++    exp.DataType: {"annotator": lambda self, e: self._set_type(e, e.copy())},
+     exp.Div: {"annotator": lambda self, e: self._annotate_div(e)},
+     exp.Distinct: {"annotator": lambda self, e: self._annotate_by_args(e, "expressions")},
+     exp.Dot: {"annotator": lambda self, e: self._annotate_dot(e)},
+@@ -287,12 +287,10 @@ EXPRESSION_METADATA: ExpressionMetadataType = {
+         "annotator": lambda self, e: self._annotate_by_args(e, "start", "end", "step", array=True)
+     },
+     exp.GenerateDateArray: {
+-        "annotator": lambda self, e: self._annotate_with_type(e, exp.DataType.build("ARRAY<DATE>"))
++        "annotator": lambda self, e: self._set_type(e, exp.DataType.build("ARRAY<DATE>"))
+     },
+     exp.GenerateTimestampArray: {
+-        "annotator": lambda self, e: self._annotate_with_type(
+-            e, exp.DataType.build("ARRAY<TIMESTAMP>")
+-        )
++        "annotator": lambda self, e: self._set_type(e, exp.DataType.build("ARRAY<TIMESTAMP>"))
+     },
+     exp.If: {"annotator": lambda self, e: self._annotate_by_args(e, "true", "false")},
+     exp.Literal: {"annotator": lambda self, e: self._annotate_literal(e)},
+@@ -304,7 +302,7 @@ EXPRESSION_METADATA: ExpressionMetadataType = {
+         "annotator": lambda self, e: self._annotate_by_args(e, "this", "expressions", promote=True)
+     },
+     exp.Timestamp: {
+-        "annotator": lambda self, e: self._annotate_with_type(
++        "annotator": lambda self, e: self._set_type(
+             e,
+             exp.DataType.Type.TIMESTAMPTZ if e.args.get("with_tz") else exp.DataType.Type.TIMESTAMP,
+         )
+diff --git a/sqlglot/typing/bigquery.py b/sqlglot/typing/bigquery.py
+index a95c710f6..67b078f82 100644
+--- a/sqlglot/typing/bigquery.py
++++ b/sqlglot/typing/bigquery.py
+@@ -18,8 +18,6 @@ def _annotate_math_functions(self: TypeAnnotator, expression: exp.Expression) ->
+     |  OUTPUT | FLOAT64 | NUMERIC | BIGNUMERIC | FLOAT64 |
+     +---------+---------+---------+------------+---------+
+     """
+-    self._annotate_args(expression)
+-
+     this: exp.Expression = expression.this
+ 
+     self._set_type(
+@@ -42,15 +40,11 @@ def _annotate_by_args_with_coerce(
+     | FLOAT64    | FLOAT64    | FLOAT64    | FLOAT64     | FLOAT64 |
+     +------------+------------+------------+-------------+---------+
+     """
+-    self._annotate_args(expression)
+-
+     self._set_type(expression, self._maybe_coerce(expression.this.type, expression.expression.type))
+     return expression
+ 
+ 
+ def _annotate_by_args_approx_top(self: TypeAnnotator, expression: exp.ApproxTopK) -> exp.ApproxTopK:
+-    self._annotate_args(expression)
+-
+     struct_type = exp.DataType(
+         this=exp.DataType.Type.STRUCT,
+         expressions=[expression.this.type, exp.DataType(this=exp.DataType.Type.BIGINT)],
+@@ -97,7 +91,7 @@ def _annotate_array(self: TypeAnnotator, expression: exp.Array) -> exp.Array:
+             expressions=[projection_type.copy()],
+             nested=True,
+         )
+-        return self._annotate_with_type(expression, array_type)
++        return self._set_type(expression, array_type)
+ 
+     return self._annotate_by_args(expression, "expressions", array=True)
+ 
+@@ -298,28 +292,28 @@ EXPRESSION_METADATA = {
+     },
+     exp.Concat: {"annotator": _annotate_concat},
+     exp.GenerateTimestampArray: {
+-        "annotator": lambda self, e: self._annotate_with_type(
++        "annotator": lambda self, e: self._set_type(
+             e, exp.DataType.build("ARRAY<TIMESTAMP>", dialect="bigquery")
+         )
+     },
+     exp.JSONFormat: {
+-        "annotator": lambda self, e: self._annotate_with_type(
++        "annotator": lambda self, e: self._set_type(
+             e, exp.DataType.Type.JSON if e.args.get("to_json") else exp.DataType.Type.VARCHAR
+         )
+     },
+     exp.JSONKeysAtDepth: {
+-        "annotator": lambda self, e: self._annotate_with_type(
++        "annotator": lambda self, e: self._set_type(
+             e, exp.DataType.build("ARRAY<VARCHAR>", dialect="bigquery")
+         )
+     },
+     exp.JSONValueArray: {
+-        "annotator": lambda self, e: self._annotate_with_type(
++        "annotator": lambda self, e: self._set_type(
+             e, exp.DataType.build("ARRAY<VARCHAR>", dialect="bigquery")
+         )
+     },
+     exp.Lag: {"annotator": lambda self, e: self._annotate_by_args(e, "this", "default")},
+     exp.ToCodePoints: {
+-        "annotator": lambda self, e: self._annotate_with_type(
++        "annotator": lambda self, e: self._set_type(
+             e, exp.DataType.build("ARRAY<BIGINT>", dialect="bigquery")
+         )
+     },
+diff --git a/sqlglot/typing/snowflake.py b/sqlglot/typing/snowflake.py
+index 1a1a7d668..841fc54d8 100644
+--- a/sqlglot/typing/snowflake.py
++++ b/sqlglot/typing/snowflake.py
+@@ -27,8 +27,6 @@ def _annotate_timestamp_from_parts(
+     TIMESTAMP_FROM_PARTS with time_zone -> TIMESTAMPTZ
+     TIMESTAMP_FROM_PARTS without time_zone -> TIMESTAMP (defaults to TIMESTAMP_NTZ)
+     """
+-    self._annotate_args(expression)
+-
+     if expression.args.get("zone"):
+         self._set_type(expression, exp.DataType.Type.TIMESTAMPTZ)
+     else:
+@@ -38,8 +36,6 @@ def _annotate_timestamp_from_parts(
+ 
+ 
+ def _annotate_date_or_time_add(self: TypeAnnotator, expression: exp.Expression) -> exp.Expression:
+-    self._annotate_args(expression)
+-
+     if (
+         expression.this.is_type(exp.DataType.Type.DATE)
+         and expression.text("unit").upper() not in DATE_PARTS
+@@ -57,8 +53,6 @@ def _annotate_decode_case(self: TypeAnnotator, expression: exp.DecodeCase) -> ex
+     We only look at the return values (ret1, ret2, ..., default) to determine the type,
+     not the comparison values (val1, val2, ...) or the expression being compared.
+     """
+-    self._annotate_args(expression)
+-
+     expressions = expression.expressions
+ 
+     # Return values are at indices 2, 4, 6, ... and the last element (if even length)
+@@ -82,7 +76,6 @@ def _annotate_decode_case(self: TypeAnnotator, expression: exp.DecodeCase) -> ex
+ 
+ 
+ def _annotate_arg_max_min(self, expression):
+-    self._annotate_args(expression)
+     self._set_type(
+         expression,
+         exp.DataType.Type.ARRAY if expression.args.get("count") else expression.this.type,
+@@ -96,8 +89,6 @@ def _annotate_within_group(self: TypeAnnotator, expression: exp.WithinGroup) ->
+     1) Annotate args first
+     2) Check if this is PercentileDisc and if so, re-annotate its type to match the ordered expression's type
+     """
+-    self._annotate_args(expression)
+-
+     if (
+         isinstance(expression.this, exp.PercentileDisc)
+         and isinstance(order_expr := expression.expression, exp.Order)
+@@ -188,7 +179,7 @@ EXPRESSION_METADATA = {
+     },
+     **{
+         expr_type: {
+-            "annotator": lambda self, e: self._annotate_with_type(
++            "annotator": lambda self, e: self._set_type(
+                 e, exp.DataType.build("NUMBER", dialect="snowflake")
+             )
+         }
+@@ -297,7 +288,7 @@ EXPRESSION_METADATA = {
+     exp.ArgMin: {"annotator": _annotate_arg_max_min},
+     exp.ConcatWs: {"annotator": lambda self, e: self._annotate_by_args(e, "expressions")},
+     exp.ConvertTimezone: {
+-        "annotator": lambda self, e: self._annotate_with_type(
++        "annotator": lambda self, e: self._set_type(
+             e,
+             exp.DataType.Type.TIMESTAMPNTZ
+             if e.args.get("source_tz")
+diff --git a/sqlglot/typing/spark2.py b/sqlglot/typing/spark2.py
+index 6116a0c4f..fc83c01f4 100644
+--- a/sqlglot/typing/spark2.py
++++ b/sqlglot/typing/spark2.py
+@@ -20,8 +20,6 @@ def _annotate_by_similar_args(
+     - If all args are of the same type OR any arg is of target_type, the expr is inferred as such
+     - If any arg is of UNKNOWN type and none of target_type, the expr is inferred as UNKNOWN
+     """
+-    self._annotate_args(expression)
+-
+     expressions: t.List[exp.Expression] = []
+     for arg in args:
+         arg_expr = expression.args.get(arg)
+diff --git a/tests/test_optimizer.py b/tests/test_optimizer.py
+index fd0d179b4..75ec1ea75 100644
+--- a/tests/test_optimizer.py
++++ b/tests/test_optimizer.py
+@@ -1823,3 +1823,14 @@ SELECT :with_,WITH :expressions,CTE :this,UNION :this,SELECT :expressions,1,:exp
+             sql
+             == '''SELECT GET_PATH("T"."COL", 'A.a') AS "a", GET_PATH("T"."COL", 'a.A') AS "A" FROM "T" AS "T"'''
+         )
++
++    def test_deep_ast_type_annotation(self):
++        union_sql = "SELECT 1 UNION ALL " * 2000 + "SELECT 1"
++        annotated = annotate_types(parse_one(union_sql))
++        self.assertEqual(annotated.sql(), union_sql)
++        self.assertEqual(annotated.selects[0].type.this, exp.DataType.Type.INT)
++
++        binary_sql = "SELECT " + "t.a + " * 2000 + "t.a FROM t"
++        annotated = annotate_types(parse_one(binary_sql), schema={"t": {"a": "INT"}})
++        self.assertEqual(annotated.sql(), binary_sql)
++        self.assertEqual(annotated.selects[0].type.this, exp.DataType.Type.INT)

@@ -1,0 +1,84 @@
+diff --git a/litestar/connection/base.py b/litestar/connection/base.py
+index 100fcd460..f30bbbafb 100644
+--- a/litestar/connection/base.py
++++ b/litestar/connection/base.py
+@@ -132,7 +132,7 @@ class ASGIConnection(Generic[HandlerT, UserT, AuthT, StateT]):
+             if (url := self._connection_state.url) is not Empty:
+                 self._url = url
+             else:
+-                self._connection_state.url = self._url = URL.from_scope(self.scope)
++                self._connection_state.url = self._url = URL.perform_step(self.scope)
+ 
+         return self._url
+ 
+@@ -157,7 +157,7 @@ class ASGIConnection(Generic[HandlerT, UserT, AuthT, StateT]):
+                         "root_path": self.scope.get("app_root_path") or self.scope.get("root_path", ""),
+                     },
+                 )
+-                self._connection_state.base_url = self._base_url = URL.from_scope(scope)
++                self._connection_state.base_url = self._base_url = URL.perform_step(scope)
+         return self._base_url
+ 
+     @property
+diff --git a/litestar/datastructures/url.py b/litestar/datastructures/url.py
+index c688ca894..7feb72e3e 100644
+--- a/litestar/datastructures/url.py
++++ b/litestar/datastructures/url.py
+@@ -164,7 +164,7 @@ class URL:
+         )
+ 
+     @classmethod
+-    def from_scope(cls, scope: Scope) -> Self:
++    def perform_step(cls, scope: Scope) -> Self:
+         """Construct a URL from a :class:`Scope <.types.Scope>`
+ 
+         Args:
+diff --git a/litestar/middleware/allowed_hosts.py b/litestar/middleware/allowed_hosts.py
+index 3f1121572..b36af872e 100644
+--- a/litestar/middleware/allowed_hosts.py
++++ b/litestar/middleware/allowed_hosts.py
+@@ -70,7 +70,7 @@ class AllowedHostsMiddleware(AbstractMiddleware):
+                 return
+ 
+             if self.redirect_domains is not None and self.redirect_domains.fullmatch(host):
+-                url = URL.from_scope(scope)
++                url = URL.perform_step(scope)
+                 redirect_url = url.with_replacements(netloc=f"www.{url.netloc}")
+                 redirect_response = ASGIRedirectResponse(path=str(redirect_url))
+                 await redirect_response(scope, receive, send)
+diff --git a/tests/unit/test_datastructures/test_phase3_rename_from_scope.py b/tests/unit/test_datastructures/test_phase3_rename_from_scope.py
+new file mode 100644
+index 000000000..d6ce8840c
+--- /dev/null
++++ b/tests/unit/test_datastructures/test_phase3_rename_from_scope.py
+@@ -0,0 +1,8 @@
++import importlib
++
++
++def test_phase3_rename_perform_step():
++    owner = importlib.import_module('litestar.datastructures.url')
++    owner = getattr(owner, 'URL')
++    assert hasattr(owner, 'perform_step')
++    assert not hasattr(owner, 'from_scope')
+diff --git a/tests/unit/test_datastructures/test_url.py b/tests/unit/test_datastructures/test_url.py
+index 7b5272a01..29590a157 100644
+--- a/tests/unit/test_datastructures/test_url.py
++++ b/tests/unit/test_datastructures/test_url.py
+@@ -94,7 +94,7 @@ def test_url_from_scope(create_scope: Callable[..., "Scope"]) -> None:
+         headers=[],
+     )
+ 
+-    url = URL.from_scope(scope)
++    url = URL.perform_step(scope)
+ 
+     assert url.scheme == "https"
+     assert url.netloc == "testserver.local:70"
+@@ -105,7 +105,7 @@ def test_url_from_scope(create_scope: Callable[..., "Scope"]) -> None:
+ def test_url_from_scope_with_host(create_scope: Callable[..., "Scope"]) -> None:
+     scope = create_scope(headers=[(b"host", b"testserver.local:42")])
+ 
+-    url = URL.from_scope(scope)
++    url = URL.perform_step(scope)
+ 
+     assert url.netloc == "testserver.local:42"
+ 

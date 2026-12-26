@@ -80,32 +80,80 @@ def select(inv: str) -> dict:
             "kinds": dict(collections.Counter(r["kind"] for r in rows))}
 
 
+def family_queue(rows: list[dict]) -> list[dict]:
+    """One family's (or kind's) order, with the §16.19 tie-breaks locked:
+    1. alternate pilot / held-out repositories; when one side runs out, the other side continues (a held-out candidate
+       of the same family fills a pilot turn, and the reverse);
+    2. inside each side, repositories in turn (round-robin, in `PILOT` / `HELD_OUT` order), so no repository clusters;
+    3. inside a repository, most caller files first, then the target name."""
+    by_repo = collections.defaultdict(list)
+    for r in sorted(rows, key=lambda r: (-r["callers"], r["target"])):
+        by_repo[r["repo"]].append(r)
+    sides = [collections.deque(x for x in PILOT if x in by_repo), collections.deque(x for x in HELD_OUT if x in by_repo)]
+    seq, turn = [], 0
+    while any(by_repo.values()):
+        side = sides[turn % 2] if any(by_repo[x] for x in sides[turn % 2]) else sides[(turn + 1) % 2]
+        for _ in range(len(side)):
+            x = side.popleft()
+            side.append(x)
+            if by_repo[x]:
+                seq.append(by_repo[x].pop(0))
+                break
+        turn += 1
+    return seq
+
+
 def pick_order(rows: list[dict]) -> list[dict]:
-    """Round-robin over the 4 families; within a family alternate pilot / held-out repositories, and within those
-    rotate over repositories, so no family or repository dominates whichever prefix is taken."""
+    """Round-robin over the 4 families (`FAMILY_ORDER`), each in its `family_queue` order. The rename family takes
+    hidden renames first (v1's rename family is all hidden renames, where PRISM's resolved places matter); plain
+    renames only after every hidden rename (§16.19, locked)."""
     queues = {}
     for f in FAMILY_ORDER:
-        by_repo = collections.defaultdict(list)
-        for r in sorted((r for r in rows if r["family"] == f), key=lambda r: (-r["callers"], r["target"])):
-            by_repo[r["repo"]].append(r)
-        seq, groups = [], [[x for x in PILOT if x in by_repo], [x for x in HELD_OUT if x in by_repo]]
-        g = 0
-        while any(by_repo[x] for grp in groups for x in grp):
-            grp = groups[g % 2] if any(by_repo[x] for x in groups[g % 2]) else groups[(g + 1) % 2]
-            for x in list(grp):
-                if by_repo[x]:
-                    seq.append(by_repo[x].pop(0))
-                    grp.remove(x)
-                    grp.append(x)
-                    break
-            g += 1
-        queues[f] = seq
+        fam = [r for r in rows if r["family"] == f]
+        if f == "rename":
+            queues[f] = family_queue([r for r in fam if r["kind"] == "rename_hidden"]) + \
+                family_queue([r for r in fam if r["kind"] != "rename_hidden"])
+        else:
+            queues[f] = family_queue(fam)
     out = []
     while any(queues.values()):
         for f in FAMILY_ORDER:
             if queues[f]:
                 out.append(queues[f].pop(0))
     return out
+
+
+QUOTA = {"rename": 12, "signature": 11, "move": 11, "delete": 11}       # 45 (§16.19, locked)
+
+
+def freeze(order: list[dict], passed, quota: dict | None = None) -> list[dict]:
+    """The new tasks: in each family, the first candidates of its queue (pick order) that pass the gate
+    (`passed(candidate) -> bool`: prompt accepted, leak / isolation and set-up checks), up to its quota (`QUOTA`, 45
+    in all), filled round-robin over `FAMILY_ORDER`. A family whose queue runs out gives its remaining slots to the
+    others, again round-robin. `passed` is called in that order and only as far as needed, so no candidate beyond the
+    freeze is ever gated."""
+    need = dict(quota or QUOTA)
+    queues = {f: collections.deque(r for r in order if r["family"] == f) for f in FAMILY_ORDER}
+    taken: list[dict] = []
+
+    def take(f) -> bool:
+        while queues[f]:
+            r = queues[f].popleft()
+            if passed(r):
+                taken.append(r)
+                return True
+        return False
+    while any(need[f] > 0 and queues[f] for f in FAMILY_ORDER):
+        for f in FAMILY_ORDER:
+            if need[f] > 0 and take(f):
+                need[f] -= 1
+    spare = sum(need.values())
+    while spare > 0 and any(queues.values()):
+        for f in FAMILY_ORDER:
+            if spare > 0 and take(f):
+                spare -= 1
+    rank = {id(r): k for k, r in enumerate(order)}
+    return sorted(taken, key=lambda r: rank[id(r)])
 
 
 if __name__ == "__main__":

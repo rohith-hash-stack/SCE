@@ -1,0 +1,76 @@
+diff --git a/instructor/v2/core/exceptions.py b/instructor/v2/core/exceptions.py
+index 0f2c6879..6ec2260d 100644
+--- a/instructor/v2/core/exceptions.py
++++ b/instructor/v2/core/exceptions.py
+@@ -35,7 +35,7 @@ class RegistryValidationMixin:
+     """Mixin providing registry validation helper methods."""
+ 
+     @staticmethod
+-    def validate_mode_registration(provider: Provider, mode: Mode) -> None:
++    def validate_mode_registration(provider: Provider, *, mode: Mode) -> None:
+         """Validate that a mode is registered for a provider.
+ 
+         Args:
+diff --git a/instructor/v2/core/patch.py b/instructor/v2/core/patch.py
+index e0b6911a..1227336b 100644
+--- a/instructor/v2/core/patch.py
++++ b/instructor/v2/core/patch.py
+@@ -106,7 +106,7 @@ def patch_v2(
+     logger.debug(f"Patching with v2 registry: {provider=}, {mode=}, {default_model=}")
+ 
+     # Validate mode registration
+-    RegistryValidationMixin.validate_mode_registration(provider, mode)
++    RegistryValidationMixin.validate_mode_registration(provider, mode=mode)
+ 
+     func_is_async = is_async(func)
+ 
+diff --git a/instructor/v2/core/retry.py b/instructor/v2/core/retry.py
+index d2ce9020..aa15988e 100644
+--- a/instructor/v2/core/retry.py
++++ b/instructor/v2/core/retry.py
+@@ -267,7 +267,7 @@ def retry_sync_v2(
+         return func(*args, **kwargs)
+ 
+     # Validate and get handlers from registry
+-    RegistryValidationMixin.validate_mode_registration(provider, mode)
++    RegistryValidationMixin.validate_mode_registration(provider, mode=mode)
+     handlers = mode_registry.get_handlers(provider, mode)
+ 
+     # Setup retrying
+@@ -563,7 +563,7 @@ async def retry_async_v2(
+         return await func(*args, **kwargs)
+ 
+     # Validate and get handlers from registry
+-    RegistryValidationMixin.validate_mode_registration(provider, mode)
++    RegistryValidationMixin.validate_mode_registration(provider, mode=mode)
+     handlers = mode_registry.get_handlers(provider, mode)
+ 
+     # Setup retrying
+diff --git a/tests/coverage/test_core_schema_coverage.py b/tests/coverage/test_core_schema_coverage.py
+index 41bbe125..4bac23aa 100644
+--- a/tests/coverage/test_core_schema_coverage.py
++++ b/tests/coverage/test_core_schema_coverage.py
+@@ -263,7 +263,7 @@ def test_mode_handler_repr_names_the_concrete_handler() -> None:
+ def test_registry_validation_reports_provider_mode_and_available_modes() -> None:
+     with pytest.raises(RegistryError) as error:
+         RegistryValidationMixin.validate_mode_registration(
+-            Provider.ANTHROPIC, Mode.RESPONSES_TOOLS
++            Provider.ANTHROPIC, mode=Mode.RESPONSES_TOOLS
+         )
+ 
+     message = str(error.value)
+diff --git a/tests/coverage/test_phase2_signature_validate_mode_registration.py b/tests/coverage/test_phase2_signature_validate_mode_registration.py
+new file mode 100644
+index 00000000..85790629
+--- /dev/null
++++ b/tests/coverage/test_phase2_signature_validate_mode_registration.py
+@@ -0,0 +1,9 @@
++import importlib
++import inspect
++
++
++def test_phase2_keyword_only_mode():
++    owner = importlib.import_module('instructor.v2.core.exceptions')
++    owner = getattr(owner, 'RegistryValidationMixin')
++    p = inspect.signature(getattr(owner, 'validate_mode_registration')).parameters['mode']
++    assert p.kind is inspect.Parameter.KEYWORD_ONLY

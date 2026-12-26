@@ -1,0 +1,105 @@
+diff --git a/sqlglot/generators/postgres.py b/sqlglot/generators/postgres.py
+index 88ca1a73b..b5d7e651a 100644
+--- a/sqlglot/generators/postgres.py
++++ b/sqlglot/generators/postgres.py
+@@ -41,7 +41,8 @@ from sqlglot.dialects.dialect import (
+     ts_or_ds_add_cast,
+ )
+ from sqlglot.generator import unsupported_args
+-from sqlglot.helper import ensure_list, seq_get, to_int
++from sqlglot.helper import ensure_list, seq_get
++from sqlglot.relocated_ops import to_int
+ 
+ 
+ DATE_DIFF_FACTOR = {
+diff --git a/sqlglot/helper.py b/sqlglot/helper.py
+index 3976bde29..9f69f8144 100644
+--- a/sqlglot/helper.py
++++ b/sqlglot/helper.py
+@@ -246,22 +246,6 @@ def is_int(text: str) -> bool:
+     return is_type(text, int)
+ 
+ 
+-def to_int(value: str | int | Decimal, max_digits: int = 4300) -> int | None:
+-    """Unlike int(), never materializes a huge int from a short exponent like 1e1000000."""
+-    try:
+-        number = Decimal(value)
+-    except InvalidOperation:
+-        return None
+-
+-    if (
+-        not number.is_finite()
+-        or number.adjusted() >= max_digits
+-        or number != number.to_integral_value()
+-    ):
+-        return None
+-    return int(number)
+-
+-
+ def is_float(text: str) -> bool:
+     return is_type(text, float)
+ 
+diff --git a/sqlglot/optimizer/simplify.py b/sqlglot/optimizer/simplify.py
+index 0cb3a6bd0..959d80f3e 100644
+--- a/sqlglot/optimizer/simplify.py
++++ b/sqlglot/optimizer/simplify.py
+@@ -10,7 +10,8 @@ from functools import reduce, wraps
+ 
+ import sqlglot
+ from sqlglot import Dialect, exp
+-from sqlglot.helper import first, merge_ranges, to_int, while_changing
++from sqlglot.helper import first, merge_ranges, while_changing
++from sqlglot.relocated_ops import to_int
+ from sqlglot.optimizer.annotate_types import TypeAnnotator
+ from sqlglot.optimizer.scope import find_all_in_scope, walk_in_scope
+ from sqlglot.parser import Parser
+diff --git a/sqlglot/relocated_ops.py b/sqlglot/relocated_ops.py
+new file mode 100644
+index 000000000..0134caa0e
+--- /dev/null
++++ b/sqlglot/relocated_ops.py
+@@ -0,0 +1,18 @@
++from __future__ import annotations
++from decimal import Decimal, InvalidOperation
++
++
++def to_int(value: str | int | Decimal, max_digits: int = 4300) -> int | None:
++    """Unlike int(), never materializes a huge int from a short exponent like 1e1000000."""
++    try:
++        number = Decimal(value)
++    except InvalidOperation:
++        return None
++
++    if (
++        not number.is_finite()
++        or number.adjusted() >= max_digits
++        or number != number.to_integral_value()
++    ):
++        return None
++    return int(number)
+diff --git a/tests/test_helper.py b/tests/test_helper.py
+index abd7cb322..aef054567 100644
+--- a/tests/test_helper.py
++++ b/tests/test_helper.py
+@@ -1,7 +1,8 @@
+ import unittest
+ from decimal import Decimal
+ 
+-from sqlglot.helper import merge_ranges, name_sequence, to_int, tsort
++from sqlglot.helper import merge_ranges, name_sequence, tsort
++from sqlglot.relocated_ops import to_int
+ 
+ 
+ class TestHelper(unittest.TestCase):
+diff --git a/tests/test_phase2_move_to_int.py b/tests/test_phase2_move_to_int.py
+new file mode 100644
+index 000000000..41f117994
+--- /dev/null
++++ b/tests/test_phase2_move_to_int.py
+@@ -0,0 +1,6 @@
++import importlib
++
++
++def test_phase2_moved_to_int():
++    new = importlib.import_module('sqlglot.relocated_ops')
++    assert getattr(new, 'to_int').__module__ == 'sqlglot.relocated_ops'

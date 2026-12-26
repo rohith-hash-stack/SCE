@@ -1,0 +1,103 @@
+diff --git a/scrapy/commands/genspider.py b/scrapy/commands/genspider.py
+index 52f9cd4b0..0fd0fee7a 100644
+--- a/scrapy/commands/genspider.py
++++ b/scrapy/commands/genspider.py
+@@ -12,7 +12,8 @@ from scrapy.commands import ScrapyCommand
+ from scrapy.commands.edit import _edit_file
+ from scrapy.exceptions import UsageError
+ from scrapy.spiderloader import get_spider_loader
+-from scrapy.utils.template import render_templatefile, string_camelcase
++from scrapy.utils.template import string_camelcase
++from scrapy.utils.relocated_ops import render_templatefile
+ 
+ if TYPE_CHECKING:
+     import argparse
+diff --git a/scrapy/commands/startproject.py b/scrapy/commands/startproject.py
+index 5661a0a48..653fd6742 100644
+--- a/scrapy/commands/startproject.py
++++ b/scrapy/commands/startproject.py
+@@ -11,7 +11,8 @@ from typing import TYPE_CHECKING, Any, ClassVar
+ import scrapy
+ from scrapy.commands import ScrapyCommand
+ from scrapy.exceptions import UsageError
+-from scrapy.utils.template import render_templatefile, string_camelcase
++from scrapy.utils.template import string_camelcase
++from scrapy.utils.relocated_ops import render_templatefile
+ 
+ if TYPE_CHECKING:
+     import argparse
+diff --git a/scrapy/utils/relocated_ops.py b/scrapy/utils/relocated_ops.py
+new file mode 100644
+index 000000000..dc72a5913
+--- /dev/null
++++ b/scrapy/utils/relocated_ops.py
+@@ -0,0 +1,19 @@
++from __future__ import annotations
++import string
++from pathlib import Path
++from typing import Any
++from os import PathLike
++
++
++def render_templatefile(path: str | PathLike[str], **kwargs: Any) -> None:
++    path_obj = Path(path)
++    raw = path_obj.read_text("utf8")
++
++    content = string.Template(raw).substitute(**kwargs)
++
++    render_path = path_obj.with_suffix("") if path_obj.suffix == ".tmpl" else path_obj
++
++    if path_obj.suffix == ".tmpl":
++        path_obj.rename(render_path)
++
++    render_path.write_text(content, "utf8")
+diff --git a/scrapy/utils/template.py b/scrapy/utils/template.py
+index 977d5a42a..5d1a1ee2e 100644
+--- a/scrapy/utils/template.py
++++ b/scrapy/utils/template.py
+@@ -11,20 +11,6 @@ if TYPE_CHECKING:
+     from os import PathLike
+ 
+ 
+-def render_templatefile(path: str | PathLike[str], **kwargs: Any) -> None:
+-    path_obj = Path(path)
+-    raw = path_obj.read_text("utf8")
+-
+-    content = string.Template(raw).substitute(**kwargs)
+-
+-    render_path = path_obj.with_suffix("") if path_obj.suffix == ".tmpl" else path_obj
+-
+-    if path_obj.suffix == ".tmpl":
+-        path_obj.rename(render_path)
+-
+-    render_path.write_text(content, "utf8")
+-
+-
+ CAMELCASE_INVALID_CHARS = re.compile(r"[^a-zA-Z\d]")
+ 
+ 
+diff --git a/tests/test_phase2_move_render_templatefile.py b/tests/test_phase2_move_render_templatefile.py
+new file mode 100644
+index 000000000..39eda1041
+--- /dev/null
++++ b/tests/test_phase2_move_render_templatefile.py
+@@ -0,0 +1,6 @@
++import importlib
++
++
++def test_phase2_moved_render_templatefile():
++    new = importlib.import_module('scrapy.utils.relocated_ops')
++    assert getattr(new, 'render_templatefile').__module__ == 'scrapy.utils.relocated_ops'
+diff --git a/tests/test_utils_template.py b/tests/test_utils_template.py
+index 076edf3db..163749a1b 100644
+--- a/tests/test_utils_template.py
++++ b/tests/test_utils_template.py
+@@ -2,7 +2,7 @@ from __future__ import annotations
+ 
+ from typing import TYPE_CHECKING
+ 
+-from scrapy.utils.template import render_templatefile
++from scrapy.utils.relocated_ops import render_templatefile
+ 
+ if TYPE_CHECKING:
+     from pathlib import Path

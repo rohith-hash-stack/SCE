@@ -614,7 +614,7 @@ def test_module_of_nested_layout(tmp_path):
 def test_v2_pick_order_balances_families_and_repos():
     """§16.18: round-robin over the 4 families, alternating pilot / held-out repositories within a family."""
     from harness.experiments.r4.noanchor import v2_select as VS
-    rows = [{"repo": r, "family": f, "target": f"{r}.{f}.{i}", "callers": 2}
+    rows = [{"repo": r, "family": f, "kind": f, "target": f"{r}.{f}.{i}", "callers": 2}
             for f in VS.FAMILY_ORDER for r in ("cattrs", "fastmcp", "rich", "werkzeug") for i in range(2)]
     order = VS.pick_order(rows)
     assert [r["family"] for r in order[:8]] == list(VS.FAMILY_ORDER) * 2

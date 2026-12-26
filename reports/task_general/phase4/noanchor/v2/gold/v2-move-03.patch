@@ -1,0 +1,131 @@
+diff --git a/src/cattrs/_generics.py b/src/cattrs/_generics.py
+index 5d3fde8..903ec9b 100644
+--- a/src/cattrs/_generics.py
++++ b/src/cattrs/_generics.py
+@@ -7,26 +7,3 @@ from typing_extensions import Self
+ from ._compat import copy_with, is_annotated, is_generic
+ 
+ 
+-def deep_copy_with(t, mapping: Mapping[str, Any], self_is=NOTHING):
+-    args = get_args(t)
+-    rest = ()
+-    if is_annotated(t) and args:
+-        # If we're dealing with `Annotated`, we only map the first type parameter
+-        rest = tuple(args[1:])
+-        args = (args[0],)
+-    new_args = (
+-        tuple(
+-            (
+-                self_is
+-                if a is Self and self_is is not NOTHING
+-                else (
+-                    mapping[a.__name__]
+-                    if hasattr(a, "__name__") and a.__name__ in mapping
+-                    else (deep_copy_with(a, mapping, self_is) if is_generic(a) else a)
+-                )
+-            )
+-            for a in args
+-        )
+-        + rest
+-    )
+-    return copy_with(t, new_args) if new_args != args else t
+diff --git a/src/cattrs/gen/__init__.py b/src/cattrs/gen/__init__.py
+index 79d318e..47e07cd 100644
+--- a/src/cattrs/gen/__init__.py
++++ b/src/cattrs/gen/__init__.py
+@@ -18,7 +18,7 @@ from .._compat import (
+     is_bare_final,
+     is_generic,
+ )
+-from .._generics import deep_copy_with
++from ..relocated_ops import deep_copy_with
+ from ..dispatch import UnstructureHook
+ from ..errors import (
+     AttributeValidationNote,
+diff --git a/src/cattrs/gen/typeddicts.py b/src/cattrs/gen/typeddicts.py
+index b12a6d9..7de64db 100644
+--- a/src/cattrs/gen/typeddicts.py
++++ b/src/cattrs/gen/typeddicts.py
+@@ -17,7 +17,7 @@ from .._compat import (
+     is_bare,
+     is_generic,
+ )
+-from .._generics import deep_copy_with
++from ..relocated_ops import deep_copy_with
+ from ..errors import (
+     AttributeValidationNote,
+     ClassValidationError,
+diff --git a/src/cattrs/relocated_ops.py b/src/cattrs/relocated_ops.py
+new file mode 100644
+index 0000000..10ab462
+--- /dev/null
++++ b/src/cattrs/relocated_ops.py
+@@ -0,0 +1,30 @@
++from collections.abc import Mapping
++from typing import Any, get_args
++from attrs import NOTHING
++from typing_extensions import Self
++from ._compat import copy_with, is_annotated, is_generic
++
++
++def deep_copy_with(t, mapping: Mapping[str, Any], self_is=NOTHING):
++    args = get_args(t)
++    rest = ()
++    if is_annotated(t) and args:
++        # If we're dealing with `Annotated`, we only map the first type parameter
++        rest = tuple(args[1:])
++        args = (args[0],)
++    new_args = (
++        tuple(
++            (
++                self_is
++                if a is Self and self_is is not NOTHING
++                else (
++                    mapping[a.__name__]
++                    if hasattr(a, "__name__") and a.__name__ in mapping
++                    else (deep_copy_with(a, mapping, self_is) if is_generic(a) else a)
++                )
++            )
++            for a in args
++        )
++        + rest
++    )
++    return copy_with(t, new_args) if new_args != args else t
+diff --git a/src/cattrs/typealiases.py b/src/cattrs/typealiases.py
+index d3a20c4..b102d13 100644
+--- a/src/cattrs/typealiases.py
++++ b/src/cattrs/typealiases.py
+@@ -6,7 +6,7 @@ import sys
+ from typing import TYPE_CHECKING, Any
+ 
+ from ._compat import is_generic
+-from ._generics import deep_copy_with
++from .relocated_ops import deep_copy_with
+ from .dispatch import StructureHook
+ from .gen._generics import generate_mapping
+ 
+diff --git a/tests/test_generics.py b/tests/test_generics.py
+index 6981511..85913f1 100644
+--- a/tests/test_generics.py
++++ b/tests/test_generics.py
+@@ -7,7 +7,7 @@ from attrs import asdict, define
+ 
+ from cattrs import BaseConverter, Converter
+ from cattrs._compat import Protocol
+-from cattrs._generics import deep_copy_with
++from cattrs.relocated_ops import deep_copy_with
+ from cattrs.errors import StructureHandlerNotFoundError
+ from cattrs.gen._generics import generate_mapping
+ 
+diff --git a/tests/test_phase2_move_deep_copy_with.py b/tests/test_phase2_move_deep_copy_with.py
+new file mode 100644
+index 0000000..963bd1c
+--- /dev/null
++++ b/tests/test_phase2_move_deep_copy_with.py
+@@ -0,0 +1,6 @@
++import importlib
++
++
++def test_phase2_moved_deep_copy_with():
++    new = importlib.import_module('cattrs.relocated_ops')
++    assert getattr(new, 'deep_copy_with').__module__ == 'cattrs.relocated_ops'
