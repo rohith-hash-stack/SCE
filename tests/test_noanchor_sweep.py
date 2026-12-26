@@ -319,3 +319,91 @@ def test_env_check_cli_accepts_a_task_record(tmp_path, monkeypatch, tasks):
     assert EC.main([str(tj), "--clone", str(tmp_path), "--cache", str(tmp_path), "--out",
                     str(tmp_path / "rows.jsonl")]) == 0
     assert seen == [t["id"]]
+
+
+# ------------------------------------------------------------------------------------------------ §16.22 pre-pin fixes
+V1_MAN = os.path.join(ROOT, "reports/task_general/phase4/noanchor/kaggle_run/dense/manifest.json")
+V2_MAN = os.path.join(ROOT, "reports/task_general/phase4/noanchor/v2/kaggle_prep/dense/manifest.json")
+
+
+def _attach(root, slug, manifest):
+    d = root / slug
+    (d / "rich").mkdir(parents=True)
+    (d / "rich" / "vectors.f16.npy").write_bytes(b"")
+    (d / "manifest.json").write_text(open(manifest).read())
+    return str(d)
+
+
+def test_indexes_are_found_by_their_manifest_whatever_the_slug(tmp_path):
+    v1m, v2m = json.load(open(V1_MAN)), json.load(open(V2_MAN))
+    a = _attach(tmp_path, "noanchor-index-jina-v2", V1_MAN)
+    b = _attach(tmp_path, "any-slug-the-user-chose", V2_MAN)
+    p1, p2 = SW.plan_sha(v1m["plan"]["states"]), SW.plan_sha(v2m["plan"]["states"])
+    assert SW.identify_indexes(SW.index_dirs(str(tmp_path)), p1, p2) == (a, b)
+    with pytest.raises(SW.SweepError, match="v2's"):
+        SW.identify_indexes([a], p1, p2)                                   # v2's dataset not attached
+    c = _attach(tmp_path, "a-second-copy", V2_MAN)
+    with pytest.raises(SW.SweepError, match="exactly once"):
+        SW.identify_indexes([a, b, c], p1, p2)
+
+
+def test_encoder_check_compares_only_the_files_the_runs_use():
+    v1m, v2m = json.load(open(V1_MAN)), json.load(open(V2_MAN))
+    assert v1m["model"]["sha256"] != v2m["model"]["sha256"]               # v1 also lists the unused quantized model
+    assert SW.encoder_mismatch(v1m, v2m) == []
+    bad = json.loads(json.dumps(v2m))
+    bad["model"]["sha256"]["onnx/model_fp16.onnx"] = "0" * 64
+    assert SW.encoder_mismatch(v1m, bad) == ["onnx/model_fp16.onnx"]
+
+
+def test_a_guard_error_run_is_flagged_and_quarantined_to_run_fresh(tmp_path, tasks):
+    from harness.experiments.r3.attempts import prepare
+    out = str(tmp_path)
+    pairs = SW.schedule(tasks)
+    rid = SW.run_id(pairs[0]["task"], pairs[0]["arms"][0], 911)
+    end = "model_error: PromptShortfall: the server counted 5356 prompt tokens, 0.95 of the 5643 sent"
+    _score(out, rid, end=end, stop="error", outcome="error")
+    for f in (rid + ".json", rid + ".jsonl"):
+        open(os.path.join(out, f), "w").write("{}")
+    os.makedirs(os.path.join(out, "final_state"))
+    open(os.path.join(out, "final_state", rid + ".final.json"), "w").write("{}")
+    _attempt(out, rid, 0)
+    assert SW.run_failure(out, rid) == ("guard", end) and rid in SW.done_runs(out)   # counted as done, unless...
+    dest = SW.quarantine(out, rid, "check3_guard")
+    assert rid not in SW.done_runs(out) and (pairs[0], pairs[0]["arms"][0]) in SW.runs_to_do(pairs, out)
+    assert sorted(os.listdir(dest)) == sorted(["attempt.json", rid + ".json", rid + ".jsonl", rid + ".score.json",
+                                               "final_state"])
+    assert prepare(out, rid) == {"kind": "fresh"}                          # not resumed from the guard-error loop
+    _score(out, rid, end="model_error: ConnectionError: Ollama gone")
+    assert SW.run_failure(out, rid)[0] == "model"
+    _score(out, rid, end="done")
+    assert SW.run_failure(out, rid) == (None, "")
+
+
+def test_truncations_are_counted_in_the_server_log(tmp_path):
+    p = tmp_path / "ollama.log"
+    assert SW.truncations(str(p)) == 0 and SW.truncations(None) == 0
+    p.write_text("ok\nlevel=WARN msg=\"truncating input prompt\" limit=32768\nok\n")
+    assert SW.truncations(str(p)) == 1
+
+
+def test_cell_pushes_every_run_halts_on_check_3_and_pushes_new_filters():
+    src = open(CELL).read()
+    loop = src[src.index("    for arm in arms:"):src.index("    par = SW.filter_parity")]
+    assert "after_run(rec)" in loop and "push_results(" in loop             # every finished arm pushed at once
+    assert loop.index("if rec[\"killed\"]") < loop.index("push_results(")  # ... and the kill path breaks to the
+    tail = src[src.index("    par = SW.filter_parity"):src.index('record_ps("end of session")')]
+    assert "push_results(" in tail                                          # pair push before the session ends
+    body = src[src.index("def after_run"):src.index("for i, (p, arms) in enumerate(pairs_todo")]
+    assert 'kind == "guard"' in body and "halt(" in body and "SW.quarantine" in body and "truncations" in body
+    assert 'os.path.exists(os.path.join(OUT, "HALT.json"))' in src           # sticky until a person removes it
+    exp = src[src.index("# ---------- The expected-test filter"):src.index("# ---------- The model")]
+    assert "if MISSING:" in exp and "push_results(" in exp
+    assert "SW.identify_indexes" in src and "SW.encoder_mismatch" in src and "pick_index_dirs" not in src
+
+
+def test_push_retries_transient_failures():
+    src = open(CELL).read()
+    fn = src[src.index("def push_results"):src.index("def stop(")]
+    assert "for attempt in range(max_attempts)" in fn and "max_attempts=10" in fn and "time.sleep(min(2 **" in fn
+    assert '"fetch", "origin", BRANCH], cwd=SCE_DIR, check=False' in fn      # a failed fetch is retried, not fatal

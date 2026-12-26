@@ -2985,3 +2985,73 @@ from it).
   - the exemplar's negative control.
   - Look-alike rules and `static_guard` behaviour are covered by tests in the slow PRISM suites
     (`test_prism_gateway.py`, `test_phase1.py`). The checklist names those tests rather than copying them.
+
+### 16.22 The prep job's result, three pre-pin fixes, and the sweep pin (user, 2026-12-26)
+
+**The prep job** (`kaggle_prep/`, code `f9a59526`).
+- **Freeze:** 45 tasks were frozen. The prompt-list and task-list sha256s are both verified. Each record is byte-for-byte
+  its candidate record. An independent re-run of `prompt_leaks` and the reveals-target rule over the 45 prompts finds
+  nothing.
+- **Prompts:**
+  - Pass 1 accepted 50 of 86. Pass 2 accepted 19 of the 36 it retried. The frozen 45 are 32 Pass-1 prompts and
+    13 Pass-2 prompts.
+  - 10 of the frozen prompts were written with the banned-word hint shown.
+  - The only mechanical flags are informational: "signature: the parameter name stays in the request" (all 12
+    signature tasks, as in v1), "little to describe" (4) and homonyms (7).
+- **Gate:** 64 candidates were gated in pick order; 19 failed:
+  - 17 prompts not accepted (14 renames, 3 signatures);
+  - 1 signature whose requested name reveals the target (`v2-signature-13`);
+  - 1 move with a prompt leak (`v2-move-09`).
+- **Setup:** every candidate that reached the start-state gate passed it, with no setup failure. All 45 frozen tasks
+  have their `expected/<id>.json`.
+- **Split** (by `v2_family`): rename 11 (4 hidden, 7 plain), signature 12, move 11, delete 11.
+  - All 25 rename candidates were gated and only 11 prompts were accepted. The rename queue ran out, and its spare
+    slot went round-robin to signature, the locked spill rule of `v2_select.freeze` (§16.19).
+  - Pilot / held-out: 19 / 26. The pick order's first 45 would have been 24 / 21; the rejected prompts fell mostly on
+    pilot repositories.
+  - Family × side:
+
+    | | rename | signature | move | delete |
+    |---|---|---|---|---|
+    | pilot | 5 | 2 | 6 | 6 |
+    | held-out | 6 | 10 | 5 | 5 |
+
+  - Per repository: aiohttp 1, arrow 1, cattrs 5, fastmcp 4, instructor 8, litestar 6, marshmallow 2, packaging 1,
+    pendulum 1, pydantic 1, pydantic-ai 4, rich 1, scrapy 2, sqlglot 5, werkzeug 3.
+- **Index:**
+  - 11 new start states, 75,850 vectors (97,893 chunks), 135 MB:
+    - aiohttp 1, fastmcp 1, litestar 2, marshmallow 1, pydantic 1, pydantic-ai 1, sqlglot 4;
+    - complete, revision `516f4baf`;
+    - fp16 index vs fp32 cosine ≥ 0.99996.
+  - The encoder files the runs use (`onnx/model.onnx`, `onnx/model_fp16.onnx`, `tokenizer.json`) have the same
+    sha256 as in v1's index. v1's manifest also lists the unused `onnx/model_quantized.onnx`.
+  - Of the 72 sweep tasks, 57 start states are in v1's index and 15 in v2's (all 15 are v2 tasks); none is in
+    neither.
+- **Checklist:** the prep job ran at `f9a59526`, before the checklist existed, so it produced no checklist section.
+
+**Three pre-pin fixes** (`sweep.py`, the cell; tests in `test_noanchor_sweep.py`).
+1. **The encoder check was too strict.** The cell compared the two manifests' whole sha256 maps, so v1's extra
+   `model_quantized.onnx` entry would have stopped Session 1.
+   - It now compares the encoder files the runs use (`encoder_mismatch`).
+   - The indexes are also found by what their manifests hold (`identify_indexes`, by the plan's sha256), not by the
+     dataset's name. So any slug works, and a missing or doubled dataset stops the cell.
+2. **A real check-3 failure now halts.** A truncation-guard error (`PromptOverflow` / `PromptShortfall`) ends a run
+   normally: exit 0, with a `.score.json` whose `end` is `model_error: ...`. So it would have counted as done, never
+   retried and never given up, and been caught only by the end-of-session audit. Now, after every run:
+   - a guard error, or a new `truncating input prompt` in Ollama's log, halts the cell. It writes a sticky
+     `HALT.json`, which every later session refuses to pass until a person removes it, and pushes.
+   - The guard-error run is quarantined: all its files, the score included, move to `attempts/`, so it runs fresh
+     rather than resuming its loop.
+   - Any other model error is quarantined the same way, and two in a row stop the session.
+3. **Pushes happen after every run, not every pair.** A finished Arm 1 is pushed before Arm 2 starts, so a kill at
+   11.25 h, or Kaggle's own limit, never loses it.
+   - v1's 27 expected-test filters are pushed as soon as Session 1 computes them (about 15–25 min of CPU, once).
+     Later sessions restore them with the results folder and keep them.
+   - Each push retries up to 10 times with backoff, and a failed fetch is retried, not fatal.
+
+**The pin.**
+- `frozen_prompts_v2.json` and `tasks_v2.json` are copied unchanged into `harness/experiments/r4/noanchor/`.
+- The cell pins:
+  - their sha256;
+  - both index plans' sha256 and v2's counts (11 states, 75,850 vectors);
+  - the code commit and its `src` / `harness` trees.

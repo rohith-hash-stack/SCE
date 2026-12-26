@@ -403,3 +403,79 @@ def status_markdown(st: dict) -> str:
                         else "."))
     from harness.experiments.r4.noanchor.mechanisms import post_run_markdown
     return "\n".join(L) + "\n" + post_run_markdown(status=st)
+
+
+# ------------------------------------------------------------------------------------------------ §16.22 pre-pin fixes
+#: the encoder files an index run uses: fp32 for queries, fp16 for the index, the tokenizer. A manifest may list more
+#: (v1's also records the unused `model_quantized.onnx`), so manifests are compared on these only.
+USED_ENCODER_FILES = ("onnx/model.onnx", "onnx/model_fp16.onnx", "tokenizer.json")
+GUARD_ERRORS = ("PromptOverflow", "PromptShortfall")
+TRUNCATION = "truncating input prompt"
+
+
+def plan_sha(states: dict) -> str:
+    """The sha256 of an index plan's `states` (repo -> revisions), as its manifest records it."""
+    return hashlib.sha256(json.dumps(states, sort_keys=True).encode()).hexdigest()
+
+
+def identify_indexes(dirs: list[str], v1_plan: str, v2_plan: str) -> tuple[str, str]:
+    """(v1's, v2's) index folder among the attached ones, by what each manifest says it holds (its plan's sha256), not
+    by the dataset's name: any slug works, and a wrong or missing dataset is caught."""
+    found: dict[str, list[str]] = {v1_plan: [], v2_plan: []}
+    for d in dirs:
+        try:
+            p = plan_sha(json.load(open(os.path.join(d, "manifest.json")))["plan"]["states"])
+        except (OSError, KeyError, ValueError):
+            continue
+        if p in found:
+            found[p].append(d)
+    for name, p in (("v1's (noanchor-index-jina-v2)", v1_plan), ("v2's (the prep job's new dataset)", v2_plan)):
+        if len(found[p]) != 1:
+            raise SweepError(f"attach {name} index exactly once (Add Input -> Datasets); found {found[p]} among {dirs}")
+    if v1_plan == v2_plan:
+        raise SweepError("the v2 index must be a new dataset, not v1's")
+    return found[v1_plan][0], found[v2_plan][0]
+
+
+def encoder_mismatch(m1: dict, m2: dict) -> list[str]:
+    """The used encoder files whose sha256 differs between two index manifests (or is missing from either)."""
+    a, b = m1["model"]["sha256"], m2["model"]["sha256"]
+    return [f for f in USED_ENCODER_FILES if not a.get(f) or a.get(f) != b.get(f)] + \
+        (["revision"] if m1["model"]["revision"] != m2["model"]["revision"] else [])
+
+
+def run_failure(out: str, rid: str) -> tuple[str | None, str]:
+    """A finished run that must stop the cell: (`guard`, end) for check 3's truncation guard (`PromptOverflow`,
+    `PromptShortfall`), (`model`, end) for any other model error (Ollama itself failing), (None, "") otherwise. Such a
+    run ends normally (exit 0, a `.score.json`), so without this it would count as done and never run again."""
+    p = os.path.join(out, rid + ".score.json")
+    if not os.path.exists(p):
+        return None, ""
+    end = str(json.load(open(p)).get("end") or "")
+    if any(g in end for g in GUARD_ERRORS):
+        return "guard", end
+    if end.startswith("model_error"):
+        return "model", end
+    return None, ""
+
+
+def quarantine(out: str, rid: str, kind: str) -> str | None:
+    """Move every file of a run (its score too) to `attempts/<run>.<n>/` (`r3.attempts.keep`), so the next session
+    runs it fresh: neither counted as done nor resumed from its final-state record."""
+    import shutil
+    from harness.experiments.r3.attempts import keep
+    score = os.path.join(out, rid + ".score.json")
+    dest = keep(out, rid, kind, move=True)
+    if os.path.exists(score):
+        if dest is None:
+            dest = os.path.join(out, "attempts", f"{rid}.{kind}")
+            os.makedirs(dest, exist_ok=True)
+        shutil.move(score, os.path.join(dest, rid + ".score.json"))
+    return dest
+
+
+def truncations(log_path: str | None) -> int:
+    """`truncating input prompt` lines in an Ollama server log (0 when there is none)."""
+    if not log_path or not os.path.exists(log_path):
+        return 0
+    return sum(ln.count(TRUNCATION) for ln in open(log_path, errors="replace"))

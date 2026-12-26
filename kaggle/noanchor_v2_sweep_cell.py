@@ -80,7 +80,9 @@ ENCODER_REPO = "jinaai/jina-embeddings-v2-base-code"
 MODEL_REV = "516f4baf13dec4ddddda8631e019b5737c8bc250"
 V1_INDEX_DATASET = "noanchor-index-jina-v2"
 V1_INDEX = (147, 281819)                       # states, vectors
-V2_INDEX_DATASET = "SET_AT_PIN"                # the NEW dataset saved from the prep job (never a version of v1's)
+V1_PLAN_SHA = "SET_AT_PIN"                     # sha256 of each index manifest's plan: how the cell finds each
+V2_PLAN_SHA = "SET_AT_PIN"                     # attached index, whatever the dataset's slug (sweep.identify_indexes)
+V2_INDEX_DATASET = "SET_AT_PIN"                # the NEW dataset saved from the prep job (recorded; never v1's)
 V2_INDEX = ("SET_AT_PIN", "SET_AT_PIN")        # states, vectors (from kaggle_prep/dense/manifest.json)
 PREP_RESULTS = "reports/task_general/phase4/noanchor/v2/kaggle_prep"     # its expected/<id>.json: v2's filters
 REPO_URLS = {
@@ -112,7 +114,8 @@ CONFIG = {"code": CODE_COMMIT, "trees": CODE_TREES, "harness_version": HARNESS_V
           "ollama_env": OLLAMA_ENV, "num_ctx": NUM_CTX, "turn_cap": TURN_CAP, "budget_tokens": BUDGET_TOKENS,
           "run_flags": RUN_FLAGS, "python": PYTHON_PINNED, "uv": UV_PINNED, "rust": RUST_TOOLCHAIN,
           "encoder": ENCODER_REPO, "encoder_revision": MODEL_REV, "index_v1": [V1_INDEX_DATASET, *V1_INDEX],
-          "index_v2": [V2_INDEX_DATASET, *V2_INDEX]}
+          "index_v2": [V2_INDEX_DATASET, *V2_INDEX],
+          "index_plans": [V1_PLAN_SHA, V2_PLAN_SHA]}
 CONFIG_SHA = hashlib.sha256(json.dumps(CONFIG, sort_keys=True).encode()).hexdigest()
 print("=" * 64)
 print(f"NO-ANCHOR V2 SWEEP: {N_TASKS} tasks x {len(SEEDS)} seeds x {len(ARMS)} arms -> {RESULTS_PATH}")
@@ -224,6 +227,9 @@ if run(["git", "cat-file", "-e", f"origin/{BRANCH}:{RESULTS_PATH}"], cwd=SCE_DIR
     print(f"[resume] restored {len(os.listdir(OUT))} files", flush=True)
 for f in glob.glob(os.path.join(OUT, "STOPPED.json")):
     os.remove(f)
+if os.path.exists(os.path.join(OUT, "HALT.json")):     # sticky: a check-3 halt waits for a person (§16.22)
+    abort(f"a halt is recorded in {RESULTS_PATH}/HALT.json: {open(os.path.join(OUT, 'HALT.json')).read()[:600]} "
+          f"-- review it, and remove HALT.json from the branch to continue")
 
 run([sys.executable, "-m", "pip", "install", "-q", "-e", ".", "tokenizers", f"uv=={UV_PINNED}", "packaging",
      "pyflakes==3.2.0", "jedi==0.19.2", "ast-grep-cli==0.39.6", "onnxruntime", "huggingface_hub", "numpy", "psutil"],
@@ -318,7 +324,7 @@ print(f"[tasks] {len(TASKS)} tasks, {len(PAIRS)} pairs, {N_RUNS} runs; {len(SW.d
 # ---------- The two dense indexes (CPU; every start state resolved before the model loads) ----------
 IDX_V1, IDX_V2 = None, None
 try:
-    IDX_V1, IDX_V2 = SW.pick_index_dirs(SW.index_dirs(), V1_INDEX_DATASET, V2_INDEX_DATASET)
+    IDX_V1, IDX_V2 = SW.identify_indexes(SW.index_dirs(), V1_PLAN_SHA, V2_PLAN_SHA)
 except SW.SweepError as exc:
     stop(str(exc))
 mans = {}
@@ -328,8 +334,8 @@ for d, (n_st, n_vec) in ((IDX_V1, V1_INDEX), (IDX_V2, V2_INDEX)):
     got_vec = sum(sum(1 for _ in open(p)) for p in glob.glob(os.path.join(d, "*", "texts.jsonl")))
     if not man.get("complete") or man["model"]["revision"] != MODEL_REV or (got_st, got_vec) != (n_st, n_vec):
         stop(f"unexpected index {d}: {got_st} states, {got_vec} vectors, revision {man['model']['revision']}")
-if mans[IDX_V1]["model"]["sha256"] != mans[IDX_V2]["model"]["sha256"]:
-    stop("the two indexes were built with different encoder files")
+if SW.encoder_mismatch(mans[IDX_V1], mans[IDX_V2]):          # the files the runs use; not v1's unused quantized one
+    stop(f"the two indexes were built with different encoder files: {SW.encoder_mismatch(mans[IDX_V1], mans[IDX_V2])}")
 try:
     INDEX_FOR = SW.resolve_indexes(TASK_LIST, [IDX_V1, IDX_V2])
 except SW.SweepError as exc:
@@ -400,6 +406,8 @@ for tid in MISSING:
 if SW.collect_expected(TASK_LIST, EXP_DIR, []):
     stop("a task has no expected-test filter")
 print(f"[expected] {len(TASKS)} filters ({len(MISSING)} computed this session)", flush=True)
+if MISSING:                                    # pushed now, so later sessions restore them instead of recomputing
+    push_results(f"noanchor sweep v2: {len(MISSING)} expected-test filters (session {SESSION}) @ {CODE_COMMIT[:8]}")
 
 # ---------- The model ----------
 gpu = run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"], check=False, capture=True)
@@ -560,6 +568,36 @@ def one_run(tid, arm, seed):
 
 SESSION_RUNS = []
 stopped_why = None
+model_errors_in_a_row = 0
+TRUNC_AT_START = SW.truncations(OLLAMA_LOG)
+
+
+def halt(msg):
+    """Check 3 failed for real: record a sticky HALT.json, push, and stop loudly (no retry, never "given up")."""
+    with open(os.path.join(OUT, "HALT.json"), "w") as fh:
+        json.dump({"halt": msg, "session": SESSION, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}, fh,
+                  indent=1)
+    stop(msg)
+
+
+def after_run(rec):
+    """A finished run that must not count as done: check 3's guard (halt), another model error (quarantined; two in a
+    row stop the session), or a `truncating input prompt` in Ollama's log (halt)."""
+    global model_errors_in_a_row
+    kind, end = SW.run_failure(OUT, rec["run"])
+    if kind == "guard":
+        dest = SW.quarantine(OUT, rec["run"], "check3_guard")
+        halt(f"check 3: {rec['run']} ended with the truncation guard ({end[:300]}); its files are in {dest}")
+    if SW.truncations(OLLAMA_LOG) > TRUNC_AT_START:
+        halt(f"check 3: Ollama logged `truncating input prompt` during {rec['run']}")
+    if kind == "model":
+        dest = SW.quarantine(OUT, rec["run"], "model_error")
+        model_errors_in_a_row += 1
+        print(f"[model error] {rec['run']}: {end[:300]} (quarantined in {dest}; runs again)", flush=True)
+        if model_errors_in_a_row >= 2:
+            stop(f"two model errors in a row (Ollama failing?): last {rec['run']}: {end[:300]}")
+    elif rec["rc"] == 0:
+        model_errors_in_a_row = 0
 todo = SW.runs_to_do(PAIRS, OUT)
 pairs_todo = []
 for p, a in todo:
@@ -585,10 +623,13 @@ for i, (p, arms) in enumerate(pairs_todo, 1):
         if rec["killed"]:
             stopped_why = "a run was still going at the kill deadline"
             break
+        after_run(rec)
         att = SW.attempts(OUT).get(rec["run"], [])
         if rec["rc"] != 0 and SW.failed(att) < SW.MAX_ATTEMPTS and time.time() < DEADLINE_KILL:
             print(f"[retry] {rec['run']} exited with an error: one re-run", flush=True)
-            one_run(p["task"], arm, p["seed"])
+            after_run(one_run(p["task"], arm, p["seed"]))
+        push_results(f"noanchor sweep v2: {len(SW.done_runs(OUT))}/{N_RUNS} runs (session {SESSION}) @ "
+                     f"{CODE_COMMIT[:8]}")                 # after every run: a finished arm is never lost
     par = SW.filter_parity(OUT, EXP_DIR, p["task"], p["seed"], ARMS)
     with open(os.path.join(OUT, "filter_parity.jsonl"), "a") as fh:
         fh.write(json.dumps(dict(par, session=SESSION)) + "\n")

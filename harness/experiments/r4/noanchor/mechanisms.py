@@ -65,8 +65,11 @@ ITEMS: list[dict] = [
                   "test_missing_start_state_aborts_naming_the_task") + [
          ("preflight", "cell: sweep.resolve_indexes before `ollama serve`")]},
     {"id": "S3", "item": "v2's index is a new dataset (never a version of v1's), built with the same encoder files",
-     "checks": _t(T_SWEEP, "test_pick_index_dirs_needs_both_and_distinct_datasets") + _t(T_PREP, "test_index_dir_for")
-     + [("preflight", "cell: both manifests complete, same revision and encoder sha256, pinned state/vector counts")]},
+     "checks": _t(T_SWEEP, "test_pick_index_dirs_needs_both_and_distinct_datasets",
+                  "test_indexes_are_found_by_their_manifest_whatever_the_slug",
+                  "test_encoder_check_compares_only_the_files_the_runs_use") + _t(T_PREP, "test_index_dir_for")
+     + [("preflight", "cell: each index found by its manifest's plan sha256; both complete, same revision and "
+                      "sha256 of the encoder files the runs use; pinned state/vector counts")]},
     {"id": "S4", "item": "The expected-test filter: computed once per task on CPU before either arm, read by both "
                          "(source `pre-step`, identical before / after / dropped)",
      "checks": _t(T_SWEEP, "test_collect_expected_copies_once_and_lists_the_missing",
@@ -79,7 +82,8 @@ ITEMS: list[dict] = [
      "checks": _t(T_V2, "test_python_311_routing_is_only_for_the_three_tasks") + _t(T_MECH, "test_pinned_constants")},
     {"id": "S6", "item": "Frozen inputs pinned by sha256 (v1 prompts, v2 prompts and tasks, code trees); an unpinned "
                          "cell refuses to run",
-     "checks": _t(T_SWEEP, "test_unpinned_cell_stops_before_any_network_or_gpu_step")
+     "checks": _t(T_SWEEP, "test_cell_stops_before_any_network_or_gpu_step_without_a_token",
+                  "test_cell_pins_match_the_repository", "test_pinned_tasks_resolve_in_the_two_indexes")
      + [("preflight", "cell: sha256 of the frozen files and `git rev-parse` of the src and harness trees")]},
     {"id": "S7", "item": "The task set is v1's 27 + v2's 45 refactors, each once per seed; seeds 911-913 (910 was "
                          "the smoke test)",
@@ -158,7 +162,12 @@ ITEMS: list[dict] = [
                          "no `truncating input prompt` in any session's Ollama log",
      "checks": _t(T_V2, "test_truncation_guard", "test_guard_replay_on_smoke_logs",
                   "test_v2_audit_fails_on_truncation_in_the_ollama_log_and_on_the_bar")
-     + _t(T_SWEEP, "test_ollama_logs_join_in_session_order") + [("audit", "check_3")]},
+     + _t(T_SWEEP, "test_ollama_logs_join_in_session_order",
+          "test_a_guard_error_run_is_flagged_and_quarantined_to_run_fresh",
+          "test_truncations_are_counted_in_the_server_log",
+          "test_cell_pushes_every_run_halts_on_check_3_and_pushes_new_filters")
+     + [("preflight", "cell: after every run, a guard error or a logged truncation halts the cell (sticky HALT.json; "
+                      "the run quarantined to run fresh), never retried or given up"), ("audit", "check_3")]},
     {"id": "H4", "item": "Loop breaker: 24-call cycle window; step 1 re-samples at 0.7 / 0.85 / 1.0 with a run cap "
                          "of 30; the loop mask and `edit_lines` off",
      "checks": _t(T_V2, "test_cycle_trigger_fires_on_a_repeat_within_the_window_and_resets_on_an_edit",
@@ -211,10 +220,13 @@ ITEMS: list[dict] = [
      "checks": _t(T_SWEEP, "test_audit_never_overwrites_a_committed_report",
                   "test_audit_writes_to_the_callers_report_dir")},
     {"id": "A5", "item": "Resume and soft stop: continue at the first unfinished run; no pair after 10.5 h or past "
-                         "11 h; a run killed at 11.25 h is not a failure; 2 failures give a run up",
+                         "11 h; a run killed at 11.25 h is not a failure; 2 failures give a run up; every finished run pushed at once "
+                         "(retried pushes); v1's new filters pushed as soon as computed",
      "checks": _t(T_SWEEP, "test_resume_continues_with_the_first_unfinished_run",
                   "test_a_run_is_given_up_after_two_failures_but_a_kill_does_not_count",
-                  "test_soft_stop_and_the_run_estimate") + [("audit", "given_up")]},
+                  "test_soft_stop_and_the_run_estimate",
+                  "test_cell_pushes_every_run_halts_on_check_3_and_pushes_new_filters",
+                  "test_push_retries_transient_failures") + [("audit", "given_up")]},
     {"id": "A6", "item": "This checklist: every named test exists; the document is generated from the manifest; the "
                          "post-run section is in every status report",
      "checks": _t(T_MECH, "test_manifest_tests_exist", "test_checklist_doc_is_generated_from_the_manifest",
