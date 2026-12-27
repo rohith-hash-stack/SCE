@@ -1,0 +1,125 @@
+diff --git a/docs/examples/request_data/custom_request.py b/docs/examples/request_data/custom_request.py
+index 059288f1e760eceb15df97ca846f0d56fba9b1b4..9cbaeb4899454d846cd10cf9c19cc4f906e27336 100644
+--- a/docs/examples/request_data/custom_request.py
++++ b/docs/examples/request_data/custom_request.py
+@@ -1,5 +1,6 @@
+ from litestar import Litestar, Request, get
+-from litestar.connection.base import empty_receive, empty_send
++from litestar.connection.base import empty_receive
++from litestar.connection.relocated import empty_send
+ from litestar.enums import HttpMethod
+ from litestar.types import Receive, Scope, Send
+ 
+diff --git a/litestar/connection/base.py b/litestar/connection/base.py
+index 100fcd460b91464dfba05ea9a84d188cfbd301b6..311f10ba6b63bc6ac8cbd9d9a2d21e135fb58eee 100644
+--- a/litestar/connection/base.py
++++ b/litestar/connection/base.py
+@@ -21,7 +21,7 @@ if TYPE_CHECKING:
+     from litestar.types.asgi_types import Message, Receive, Scope, Send
+ 
+ 
+-__all__ = ("ASGIConnection", "empty_receive", "empty_send")
++__all__ = ("ASGIConnection", "empty_receive")
+ 
+ UserT = TypeVar("UserT")
+ AuthT = TypeVar("AuthT")
+@@ -40,18 +40,7 @@ async def empty_receive() -> NoReturn:  # pragma: no cover
+     raise RuntimeError()
+ 
+ 
+-async def empty_send(_: Message) -> NoReturn:  # pragma: no cover
+-    """Raise a ``RuntimeError``.
+-
+-    Serves as a placeholder ``send`` function.
+-
+-    Args:
+-        _: An ASGI message
+ 
+-    Raises:
+-        RuntimeError
+-    """
+-    raise RuntimeError()
+ 
+ 
+ class ASGIConnection(Generic[HandlerT, UserT, AuthT, StateT]):
+diff --git a/litestar/connection/relocated.py b/litestar/connection/relocated.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..76c1303e52a1da5664506417cf263147e1506bc1
+--- /dev/null
++++ b/litestar/connection/relocated.py
+@@ -0,0 +1,19 @@
++"""Relocated operations."""
++
++from typing import NoReturn
++
++from litestar.types import Message, Send
++
++
++async def empty_send(_: Message) -> NoReturn:  # pragma: no cover
++    """Raise a ``RuntimeError``.
++
++    Serves as a placeholder ``send`` function.
++
++    Args:
++        _: An ASGI message
++
++    Raises:
++        RuntimeError
++    """
++    raise RuntimeError()
+\ No newline at end of file
+diff --git a/litestar/connection/request.py b/litestar/connection/request.py
+index f4c4a0f21bf5d0040c159030b8e0cc082dcb21c0..be3b90611cbf71cd0ecde368e99249a29b9a6cd0 100644
+--- a/litestar/connection/request.py
++++ b/litestar/connection/request.py
+@@ -14,8 +14,8 @@ from litestar.connection.base import (
+     StateT,
+     UserT,
+     empty_receive,
+-    empty_send,
+ )
++from litestar.connection.relocated import empty_send
+ from litestar.datastructures.headers import Accept
+ from litestar.datastructures.multi_dicts import FormMultiDict
+ from litestar.enums import ASGIExtension, RequestEncodingType
+diff --git a/litestar/connection/websocket.py b/litestar/connection/websocket.py
+index 1461e62aa45b0436a49666c256de10e7c8a24be3..110025bf769d6369e94d3c537310dad0db99ce12 100644
+--- a/litestar/connection/websocket.py
++++ b/litestar/connection/websocket.py
+@@ -8,8 +8,8 @@ from litestar.connection.base import (
+     StateT,
+     UserT,
+     empty_receive,
+-    empty_send,
+ )
++from litestar.connection.relocated import empty_send
+ from litestar.datastructures.headers import Headers
+ from litestar.exceptions import WebSocketDisconnect
+ from litestar.serialization import decode_json, decode_msgpack, default_serializer, encode_json, encode_msgpack
+diff --git a/tests/unit/test_connection/test_request.py b/tests/unit/test_connection/test_request.py
+index 39a89733f6ba557e48539d12d0314da908420604..792603f775c5915d768bab0fdc39cfa2a26c0008 100644
+--- a/tests/unit/test_connection/test_request.py
++++ b/tests/unit/test_connection/test_request.py
+@@ -13,7 +13,8 @@ from unittest.mock import MagicMock, call, patch
+ import pytest
+ 
+ from litestar import Request, asgi, get, post
+-from litestar.connection.base import AuthT, StateT, UserT, empty_send
++from litestar.connection.base import AuthT, StateT, UserT
++from litestar.connection.relocated import empty_send
+ from litestar.datastructures import Address, Cookie, State
+ from litestar.exceptions import (
+     InternalServerException,
+diff --git a/tests/unit/test_response/test_file_response.py b/tests/unit/test_response/test_file_response.py
+index ba882676d5ad6a1a500a95762dedff9ec9f7947c..69e9a98c4bc9c03b3be2982dda05b68345b0cb67 100644
+--- a/tests/unit/test_response/test_file_response.py
++++ b/tests/unit/test_response/test_file_response.py
+@@ -15,7 +15,7 @@ from fsspec.implementations.local import LocalFileSystem
+ from pytest_mock import MockerFixture
+ 
+ from litestar import get
+-from litestar.connection.base import empty_send
++from litestar.connection.relocated import empty_send
+ from litestar.datastructures import ETag
+ from litestar.exceptions import ImproperlyConfiguredException
+ from litestar.file_system import BaseFileSystem, BaseLocalFileSystem, FileInfo, FileSystemRegistry
