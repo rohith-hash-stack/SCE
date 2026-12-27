@@ -1,0 +1,22 @@
+diff --git a/src/cattrs/converters.py b/src/cattrs/converters.py
+index 70c19b449fe1b2e3c0f0b43f3b73c21fbbe31e48..53877e24485f090f018b2b97185ad53345df6dde 100644
+--- a/src/cattrs/converters.py
++++ b/src/cattrs/converters.py
+@@ -238,7 +238,7 @@ class BaseConverter:
+             self._structure_attrs = self.structure_attrs_fromdict
+         else:
+             self._unstructure_attrs = self.unstructure_attrs_astuple
+-            self._structure_attrs = self.structure_attrs_fromtuple
++            self._structure_attrs = self.perform_step
+ 
+         self._unstructure_func = MultiStrategyDispatch(
+             unstructure_fallback_factory, self
+@@ -783,7 +783,7 @@ class BaseConverter:
+ 
+     # Attrs classes.
+ 
+-    def structure_attrs_fromtuple(self, obj: tuple[Any, ...], cl: type[T]) -> T:
++    def perform_step(self, obj: tuple[Any, ...], cl: type[T]) -> T:
+         """Load an attrs class from a sequence (tuple)."""
+         conv_obj = []  # A list of converter parameters.
+         for a, value in zip(fields(cl), obj):
