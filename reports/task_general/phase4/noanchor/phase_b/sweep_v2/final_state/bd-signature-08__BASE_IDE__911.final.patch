@@ -1,0 +1,131 @@
+diff --git a/src/packaging/dependency_groups.py b/src/packaging/dependency_groups.py
+index ec8f2c49eac18617ee2f390a4e622281907351c5..4a344282041a69f35dd772fecbb2009a475a0948 100644
+--- a/src/packaging/dependency_groups.py
++++ b/src/packaging/dependency_groups.py
+@@ -128,7 +128,7 @@ class DependencyGroupResolver:
+         # a cache of completed resolutions to Requirement lists
+         self._resolve_cache: dict[str, tuple[Requirement, ...]] = {}
+ 
+-        errors.finalize("[dependency-groups] data was invalid")
++        errors.finalize(message="[dependency-groups] data was invalid")
+ 
+     def lookup(self, group: str) -> tuple[Requirement | DependencyGroupInclude, ...]:
+         """
+@@ -140,7 +140,7 @@ class DependencyGroupResolver:
+         group = _normalize_name(group)
+ 
+         with _ErrorCollector().on_exit(
+-            f"[dependency-groups] data for {group!r} was malformed"
++            message=f"[dependency-groups] data for {group!r} was malformed"
+         ) as errors:
+             return self._parse_group(group, errors)
+ 
+diff --git a/src/packaging/errors.py b/src/packaging/errors.py
+index 912da38366447e5d212525c9a6270d4304670392..c6c3ac0840ea20fec0dcff88576bc968ca9d9ed2 100644
+--- a/src/packaging/errors.py
++++ b/src/packaging/errors.py
+@@ -56,20 +56,20 @@ class _ErrorCollector:
+ 
+     errors: list[Exception] = dataclasses.field(default_factory=list, init=False)
+ 
+-    def finalize(self, msg: str) -> None:
++    def finalize(self, *, message: str) -> None:
+         """Raise a group exception if there are any errors."""
+         if self.errors:
+-            raise ExceptionGroup(msg, self.errors)
++            raise ExceptionGroup(message, self.errors)
+ 
+     @contextlib.contextmanager
+-    def on_exit(self, msg: str) -> typing.Generator[_ErrorCollector]:
++    def on_exit(self, *, message: str) -> typing.Generator[_ErrorCollector]:
+         """
+         Calls finalize if no uncollected errors were present.
+ 
+         Uncollected errors are raised normally.
+         """
+         yield self
+-        self.finalize(msg)
++        self.finalize(message=message)
+ 
+     @contextlib.contextmanager
+     def collect(self, *err_cls: type[Exception]) -> typing.Generator[None]:
+diff --git a/src/packaging/metadata.py b/src/packaging/metadata.py
+index b94c2a2ea7722b0c9dfefeda3d9d32cf70ff5bb8..ad34c6a35622a7207d4d18c5bf2c5a45658f1745 100644
+--- a/src/packaging/metadata.py
++++ b/src/packaging/metadata.py
+@@ -881,7 +881,7 @@ class Metadata:
+                 except InvalidMetadata as exc:
+                     collector.error(exc)
+ 
+-            collector.finalize("invalid metadata")
++            collector.finalize(message="invalid metadata")
+ 
+         return ins
+ 
+@@ -895,7 +895,7 @@ class Metadata:
+         raw, unparsed = parse_email(data)
+ 
+         if validate:
+-            with _ErrorCollector().on_exit("invalid or unparsed metadata") as collector:
++            with _ErrorCollector().on_exit(message="invalid or unparsed metadata") as collector:
+                 for unparsed_key in unparsed:
+                     if unparsed_key in _EMAIL_TO_RAW_MAPPING:
+                         message = f"{unparsed_key!r} has invalid data"
+diff --git a/tests/test_errors.py b/tests/test_errors.py
+index 7a543dd88bf433abaca83c86c8098e9cd2ca3636..2e8f08763da7824fe3c71c6eaf7b370d4deab356 100644
+--- a/tests/test_errors.py
++++ b/tests/test_errors.py
+@@ -15,7 +15,7 @@ def test_error_collector_collect() -> None:
+     collector.error(TypeError("third error"))
+ 
+     with pytest.raises(packaging.errors.ExceptionGroup) as exc_info:
+-        collector.finalize("collected errors")
++        collector.finalize(message="collected errors")
+ 
+     exception_group = exc_info.value
+     assert exception_group.message == "collected errors"
+@@ -34,7 +34,7 @@ def test_error_collector_no_errors() -> None:
+     with collector.collect():
+         pass  # No error
+ 
+-    collector.finalize("no errors")  # Should not raise
++    collector.finalize(message="no errors")  # Should not raise
+ 
+ 
+ def test_error_collector_exception_group() -> None:
+@@ -47,7 +47,7 @@ def test_error_collector_exception_group() -> None:
+         )
+ 
+     with pytest.raises(packaging.errors.ExceptionGroup) as exc_info:
+-        collector.finalize("outer group")
++        collector.finalize(message="outer group")
+ 
+     exception_group = exc_info.value
+     assert exception_group.message == "outer group"
+@@ -63,7 +63,7 @@ def test_error_collector_on_exit() -> None:
+ 
+     with (
+         pytest.raises(packaging.errors.ExceptionGroup) as exc_info,
+-        collector.on_exit("exiting"),
++        collector.on_exit(message="exiting"),
+     ):
+         collector.error(ValueError("an error"))
+ 
+@@ -77,7 +77,7 @@ def test_error_collector_on_exit() -> None:
+ def test_error_collector_on_exit_no_errors() -> None:
+     collector = packaging.errors._ErrorCollector()
+ 
+-    with collector.on_exit("exiting"):
++    with collector.on_exit(message="exiting"):
+         pass  # No errors added
+ 
+ 
+@@ -88,7 +88,7 @@ def test_error_collector_collect_specific_exception() -> None:
+         raise KeyError("a key error")
+ 
+     with pytest.raises(packaging.errors.ExceptionGroup) as exc_info:
+-        collector.finalize("collected errors")
++        collector.finalize(message="collected errors")
+ 
+     exception_group = exc_info.value
+     assert exception_group.message == "collected errors"
