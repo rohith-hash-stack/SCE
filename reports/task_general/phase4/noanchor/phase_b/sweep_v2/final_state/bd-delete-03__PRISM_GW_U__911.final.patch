@@ -1,0 +1,137 @@
+diff --git a/src/fastmcp/server/openapi.py b/src/fastmcp/server/openapi.py
+index c7fb0c0caa92fce37d5c9b66eb56b545270f8616..dafab5317362c4f3a395e8211bf011a3544f394c 100644
+--- a/src/fastmcp/server/openapi.py
++++ b/src/fastmcp/server/openapi.py
+@@ -655,6 +655,5 @@ class FastMCPOpenAPI(FastMCP):
+     async def _mcp_call_tool(self, name: str, arguments: dict[str, Any]) -> Any:
+         """Override the call_tool method to return the raw result without converting to content."""
+ 
+-        context = self.get_context()
+-        result = await self._tool_manager.call_tool(name, arguments, context=context)
++        result = await self._tool_manager.call_tool(name, arguments, context=None)
+         return result
+diff --git a/src/fastmcp/server/server.py b/src/fastmcp/server/server.py
+index b61f1e11b54406bd43b0605541b7ff7f2e7675f6..9528df09976f2eaaefe6cb885d9e99df7b8cfb14 100644
+--- a/src/fastmcp/server/server.py
++++ b/src/fastmcp/server/server.py
+@@ -321,23 +321,11 @@ class FastMCP(Generic[LifespanResultT]):
+         self._mcp_server.get_prompt()(self._mcp_get_prompt)
+         self._mcp_server.list_resource_templates()(self._mcp_list_resource_templates)
+ 
+-    def get_context(self) -> Context[ServerSession, LifespanResultT]:
++    def get_context(self) -> None:
+         """
+-        Returns a Context object. Note that the context will only be valid
+-        during a request; outside a request, most methods will error.
++        Returns None. The context information is no longer available.
+         """
+-
+-        try:
+-            request_context = self._mcp_server.request_context
+-        except LookupError:
+-            request_context = None
+-        from fastmcp.server.context import Context
+-
+-        return Context(
+-            request_context=request_context,
+-            fastmcp=self,
+-            request=get_current_starlette_request(),
+-        )
++        return None
+ 
+     async def get_tools(self) -> dict[str, Tool]:
+         """Get all registered tools, indexed by registered key."""
+@@ -475,8 +463,7 @@ class FastMCP(Generic[LifespanResultT]):
+     ) -> list[TextContent | ImageContent | EmbeddedResource]:
+         """Call a tool by name with arguments."""
+         if self._tool_manager.has_tool(key):
+-            context = self.get_context()
+-            result = await self._tool_manager.call_tool(key, arguments, context=context)
++            result = await self._tool_manager.call_tool(key, arguments, context=None)
+ 
+         else:
+             for server in self._mounted_servers.values():
+@@ -494,10 +481,9 @@ class FastMCP(Generic[LifespanResultT]):
+         server.
+         """
+         if self._resource_manager.has_resource(uri):
+-            context = self.get_context()
+-            resource = await self._resource_manager.get_resource(uri, context=context)
++            resource = await self._resource_manager.get_resource(uri, context=None)
+             try:
+-                content = await resource.read(context=context)
++                content = await resource.read(context=None)
+                 return [
+                     ReadResourceContents(content=content, mime_type=resource.mime_type)
+                 ]
+@@ -521,9 +507,8 @@ class FastMCP(Generic[LifespanResultT]):
+ 
+         """
+         if self._prompt_manager.has_prompt(name):
+-            context = self.get_context()
+             messages = await self._prompt_manager.render_prompt(
+-                name, arguments=arguments or {}, context=context
++                name, arguments=arguments or {}, context=None
+             )
+ 
+             return GetPromptResult(
+diff --git a/tests/prompts/test_prompt_manager.py b/tests/prompts/test_prompt_manager.py
+index 25e3a99e13a858240f611ec31d43af73583c13e9..1950836c003d64964203eb5a9f29dd93125e611e 100644
+--- a/tests/prompts/test_prompt_manager.py
++++ b/tests/prompts/test_prompt_manager.py
+@@ -322,11 +322,10 @@ class TestContextHandling:
+         from fastmcp import FastMCP
+ 
+         mcp = FastMCP()
+-        ctx = mcp.get_context()
+ 
+         messages = await prompt.render(
+             arguments={"x": 42},
+-            context=ctx,
++            context=None,
+         )
+         assert len(messages) == 1
+         assert isinstance(messages[0].content, TextContent)
+diff --git a/tests/resources/test_resource_template.py b/tests/resources/test_resource_template.py
+index 878b80e4d7dc4de17687a4bd4c9bc6065341ca09..d80801ab1df990baa637c70d8dc38551c55f4fa3 100644
+--- a/tests/resources/test_resource_template.py
++++ b/tests/resources/test_resource_template.py
+@@ -601,12 +601,11 @@ class TestContextHandling:
+         from fastmcp import FastMCP
+ 
+         mcp = FastMCP()
+-        ctx = mcp.get_context()
+ 
+         resource = await template.create_resource(
+             "test://42",
+             {"x": 42},
+-            context=ctx,
++            context=None,
+         )
+         assert isinstance(resource, FunctionResource)
+         content = await resource.read()
+diff --git a/tests/tools/test_tool_manager.py b/tests/tools/test_tool_manager.py
+index 64d91a11634c671ad0f1266917cf47aa7c4850f5..8591b14638d9f424921c6beded9dd7aac4755356 100644
+--- a/tests/tools/test_tool_manager.py
++++ b/tests/tools/test_tool_manager.py
+@@ -437,8 +437,7 @@ class TestContextHandling:
+         assert tool.context_kwarg == "ctx"
+ 
+         mcp = FastMCP()
+-        ctx = mcp.get_context()
+-        result = await manager.call_tool("tool_with_context", {"x": 42}, context=ctx)
++        result = await manager.call_tool("tool_with_context", {"x": 42}, context=None)
+         assert isinstance(result, list)
+         assert len(result) == 1
+         assert isinstance(result[0], TextContent)
+@@ -524,9 +523,8 @@ class TestContextHandling:
+         manager.add_tool_from_fn(tool_with_context)
+ 
+         mcp = FastMCP()
+-        ctx = mcp.get_context()
+         with pytest.raises(ToolError, match="Error executing tool tool_with_context"):
+-            await manager.call_tool("tool_with_context", {"x": 42}, context=ctx)
++            await manager.call_tool("tool_with_context", {"x": 42}, context=None)
+ 
+ 
+ class TestCustomToolNames:
