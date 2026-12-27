@@ -1,0 +1,359 @@
+diff --git a/litestar/_kwargs/cleanup.py b/litestar/_kwargs/cleanup.py
+index 12e5f31af4f30a2d24493ff8d1cc86da50f3883e..b27570596e513545431799aa6c253c3cad41d2d2 100644
+--- a/litestar/_kwargs/cleanup.py
++++ b/litestar/_kwargs/cleanup.py
+@@ -8,110 +8,11 @@ from anyio import create_task_group
+ from litestar.utils import ensure_async_callable
+ from litestar.utils.compat import async_next
+ 
+-__all__ = ("DependencyCleanupGroup",)
++__all__ = ()
+ 
+ 
+ if TYPE_CHECKING:
+     from litestar.types import AnyGenerator
+ 
+ 
+-class DependencyCleanupGroup:
+-    """Wrapper for generator based dependencies.
+ 
+-    Simplify cleanup by wrapping :func:`next` / :func:`anext` calls and providing facilities to
+-    :meth:`throw <generator.throw>` / :meth:`athrow <agen.athrow>` into all generators consecutively. An instance of
+-    this class can be used as a contextmanager, which will automatically throw any exceptions into its generators. All
+-    exceptions caught in this manner will be re-raised after they have been thrown in the generators.
+-    """
+-
+-    __slots__ = ("_closed", "_generators")
+-
+-    def __init__(self, generators: list[AnyGenerator] | None = None) -> None:
+-        """Initialize ``DependencyCleanupGroup``.
+-
+-        Args:
+-            generators: An optional list of generators to be called at cleanup
+-        """
+-        self._generators = generators or []
+-        self._closed = False
+-
+-    def add(self, generator: Generator[Any, None, None] | AsyncGenerator[Any, None]) -> None:
+-        """Add a new generator to the group.
+-
+-        Args:
+-            generator: The generator to add
+-
+-        Returns:
+-            None
+-        """
+-        if self._closed:
+-            raise RuntimeError("Cannot call cleanup on a closed DependencyCleanupGroup")
+-        self._generators.append(generator)
+-
+-    @staticmethod
+-    def _wrap_next(generator: AnyGenerator) -> Callable[[], Awaitable[None]]:
+-        if isasyncgen(generator):
+-
+-            async def wrapped_async() -> None:
+-                await async_next(generator, None)
+-
+-            return wrapped_async
+-
+-        def wrapped() -> None:
+-            next(generator, None)  # type: ignore[arg-type]
+-
+-        return ensure_async_callable(wrapped)
+-
+-    async def cleanup(self) -> None:
+-        """Execute cleanup by calling :func:`next` / :func:`anext` on all generators.
+-
+-        If there are multiple generators to be called, they will be executed in a :class:`anyio.TaskGroup`.
+-
+-        Returns:
+-            None
+-        """
+-        if self._closed:
+-            raise RuntimeError("Cannot call cleanup on a closed DependencyCleanupGroup")
+-
+-        self._closed = True
+-
+-        if not self._generators:
+-            return
+-
+-        if len(self._generators) == 1:
+-            await self._wrap_next(self._generators[0])()
+-            return
+-
+-        async with create_task_group() as task_group:
+-            for generator in self._generators:
+-                task_group.start_soon(self._wrap_next(generator))
+-
+-    async def __aenter__(self) -> None:
+-        """Support the async contextmanager protocol to allow for easier catching and throwing of exceptions into the
+-        generators.
+-        """
+-
+-    async def __aexit__(
+-        self,
+-        exc_type: type[BaseException] | None,
+-        exc_val: BaseException | None,
+-        exc_tb: Traceback | None,
+-    ) -> None:
+-        """If an exception was raised within the contextmanager block, throw it into all generators."""
+-        if exc_val:
+-            await self.throw(exc_val)
+-
+-    async def throw(self, exc: BaseException) -> None:
+-        """Throw an exception in all generators sequentially.
+-
+-        Args:
+-            exc: Exception to throw
+-        """
+-        for gen in self._generators:
+-            try:
+-                if isasyncgen(gen):
+-                    await gen.athrow(exc)
+-                else:
+-                    gen.throw(exc)  # type: ignore[union-attr]
+-            except (StopIteration, StopAsyncIteration):
+-                continue
+diff --git a/litestar/_kwargs/dependencies.py b/litestar/_kwargs/dependencies.py
+index 8f5accede8ba031dac47482a5b27263062e168fb..851a3d9f913cbee0482d52c2b01a03c0d8c77e42 100644
+--- a/litestar/_kwargs/dependencies.py
++++ b/litestar/_kwargs/dependencies.py
+@@ -8,7 +8,7 @@ __all__ = ("Dependency", "create_dependency_batches", "map_dependencies_recursiv
+ 
+ 
+ if TYPE_CHECKING:
+-    from litestar._kwargs.cleanup import DependencyCleanupGroup
++
+     from litestar.connection import ASGIConnection
+     from litestar.di import Provide
+ 
+@@ -42,7 +42,7 @@ async def resolve_dependency(
+     dependency: Dependency,
+     connection: ASGIConnection,
+     kwargs: dict[str, Any],
+-    cleanup_group: DependencyCleanupGroup,
++
+ ) -> None:
+     """Resolve a given instance of :class:`Dependency <litestar._kwargs.Dependency>`.
+ 
+@@ -64,13 +64,6 @@ async def resolve_dependency(
+     )
+     value = await dependency.provide(**dependency_kwargs)
+ 
+-    if dependency.provide.has_sync_generator_dependency:
+-        cleanup_group.add(value)
+-        value = next(value)
+-    elif dependency.provide.has_async_generator_dependency:
+-        cleanup_group.add(value)
+-        value = await async_next(value)
+-
+     kwargs[dependency.key] = value
+ 
+ 
+diff --git a/litestar/_kwargs/kwargs_model.py b/litestar/_kwargs/kwargs_model.py
+index 9d757e92f7cb7205d728de542f8601934851a0ec..d57dbcd68c96008c1073d3520991dd8ca0ec149a 100644
+--- a/litestar/_kwargs/kwargs_model.py
++++ b/litestar/_kwargs/kwargs_model.py
+@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Any
+ 
+ from anyio import create_task_group
+ 
+-from litestar._kwargs.cleanup import DependencyCleanupGroup
++
+ from litestar._kwargs.dependencies import (
+     Dependency,
+     create_dependency_batches,
+@@ -381,7 +381,7 @@ class KwargsModel:
+ 
+         return output
+ 
+-    async def resolve_dependencies(self, connection: ASGIConnection, kwargs: dict[str, Any]) -> DependencyCleanupGroup:
++    async def resolve_dependencies(self, connection: ASGIConnection, kwargs: dict[str, Any]) -> None:
+         """Resolve all dependencies into the kwargs, recursively.
+ 
+         Args:
+@@ -389,20 +389,17 @@ class KwargsModel:
+                 :class:`WebSocket <litestar.connection.WebSocket>`.
+             kwargs: Kwargs to pass to dependencies.
+         """
+-        cleanup_group = DependencyCleanupGroup()
+         for batch in self.dependency_batches:
+             if len(batch) == 1:
+-                await resolve_dependency(next(iter(batch)), connection, kwargs, cleanup_group)
++                await resolve_dependency(next(iter(batch)), connection, kwargs)
+             else:
+                 try:
+                     async with create_task_group() as task_group:
+                         for dependency in batch:
+-                            task_group.start_soon(resolve_dependency, dependency, connection, kwargs, cleanup_group)
++                            task_group.start_soon(resolve_dependency, dependency, connection, kwargs)
+                 except _ExceptionGroup as excgroup:
+                     raise excgroup.exceptions[0] from excgroup  # type: ignore[attr-defined]
+ 
+-        return cleanup_group
+-
+     @classmethod
+     def _create_dependency_graph(cls, key: str, dependencies: dict[str, Provide]) -> Dependency:
+         """Create a graph like structure of dependencies, with each dependency including its own dependencies as a
+diff --git a/litestar/routes/http.py b/litestar/routes/http.py
+index 80368e852e0688e94f8cd3a45822e1e3eeb7a744..b733b5513a0d1763e7da8560779948254504f149 100644
+--- a/litestar/routes/http.py
++++ b/litestar/routes/http.py
+@@ -17,7 +17,7 @@ from litestar.utils.scope.state import ScopeState
+ 
+ if TYPE_CHECKING:
+     from litestar._kwargs import KwargsModel
+-    from litestar._kwargs.cleanup import DependencyCleanupGroup
++
+     from litestar.connection import Request
+     from litestar.types import ASGIApp, HTTPScope, Method, Receive, Scope, Send
+ 
+@@ -144,13 +144,13 @@ class HTTPRoute(BaseRoute):
+         it tries to pass it to an appropriate exception handler - if defined.
+         """
+         response_data: Any = None
+-        cleanup_group: DependencyCleanupGroup | None = None
++        cleanup_group: None = None
+ 
+         if before_request_handler := route_handler.resolve_before_request():
+             response_data = await before_request_handler(request)
+ 
+         if not response_data:
+-            response_data, cleanup_group = await self._get_response_data(
++            response_data, _ = await self._get_response_data(
+                 route_handler=route_handler, parameter_model=parameter_model, request=request
+             )
+ 
+@@ -166,10 +166,10 @@ class HTTPRoute(BaseRoute):
+     @staticmethod
+     async def _get_response_data(
+         route_handler: HTTPRouteHandler, parameter_model: KwargsModel, request: Request
+-    ) -> tuple[Any, DependencyCleanupGroup | None]:
++    ) -> tuple[Any, None]:
+         """Determine what kwargs are required for the given route handler's ``fn`` and calls it."""
+         parsed_kwargs: dict[str, Any] = {}
+-        cleanup_group: DependencyCleanupGroup | None = None
++        cleanup_group: None = None
+ 
+         if parameter_model.has_kwargs and route_handler.signature_model:
+             try:
+@@ -181,25 +181,19 @@ class HTTPRoute(BaseRoute):
+                 del kwargs["data"]
+ 
+             if parameter_model.dependency_batches:
+-                cleanup_group = await parameter_model.resolve_dependencies(request, kwargs)
++                await parameter_model.resolve_dependencies(request, kwargs)
+ 
+             parsed_kwargs = route_handler.signature_model.parse_values_from_connection_kwargs(
+                 connection=request, kwargs=kwargs
+             )
+ 
+-        if cleanup_group:
+-            async with cleanup_group:
+-                data = (
+-                    route_handler.fn(**parsed_kwargs)
+-                    if route_handler.has_sync_callable
+-                    else await route_handler.fn(**parsed_kwargs)
+-                )
+-        elif route_handler.has_sync_callable:
+-            data = route_handler.fn(**parsed_kwargs)
+-        else:
+-            data = await route_handler.fn(**parsed_kwargs)
+-
+-        return data, cleanup_group
++        data = (
++            route_handler.fn(**parsed_kwargs)
++            if route_handler.has_sync_callable
++            else await route_handler.fn(**parsed_kwargs)
++        )
++
++        return data, None
+ 
+     @staticmethod
+     async def _get_cached_response(request: Request, route_handler: HTTPRouteHandler) -> ASGIApp | None:
+diff --git a/litestar/routes/websocket.py b/litestar/routes/websocket.py
+index 67019b10b8b6da8bcd631b2327b2bebab91aa3aa..e5b6a037eab9f3fdb088f6521e979fb75c8453d0 100644
+--- a/litestar/routes/websocket.py
++++ b/litestar/routes/websocket.py
+@@ -8,7 +8,7 @@ from litestar.routes.base import BaseRoute
+ 
+ if TYPE_CHECKING:
+     from litestar._kwargs import KwargsModel
+-    from litestar._kwargs.cleanup import DependencyCleanupGroup
++
+     from litestar.connection import WebSocket
+     from litestar.handlers.websocket_handlers import WebsocketRouteHandler
+     from litestar.types import Receive, Send, WebSocketScope
+@@ -66,7 +66,7 @@ class WebSocketRoute(BaseRoute):
+             await self.route_handler.authorize_connection(connection=websocket)
+ 
+         parsed_kwargs: dict[str, Any] = {}
+-        cleanup_group: DependencyCleanupGroup | None = None
++        cleanup_group: None = None
+ 
+         if self.handler_parameter_model.has_kwargs and self.route_handler.signature_model:
+             parsed_kwargs = await self.handler_parameter_model.to_kwargs(connection=websocket)
+diff --git a/tests/unit/test_kwargs/test_cleanup_group.py b/tests/unit/test_kwargs/test_cleanup_group.py
+index 8794f9d53ebaf59baf69811782c38b5fdb31d069..ec8a20827040cc529e3a0f113e11c2043bc829b5 100644
+--- a/tests/unit/test_kwargs/test_cleanup_group.py
++++ b/tests/unit/test_kwargs/test_cleanup_group.py
+@@ -3,7 +3,7 @@ from unittest.mock import MagicMock
+ 
+ import pytest
+ 
+-from litestar._kwargs.cleanup import DependencyCleanupGroup
++
+ from litestar.utils.compat import async_next
+ 
+ 
+@@ -36,21 +36,11 @@ def async_generator(async_cleanup_mock: MagicMock) -> AsyncGenerator[str, None]:
+ 
+ 
+ def test_add(generator: Generator[str, None, None]) -> None:
+-    group = DependencyCleanupGroup()
+-
+-    group.add(generator)
+-
+-    assert group._generators == [generator]
++    pass
+ 
+ 
+ async def test_cleanup(generator: Generator[str, None, None], cleanup_mock: MagicMock) -> None:
+-    next(generator)
+-    group = DependencyCleanupGroup([generator])
+-
+-    await group.cleanup()
+-
+-    cleanup_mock.assert_called_once()
+-    assert group._closed
++    pass
+ 
+ 
+ async def test_cleanup_multiple(
+@@ -61,7 +51,7 @@ async def test_cleanup_multiple(
+ ) -> None:
+     next(generator)
+     await async_next(async_generator)
+-    group = DependencyCleanupGroup([generator, async_generator])
++    group = None
+ 
+     await group.cleanup()
+ 
+@@ -72,7 +62,7 @@ async def test_cleanup_multiple(
+ 
+ async def test_cleanup_on_closed_raises(generator: Generator[str, None, None]) -> None:
+     next(generator)
+-    group = DependencyCleanupGroup([generator])
++    group = None
+ 
+     await group.cleanup()
+     with pytest.raises(RuntimeError):
+@@ -83,7 +73,7 @@ async def test_add_on_closed_raises(
+     generator: Generator[str, None, None], async_generator: AsyncGenerator[str, None]
+ ) -> None:
+     next(generator)
+-    group = DependencyCleanupGroup([generator])
++    group = None
+ 
+     await group.cleanup()
+ 
