@@ -1,0 +1,179 @@
+diff --git a/instructor/v2/providers/mistral/handlers.py b/instructor/v2/providers/mistral/handlers.py
+index 3e2f084cee238f76b1989fcf358c96ec5d6abac3..791e56070c4eba810fd363b674a6e630d512b34f 100644
+--- a/instructor/v2/providers/mistral/handlers.py
++++ b/instructor/v2/providers/mistral/handlers.py
+@@ -60,14 +60,7 @@ class MistralHandlerBase(ModeHandler):
+     def __init__(self) -> None:
+         self._streaming_models: WeakKeyDictionary[type[Any], None] = WeakKeyDictionary()
+ 
+-    def _register_streaming_from_kwargs(
+-        self, response_model: type[BaseModel] | None, kwargs: dict[str, Any]
+-    ) -> None:
+-        """Register model for streaming if stream=True in kwargs."""
+-        if response_model is None:
+-            return
+-        if kwargs.get("stream"):
+-            self.mark_streaming_model(response_model, True)
++
+ 
+     def mark_streaming_model(
+         self, response_model: type[BaseModel] | None, stream: bool
+@@ -80,18 +73,7 @@ class MistralHandlerBase(ModeHandler):
+         ):
+             self._streaming_models[response_model] = None
+ 
+-    def _consume_streaming_flag(
+-        self, response_model: type[BaseModel] | ParallelBase | None
+-    ) -> bool:
+-        """Check and consume streaming flag for a model."""
+-        if response_model is None:
+-            return False
+-        if not inspect.isclass(response_model):
+-            return False
+-        if response_model in self._streaming_models:
+-            del self._streaming_models[response_model]
+-            return True
+-        return False
++
+ 
+     def extract_streaming_json(
+         self, completion: TypingIterable[Any]
+@@ -281,7 +263,7 @@ class MistralToolsHandler(MistralHandlerBase):
+ 
+             response_model = prepare_response_model(response_model)
+ 
+-        self._register_streaming_from_kwargs(response_model, new_kwargs)
++
+ 
+         if is_parallel:
+             # Handle parallel model - generate tools for each type
+@@ -353,16 +335,8 @@ class MistralToolsHandler(MistralHandlerBase):
+     ) -> Any:
+         """Parse tool call response."""
+         # Check for streaming
+-        consume_streaming = isinstance(
+-            response_model, type
+-        ) and self._consume_streaming_flag(response_model)
+-        if consume_streaming:
+-            return self._parse_streaming_response(
+-                response_model,
+-                response,
+-                validation_context,
+-                strict,
+-            )
++
++
+ 
+         # Check for incomplete output
+         if hasattr(response, "choices") and response.choices:
+@@ -418,7 +392,7 @@ class MistralJSONSchemaHandler(MistralHandlerBase):
+         kwargs: dict[str, Any],
+     ) -> tuple[type[BaseModel] | None, dict[str, Any]]:
+         """Prepare request with JSON schema response format."""
+-        self._register_streaming_from_kwargs(response_model, kwargs)
++
+ 
+         if response_model is None:
+             return None, kwargs
+@@ -474,15 +448,7 @@ class MistralJSONSchemaHandler(MistralHandlerBase):
+     ) -> Any:
+         """Parse JSON schema response."""
+         # Check for streaming
+-        if isinstance(response_model, type) and self._consume_streaming_flag(
+-            response_model
+-        ):
+-            return self._parse_streaming_response(
+-                response_model,
+-                response,
+-                validation_context,
+-                strict,
+-            )
++
+ 
+         # Check for incomplete output
+         if hasattr(response, "choices") and response.choices:
+@@ -511,7 +477,7 @@ class MistralMDJSONHandler(MistralHandlerBase):
+         kwargs: dict[str, Any],
+     ) -> tuple[type[BaseModel] | None, dict[str, Any]]:
+         """Prepare request with JSON schema instruction in messages."""
+-        self._register_streaming_from_kwargs(response_model, kwargs)
++
+ 
+         if response_model is None:
+             return None, kwargs
+@@ -597,15 +563,7 @@ class MistralMDJSONHandler(MistralHandlerBase):
+     ) -> Any:
+         """Parse JSON from markdown code block in response."""
+         # Check for streaming
+-        if isinstance(response_model, type) and self._consume_streaming_flag(
+-            response_model
+-        ):
+-            return self._parse_streaming_response(
+-                response_model,
+-                response,
+-                validation_context,
+-                strict,
+-            )
++
+ 
+         # Check for incomplete output
+         if hasattr(response, "choices") and response.choices:
+diff --git a/instructor/v2/providers/openai/handlers.py b/instructor/v2/providers/openai/handlers.py
+index 41b0931b6b6c861491705f1da651b3d4f34cba90..addf224e876b7a8c681876a5bc8327f48fd7618c 100644
+--- a/instructor/v2/providers/openai/handlers.py
++++ b/instructor/v2/providers/openai/handlers.py
+@@ -381,14 +381,7 @@ class OpenAIHandlerBase(ModeHandler):
+     def __init__(self) -> None:
+         self._streaming_models: WeakKeyDictionary[type[Any], None] = WeakKeyDictionary()
+ 
+-    def _register_streaming_from_kwargs(
+-        self, response_model: type[BaseModel] | None, kwargs: dict[str, Any]
+-    ) -> None:
+-        """Register model for streaming if stream=True in kwargs."""
+-        if response_model is None:
+-            return
+-        if kwargs.get("stream"):
+-            self.mark_streaming_model(response_model, True)
++
+ 
+     def mark_streaming_model(
+         self, response_model: type[BaseModel] | None, stream: bool
+@@ -711,7 +704,7 @@ class OpenAIToolsHandler(OpenAIHandlerBase):
+ 
+             response_model = prepare_response_model(response_model)
+ 
+-        self._register_streaming_from_kwargs(response_model, new_kwargs)
++
+ 
+         if is_parallel:
+             # Handle parallel model
+@@ -816,7 +809,7 @@ class OpenAIJSONSchemaHandler(OpenAIHandlerBase):
+         kwargs: dict[str, Any],
+     ) -> tuple[type[BaseModel] | None, dict[str, Any]]:
+         """Prepare request with JSON schema response format."""
+-        self._register_streaming_from_kwargs(response_model, kwargs)
++
+ 
+         if response_model is None:
+             return None, kwargs
+diff --git a/tests/coverage/test_mistral_coverage.py b/tests/coverage/test_mistral_coverage.py
+index b8e94932c7a729b67c72c982bb87ff8e2eff38c0..014bbca860363253714d3adcb5ddee80fa60a844 100644
+--- a/tests/coverage/test_mistral_coverage.py
++++ b/tests/coverage/test_mistral_coverage.py
+@@ -350,15 +350,7 @@ def test_streaming_flags_and_sync_extractors_skip_empty_and_bad_chunks() -> None
+     markdown = MistralMDJSONHandler()
+     users = IterableModel(User)
+ 
+-    tools.mark_streaming_model(None, True)
+-    tools.mark_streaming_model(users, False)
+-    tools.mark_streaming_model(User, True)
+-    assert tools._consume_streaming_flag(None) is False
+-    assert tools._consume_streaming_flag(cast(type[BaseModel], object())) is False
+-    assert tools._consume_streaming_flag(User) is False
+-    tools.mark_streaming_model(users, True)
+-    assert tools._consume_streaming_flag(users) is True
+-    assert tools._consume_streaming_flag(users) is False
++
+ 
+     tool_chunks = [
+         object(),
