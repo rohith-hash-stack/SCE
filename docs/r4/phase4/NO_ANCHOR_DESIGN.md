@@ -3087,3 +3087,42 @@ The repository records do not say how that session was run. The likely causes:
   NEW dataset from the version's `noanchor_index_v2` output.
 - **Tests:** `tests/test_noanchor_index_cell.py`. The pins agree with the repository and the sweep cell; the checks
   accept the prep job's own manifest and refuse a wrong one.
+
+### 16.24 Sweep session 1 (Kaggle, 2026-12-27, code `d67c1d5b`; `phase_b/sweep_v2/`)
+
+- **The v2 index dataset:** `rohithbabu7789/noanchor-index-jina-v2-refactor`, built by the index-only cell (§16.23).
+  The sweep cell found it by its plan's sha256. Of the 72 tasks, 57 start states resolved in v1's index and 15 in
+  v2's.
+- **Progress:** 66 of 432 runs, i.e. 33 pairs of seed 911.
+  - The session stopped by its soft stop at 10.50 h; the slowest run took 45 min.
+  - The runs themselves took 10.0 h; the median run 423 s.
+  - Next pair: `bd-signature-03`, seed 911.
+- **Infrastructure:**
+  - every run exited 0; no kill, retry, quarantine, halt or given-up run;
+  - the model was 100 % on the GPU at a 32,768 context;
+  - no `truncating input prompt` in Ollama's log; no guard error; maximum prompt 25,712;
+  - all 72 expected-test filters present (v1's 27 computed this session); 33 / 33 pairs read them identically.
+- **Checks:** checks 3, 4 and 5 pass for seed 911, and every post-run row of the checklist passes.
+  - PRISM_GW_U committed 30 targets; none was spurious; there was no `not_in_start` change, `target_unresolved`
+    event or `blocked_done_cap` hit.
+- **Two zeros, both checked as real:**
+  - **No gateway done block.** Every U run that called done had no tracked place left (`pending_at_end` 0 on every
+    target). Several U runs cleared every place and then reached the turn cap without calling done:
+    `bd-delete-04`, 49 places; `p3-hidden-05-na`, 43.
+  - **No scratch test.** The scratch line is in both arms' v2 system prompts. On these refactors the model never
+    wrote one; in the bug-fix re-smoke it did.
+- **Descriptive only** (the pre-registered analysis runs on all 72 × 3):
+
+  | | BASE_IDE | PRISM_GW_U |
+  |---|---|---|
+  | resolved | 4 / 33 | 7 / 33 |
+  | done | 11 | 17 |
+  | turn cap | 22 | 14 |
+  | zero-edit | 8 | 6 |
+  | `edit_file` mismatches / calls | 125 / 476 | 63 / 521 |
+  | cycle triggers | 142 | 103 |
+
+  - Paired: 3 both, 4 U only, 1 BASE only, 25 neither.
+  - Resolved by family (BASE / U): move 2 / 4, rename 1 / 2, signature 1 / 1, delete 0 / 0 (8 pairs).
+- **Projection:** at 66 runs per session, the remaining 366 runs need about 5.5 more sessions (6–7 in all, as
+  planned).
