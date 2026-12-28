@@ -3179,3 +3179,54 @@ arms, so excluding it cannot favour either arm; it only removes noise. The repor
 resolved counts, so that expectation is checked rather than assumed.
 
 Nothing in the sweep changes: not the task files, the frozen prompts, the code pinned at `d67c1d5b`, or the cell.
+
+### 16.26 Session 1 diagnostic: wrong-target edits and anchoring (session 1's 66 runs only; descriptive)
+
+**Method.** A run edited a wrong target when it changed at least one definition (`def_changes`), none of them the
+task's target, and the run was not resolved. Its first mistake is its first applied edit naming a wrongly changed
+definition. After that turn, the diagnostic counts:
+- applied edits, and how many of them name the wrong definitions;
+- whether any edit names the right target;
+- turns until the run ended, and how it ended.
+
+**Which kind of mistake.** All 11 PRISM_GW_U cases and all 7 BASE_IDE cases are edits to a different existing
+definition. None is the right definition given a wrong new name: those runs (`p3-hidden-08`, renamed to
+`transform_raw_response`) count as "right target" here, and §16.25 excludes them in S-feasible. Two U cases need a
+caveat:
+- `v2-delete-01`: the agent removed `_make_error_handler`, the function enclosing the target `handler`.
+- `v2-rename-13`: the agent began by rewriting `Field` → `Conduit` in `Schema` methods' annotations. U's gateway
+  classified that as a signature change of `Schema` and tracked `Schema`'s 403 places. The right class was in view,
+  but the committed target was wrong. (§16.24's "403 places" were `Schema`'s; `Field` needs 69.)
+
+**Did the commit and worklist anchor the agent?**
+
+| | BASE_IDE (7 runs) | PRISM_GW_U (11 runs) |
+|---|---|---|
+| first wrong edit, median turn | 8 | 9 |
+| turns after it, total (median per run) | 257 (36) | 315 (28) |
+| applied edits after it, total (per run) | 87 (12.4) | 194 (17.6) |
+| of them naming the wrong definitions | 78 | 170 |
+| runs that later named the right target | 3 | 5 |
+| runs that ended with `done` | 2 | 5 |
+
+On the 6 tasks where both arms went wrong (`bd-delete-04`, `bd-delete-05`, `v2-delete-11`, `v2-move-05`,
+`v2-signature-05`, `v2-signature-16`):
+
+| | turns after the mistake | edits after it | of them on the wrong definitions | ended with `done` |
+|---|---|---|---|---|
+| BASE_IDE | 203 | 54 | 45 | 2 / 6 |
+| PRISM_GW_U | 145 | 89 | 83 | 4 / 6 |
+
+**Reading (one seed; descriptive):**
+- U did not spend more turns after a wrong choice; it spent fewer. It spent them on more edits to the wrong target,
+  and more often finished that wrong change and called done: the worklist makes a wrong change efficient and
+  confident.
+- None of the 18 runs recovered: some later named the right target, but none was resolved.
+- U's extra wrong-target runs (5) are tasks where BASE stalled instead:
+  - `bd-delete-01`, `v2-delete-01` and `v2-rename-13`: BASE made 0 edits in 60 turns;
+  - `p3-hidden-05-na` and `p3-hidden-14`: BASE edited the right definition but did not finish.
+
+  The one BASE-only case, `v2-signature-09`, U resolved.
+- So the gateway does not cause the first mistake: both arms make it around turn 8–9, from the same discovery
+  tools. Once a wrong target is committed, it locks the agent in. That supports Track B's advisory check of the
+  target before the commit (`docs/r4/phase4/post_sweep_roadmap.md`), not a change to the running sweep.
