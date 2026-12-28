@@ -3126,3 +3126,56 @@ The repository records do not say how that session was run. The likely causes:
   - Resolved by family (BASE / U): move 2 / 4, rename 1 / 2, signature 1 / 1, delete 0 / 0 (8 pairs).
 - **Projection:** at 66 runs per session, the remaining 366 runs need about 5.5 more sessions (6–7 in all, as
   planned).
+
+### 16.25 Pre-registered sensitivity rows: an outcome-blind feasibility audit of the 72 tasks (user, 2026-12-28)
+
+**When and what was known.** This was written on 2026-12-28 while sweep session 2 was running (126 of 432 runs
+pushed). Session 1's 66 runs (seed 911, 33 tasks) had been read (§16.24); session 2's outcomes had not been read when
+this section was committed. Two session-1 observations prompted the audit: `p3-hidden-08` (the prompt does not state
+the required new name) and `v2-rename-13` (a large change). The flagged list below comes from a fixed rule applied to
+the task records and start trees of all 72 tasks, with no run result as input.
+
+**The audit** (`reports/task_general/phase4/noanchor/feasibility/audit.py` → `audit.json`; CPU, the local clones at
+each task's start revision).
+- **(a) A required identifier absent from the blind prompt:** a name the hidden tests need that the agent must create,
+  which the prompt never states:
+  - a rename's new name (`derived.new`);
+  - a name the hidden tests import from the repository's own packages that occurs nowhere in the start tree;
+  - for mined tasks, a function the gold change adds that the hidden tests use.
+
+  The standard library and other packages are excluded. A move's new module is exempt, since Move Option (a)
+  retargets the hidden tests to whatever new module the agent creates.
+- **(b) More edit sites than the 60-turn budget allows at one edit per turn:**
+  - where a task has a derived check, its own count on the untouched start tree (`derived_checks.check(...)
+    ["remaining"]`, against the gold baseline);
+  - otherwise (mined deletes), the number of gold functions changed.
+
+  The threshold is more than 50 sites.
+
+**Result.**
+
+| Group | Tasks | Why |
+|---|---|---|
+| (a) required identifier absent from the prompt | `p3-hidden-08` (`handle_response`), `v2-rename-07`, `v2-rename-11`, `v2-rename-14` (`perform_step` each), `v2-delete-01` (`pre_handler_error`: the hidden tests use an attribute the developer's change adds) | Solvable only by guessing the exact name |
+| (b) over the edit budget | `v2-rename-13`: 69 sites by the scoring's own count | Feasible only with edits that change several sites at once; not impossible |
+
+- Every other task needs at most 40 sites (the largest: `v2-delete-10` 40, `v2-delete-18` 35, `v2-delete-21` 32,
+  `v2-rename-10` 31).
+- Every move prompt but one asks for a new module or file. `v2-move-15` says "a new location": ambiguous, but not
+  excluded.
+- Signature tasks need no new name; the parameter already exists.
+- **What the audit cannot see:** a plain attribute (not a function) that only the gold change adds. Mined-task
+  hidden tests that use one are not flagged unless the gold lists it as a function. `v2-delete-01` was caught because
+  it does.
+
+**Pre-registered analysis rows** (the primary analysis of §16.18 is unchanged):
+1. **Primary: all 72 tasks.** Unchanged.
+2. **Sensitivity S-feasible: 67 tasks.** All but group (a), the 5 tasks no arm can solve without guessing an exact
+   name.
+3. **Sensitivity S-budget: 66 tasks.** All but groups (a) and (b).
+
+Each row uses the primary analysis's test, on the same seeds and both arms. Group (a) is expected to score 0 in both
+arms, so excluding it cannot favour either arm; it only removes noise. The report will show both groups' observed
+resolved counts, so that expectation is checked rather than assumed.
+
+Nothing in the sweep changes: not the task files, the frozen prompts, the code pinned at `d67c1d5b`, or the cell.
