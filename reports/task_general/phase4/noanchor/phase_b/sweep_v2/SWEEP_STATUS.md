@@ -1,6 +1,6 @@
-# No-anchor v2 sweep: session 1, 66/432 runs
+# No-anchor v2 sweep: session 2, 128/432 runs
 
-- code `d67c1d5b26a5`, config sha `50650ee60bb1`, cell 10.50 h; stopped: soft stop at 10.50 h (slowest run so far 45 min)
+- code `d67c1d5b26a5`, config sha `50650ee60bb1`, cell 9.53 h; stopped: soft stop at 9.53 h (slowest run so far 55 min)
 - given up after 2 failed attempts: none
 
 ## Checks 3 / 4 / 5 per seed (smoke_audit, cumulative)
@@ -9,37 +9,37 @@
 |---|---|---|---|
 | 911 | PASS | PASS | PASS |
 
-## This session (66 runs)
+## This session (62 runs)
 
 | arm | runs | resolved | done | turn cap | zero-edit | guard errors | max prompt | cycle fired (compacted / not) | edit within 5 | edit_file mismatches / calls | scratch made / run / removed |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| BASE_IDE | 33 | 4 | 11 | 22 | 8 | 0 | 23795 | 142 (73 / 69) | 43 | 125 / 476 | 0 / 0 / 0 |
-| PRISM_GW_U | 33 | 7 | 17 | 14 | 6 | 0 | 25712 | 103 (59 / 44) | 16 | 63 / 521 | 0 / 0 / 0 |
+| BASE_IDE | 31 | 12 | 16 | 15 | 5 | 0 | 17839 | 107 (66 / 41) | 28 | 88 / 471 | 0 / 0 / 0 |
+| PRISM_GW_U | 31 | 13 | 21 | 9 | 1 | 0 | 26243 | 52 (19 / 33) | 24 | 38 / 448 | 0 / 0 / 0 |
 
 PRISM_GW_U gateway: 30 commits, 0 spurious (none), 0 `not_in_start` changes skipped, 0 `target_unresolved`, 0 `blocked_done_cap`, 0 done blocks.
-Expected-test filter parity: 33 pair checks, 0 failing.
+Expected-test filter parity: 31 pair checks, 0 failing.
 
-## Cumulative (66 runs)
+## Cumulative (128 runs)
 
 | arm | runs | resolved | done | turn cap | zero-edit | guard errors | max prompt | cycle fired (compacted / not) | edit within 5 | edit_file mismatches / calls | scratch made / run / removed |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| BASE_IDE | 33 | 4 | 11 | 22 | 8 | 0 | 23795 | 142 (73 / 69) | 43 | 125 / 476 | 0 / 0 / 0 |
-| PRISM_GW_U | 33 | 7 | 17 | 14 | 6 | 0 | 25712 | 103 (59 / 44) | 16 | 63 / 521 | 0 / 0 / 0 |
+| BASE_IDE | 64 | 16 | 27 | 37 | 13 | 0 | 23795 | 249 (139 / 110) | 71 | 213 / 947 | 0 / 0 / 0 |
+| PRISM_GW_U | 64 | 20 | 38 | 23 | 7 | 0 | 26243 | 155 (78 / 77) | 40 | 101 / 969 | 0 / 0 / 0 |
 
-PRISM_GW_U gateway: 30 commits, 0 spurious (none), 0 `not_in_start` changes skipped, 0 `target_unresolved`, 0 `blocked_done_cap`, 0 done blocks.
-Expected-test filter parity: 33 pair checks, 0 failing.
+PRISM_GW_U gateway: 60 commits, 0 spurious (none), 0 `not_in_start` changes skipped, 0 `target_unresolved`, 0 `blocked_done_cap`, 0 done blocks.
+Expected-test filter parity: 64 pair checks, 0 failing.
 
 ## Mechanism checklist (post-run; `mechanisms.py`, `docs/r4/phase4/noanchor_mechanism_checklist.md`)
 
 | item | audit | result | detail |
 |---|---|---|---|
-| S4 | `filter_parity` | PASS | 33 pair checks, 0 failing |
+| S4 | `filter_parity` | PASS | 64 pair checks, 0 failing |
 | F2 | `check_4` | PASS | 1 seed(s) audited |
 | F3 | `check_4` | PASS | 1 seed(s) audited |
 | F7 | `scratch_removed` | PASS | 0 created, 0 removed before scoring |
 | F8 | `check_4` | PASS | 1 seed(s) audited |
 | H3 | `check_3` | PASS | 1 seed(s) audited |
-| H4 | `cycle` | INFO | {'BASE_IDE': {'fired': 142, 'on_compacted': 73, 'uncompacted': 69, 'edit_within_5': 43}, 'PRISM_GW_U': {'fired': 103, 'on_compacted': 59, 'uncompacted': 44, 'edit_within_5': 16}} (informational) |
+| H4 | `cycle` | INFO | {'BASE_IDE': {'fired': 249, 'on_compacted': 139, 'uncompacted': 110, 'edit_within_5': 71}, 'PRISM_GW_U': {'fired': 155, 'on_compacted': 78, 'uncompacted': 77, 'edit_within_5': 40}} (informational) |
 | G1 | `check_5` | PASS | 1 seed(s) audited |
 | G2 | `blocked_done_cap` | INFO | 0 cap hit(s); 0 not_in_start skipped; 0 target_unresolved (informational) |
 | G6 | `check_4` | PASS | 1 seed(s) audited |
