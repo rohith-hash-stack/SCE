@@ -1,0 +1,38 @@
+diff --git a/src/packaging/errors.py b/src/packaging/errors.py
+index 912da38366447e5d212525c9a6270d4304670392..45132c497b1445c7983c2edabb1414a972515b12 100644
+--- a/src/packaging/errors.py
++++ b/src/packaging/errors.py
+@@ -48,7 +48,7 @@ class _ErrorCollector:
+         # Supports nesting, including combining ExceptionGroups
+         with collector.collect():
+             raise ValueError("two")
+-        collector.finalize("Found some errors")
++        collector.finalize(message="Found some errors")
+ 
+     Since making a collector and then calling finalize later is a common pattern,
+     a convenience method ``on_exit`` is provided.
+@@ -56,20 +56,20 @@ class _ErrorCollector:
+ 
+     errors: list[Exception] = dataclasses.field(default_factory=list, init=False)
+ 
+-    def finalize(self, msg: str) -> None:
++    def finalize(self, *, message: str) -> None:
+         """Raise a group exception if there are any errors."""
+         if self.errors:
+-            raise ExceptionGroup(msg, self.errors)
++            raise ExceptionGroup(message, self.errors)
+ 
+     @contextlib.contextmanager
+-    def on_exit(self, msg: str) -> typing.Generator[_ErrorCollector]:
++    def on_exit(self, *, message: str) -> typing.Generator[_ErrorCollector]:
+         """
+         Calls finalize if no uncollected errors were present.
+ 
+         Uncollected errors are raised normally.
+         """
+         yield self
+-        self.finalize(msg)
++        self.finalize(message=message)
+ 
+     @contextlib.contextmanager
+     def collect(self, *err_cls: type[Exception]) -> typing.Generator[None]:
