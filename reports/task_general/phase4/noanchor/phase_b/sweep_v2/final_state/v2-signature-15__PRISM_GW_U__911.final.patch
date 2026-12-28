@@ -1,0 +1,45 @@
+diff --git a/tests/evals/test_otel.py b/tests/evals/test_otel.py
+index 715742735ee211e4d97852788fd1f1fe0c935bc3..1b9d17c358c31ff43ae01f30b9954ba361f079cd 100644
+--- a/tests/evals/test_otel.py
++++ b/tests/evals/test_otel.py
+@@ -119,13 +119,13 @@ async def test_span_tree_flattened(span_tree: SpanTree):
+ async def test_span_tree_find_all(span_tree: SpanTree):
+     """Test the find_all method of SpanTree."""
+     # Find nodes with important type
+-    important_nodes = list(span_tree.find(lambda node: node.attributes.get('type') == 'important'))
++    important_nodes = list(span_tree.find(predicate=lambda node: node.attributes.get('type') == 'important'))
+     assert len(important_nodes) == 2
+     important_names = {node.name for node in important_nodes}
+     assert important_names == {'child1', 'grandchild1'}
+ 
+     # Find nodes with level 2
+-    level2_nodes = list(span_tree.find(lambda node: node.attributes.get('level') == '2'))
++    level2_nodes = list(span_tree.find(predicate=lambda node: node.attributes.get('level') == '2'))
+     assert len(level2_nodes) == 3
+     level2_names = {node.name for node in level2_nodes}
+     assert level2_names == {'grandchild1', 'grandchild2', 'grandchild3'}
+@@ -529,13 +529,13 @@ async def test_span_query_basics(span_tree: SpanTree):
+ 
+     # Test name contains condition
+     name_contains_query: SpanQuery = {'name_contains': 'child'}
+-    matched_nodes = list(span_tree.find(name_contains_query))
++    matched_nodes = list(span_tree.find(predicate=name_contains_query))
+     assert len(matched_nodes) == 5  # All nodes with "child" in name
+     assert all('child' in node.name for node in matched_nodes)
+ 
+     # Test name regex match condition
+     name_regex_query: SpanQuery = {'name_matches_regex': r'^grand.*\d$'}
+-    matched_nodes = list(span_tree.find(name_regex_query))
++    matched_nodes = list(span_tree.find(predicate=name_regex_query))
+     assert len(matched_nodes) == 3  # All grandchild nodes
+     assert all(node.name.startswith('grand') and node.name[-1].isdigit() for node in matched_nodes)
+ 
+@@ -549,7 +549,7 @@ async def test_span_query_basics(span_tree: SpanTree):
+ 
+     # Test has_attribute_keys condition
+     attr_keys_query: SpanQuery = {'has_attribute_keys': ['level', 'type']}
+-    matched_nodes = list(span_tree.find(attr_keys_query))
++    matched_nodes = list(span_tree.find(predicate=attr_keys_query))
+     assert len(matched_nodes) == 5  # All nodes except root have both keys
+     assert all('level' in node.attributes and 'type' in node.attributes for node in matched_nodes)
+ 

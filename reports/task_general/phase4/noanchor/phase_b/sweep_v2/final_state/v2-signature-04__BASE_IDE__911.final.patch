@@ -1,0 +1,28 @@
+diff --git a/src/cattrs/gen/_generics.py b/src/cattrs/gen/_generics.py
+index 069c48c857e73f73ac1c8998a47004360d87c3e2..744e6c1af27c4a8ca24a93f1df53fdedc0fdc236 100644
+--- a/src/cattrs/gen/_generics.py
++++ b/src/cattrs/gen/_generics.py
+@@ -30,9 +30,22 @@ def _tvar_has_default(tvar) -> bool:
+ 
+ 
+ def generate_mapping(cl: type, old_mapping: dict[str, type] = {}) -> dict[str, type]:
+-    """Generate a mapping of typevars to actual types for a generic class."""
++    """Generate a mapping of typevars to actual types for a generic class.
++    
++    :param cl: The generic class to generate the mapping for.
++    :param old_mapping: A mapping of type variable names to concrete types.
++        This mapping will be updated with any new type variable to concrete type
++        mappings found in the class. The mapping should be provided as a dict
++        with type variable names as keys and concrete types as values.
++    """
+     mapping = dict(old_mapping)
+ 
++    if not isinstance(old_mapping, dict):
++        raise TypeError(
++            "old_mapping must be a dict with type variable names as keys and "
++            "concrete types as values"
++        )
++
+     origin = get_origin(cl)
+ 
+     if origin is not None:
