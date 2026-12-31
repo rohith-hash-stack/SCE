@@ -1,0 +1,81 @@
+diff --git a/instructor/v2/core/multimodal.py b/instructor/v2/core/multimodal.py
+index a350530b3891f5697964581a896a2efb9753c587..60a851d67ab3aea3845816ca602d685565958a35 100644
+--- a/instructor/v2/core/multimodal.py
++++ b/instructor/v2/core/multimodal.py
+@@ -827,7 +827,7 @@ def convert_messages(
+         ]
+     ],
+     mode: Mode,
+-    autodetect_images: bool = False,
++    *, autodetect_images: bool = False,
+ ) -> list[dict[str, Any]]:
+     """Convert messages to the appropriate format based on the specified mode."""
+     converted_messages: list[dict[str, Any]] = []
+@@ -882,7 +882,7 @@ def convert_messages(
+ 
+ def extract_genai_multimodal_content(
+     contents: list[Any],
+-    autodetect_images: bool = True,
++    *, autodetect_images: bool = True,
+ ):
+     """Compatibility wrapper for the GenAI-owned multimodal converter."""
+     from instructor.v2.providers.genai.multimodal import extract_multimodal_content
+diff --git a/instructor/v2/providers/gemini/utils.py b/instructor/v2/providers/gemini/utils.py
+index 1fc65ff578907be4fcff015b02f458c58b1584f5..0620855cb73d8c374959229cb695293fcc0ce272 100644
+--- a/instructor/v2/providers/gemini/utils.py
++++ b/instructor/v2/providers/gemini/utils.py
+@@ -468,7 +468,7 @@ def handle_genai_message_conversion(
+     from instructor.v2.core.multimodal import extract_genai_multimodal_content
+ 
+     new_kwargs["contents"] = extract_genai_multimodal_content(
+-        new_kwargs["contents"], autodetect_images
++        new_kwargs["contents"], autodetect_images=autodetect_images
+     )
+ 
+     base_config: dict[str, Any] = {}
+@@ -682,7 +682,7 @@ def handle_genai_tools(
+     from instructor.v2.core.multimodal import extract_genai_multimodal_content
+ 
+     new_kwargs["contents"] = extract_genai_multimodal_content(
+-        new_kwargs["contents"], autodetect_images
++        new_kwargs["contents"], autodetect_images=autodetect_images
+     )
+ 
+     generation_config = update_genai_kwargs(new_kwargs, base_config)
+diff --git a/instructor/v2/providers/genai/handlers.py b/instructor/v2/providers/genai/handlers.py
+index 8b0bc761fbba638b1704d669086815a603e03032..90d0bacdf873ad6898ad770c86741bd039985f88 100644
+--- a/instructor/v2/providers/genai/handlers.py
++++ b/instructor/v2/providers/genai/handlers.py
+@@ -227,7 +227,7 @@ class GenAIHandlerBase(ModeHandler):
+     ) -> dict[str, Any]:
+         contents = gemini_utils.convert_to_genai_messages(kwargs.get("messages", []))
+         kwargs["contents"] = extract_genai_multimodal_content(
+-            contents, autodetect_images
++            contents, autodetect_images=autodetect_images
+         )
+         kwargs.pop("messages", None)
+         return kwargs
+diff --git a/instructor/v2/providers/genai/multimodal.py b/instructor/v2/providers/genai/multimodal.py
+index 9b72c3fca576946cd885d254aef85a4840416717..a8766e6cdc0b79d4667de7dbd626390596f873bb 100644
+--- a/instructor/v2/providers/genai/multimodal.py
++++ b/instructor/v2/providers/genai/multimodal.py
+@@ -125,7 +125,7 @@ def uploaded_pdf_to_genai(pdf: Any) -> Any:
+ 
+ def extract_multimodal_content(
+     contents: list[Any],
+-    autodetect_images: bool = True,
++    *, autodetect_images: bool = True,
+ ) -> list[Any]:
+     """Convert typed Google GenAI contents, auto-detecting media when needed."""
+     types = _types()
+diff --git a/tests/v2/test_core_provider_dispatch.py b/tests/v2/test_core_provider_dispatch.py
+index 548511d1167c0ca3f290a595423a8bf6e661e612..4409758635c3d2749f0145d664710d76e814ae04 100644
+--- a/tests/v2/test_core_provider_dispatch.py
++++ b/tests/v2/test_core_provider_dispatch.py
+@@ -229,5 +229,5 @@ def test_genai_multimodal_extractor_delegates_to_provider_module(
+     )
+ 
+     contents = [object()]
+-    assert extract_genai_multimodal_content(contents, False) is sentinel
++    assert extract_genai_multimodal_content(contents, autodetect_images=False) is sentinel
+     assert calls == [(contents, False)]
