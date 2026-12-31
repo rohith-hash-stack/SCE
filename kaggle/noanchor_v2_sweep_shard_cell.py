@@ -389,10 +389,28 @@ if not github_token:
     except Exception as exc:
         abort(f"GITHUB_TOKEN unavailable: {exc}")
 os.environ["GITHUB_TOKEN"] = github_token = (github_token or "").strip()
-who = json.loads(run(["curl", "-s", "-H", f"Authorization: token {github_token}", "https://api.github.com/user"],
-                     capture=True).stdout or "{}")
-if who.get("login") != EXPECTED_GITHUB_USER:
-    abort(f"token is {who.get('login')!r}")
+if not github_token:
+    abort("the GITHUB_TOKEN secret is empty: Add-ons -> Secrets -> GITHUB_TOKEN (attached to this notebook)")
+_r = run(["curl", "-s", "-m", "20", "-w", "\n%{http_code}", "-H", f"Authorization: token {github_token}",
+          "https://api.github.com/user"], check=False, capture=True)
+_body, _, _code = (_r.stdout or "").rpartition("\n")
+try:
+    who = json.loads(_body or "{}")
+except ValueError:
+    who = {}
+if who.get("login") != EXPECTED_GITHUB_USER:          # say why, never the token itself
+    if _r.returncode != 0 or _code in ("", "000"):
+        why = (f"no answer from api.github.com (curl exit {_r.returncode}): turn Internet ON in the notebook's "
+               "settings (the account must be phone-verified)")
+    elif _code == "401":
+        why = (f"GitHub refused the token (401 {who.get('message')!r}): it is expired, revoked or mistyped; make a new "
+               f"one for {EXPECTED_GITHUB_USER} with access to the SCE repository and save it as GITHUB_TOKEN")
+    elif who.get("login"):
+        why = f"the token belongs to {who['login']!r}, not {EXPECTED_GITHUB_USER!r}"
+    else:
+        why = f"GitHub answered HTTP {_code}: {str(who.get('message'))[:200]!r}"
+    abort(f"GITHUB_TOKEN check failed: {why} (token length {len(github_token)}, starts {github_token[:4]!r})")
+print(f"[ok] GitHub token of {who['login']}", flush=True)
 clone_url = REPO_URL.replace("https://", f"https://x-access-token:{github_token}@")
 if not os.path.isdir(f"{SCE_DIR}/.git"):
     run(["git", "clone", "-q", clone_url, SCE_DIR], check=True, env=GIT_ENV)
