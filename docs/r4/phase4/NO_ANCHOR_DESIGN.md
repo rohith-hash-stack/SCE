@@ -3230,3 +3230,69 @@ On the 6 tasks where both arms went wrong (`bd-delete-04`, `bd-delete-05`, `v2-d
 - So the gateway does not cause the first mistake: both arms make it around turn 8–9, from the same discovery
   tools. Once a wrong target is committed, it locks the agent in. That supports Track B's advisory check of the
   target before the commit (`docs/r4/phase4/post_sweep_roadmap.md`), not a change to the running sweep.
+
+### 16.27 Finishing the sweep in 6 parallel shards (user, 2026-12-31; `kaggle/noanchor_v2_sweep_shard_cell.py`)
+
+**Why.** The first Kaggle account ran out of GPU quota after session 3 (`bc582b4f`: 188 / 432 runs, 94 pairs; no
+half-finished pair). The remaining 122 pairs (244 runs) are the schedule's positions 94–215: seed 912's last 50 (from
+`v2-move-12`) and all 72 of seed 913. They run in 6 shards at once, 2 per account across 3 accounts.
+
+**Reused from the confirmation study** (`kaggle/r4_confirm_wave*_cell.py`, `docs/r4/confirm/plan.json`):
+- a frozen, sha-pinned plan;
+- `SHARD_ID` set at the top of the cell;
+- each shard writes only its own results folder on the same branch, pushing with a per-shard back-off, so no shard
+  touches another's files.
+
+**What stays identical** (pinned code `d67c1d5b`):
+- `src/`, `harness/`, the task files, the frozen prompts, the original cell, and the base folder `sweep_v2/`;
+- in the shard cell: the CONFIG block, so `config_sha256` is still `50650ee6…` (tested); every pin and run flag; each
+  run's command; the pre-flight checks; the halts and quarantines.
+
+**The plan** (`docs/r4/phase4/sweep_shards/shard_plan.json`, made by `make_shard_plan.py` from the base commit alone):
+- **Pairs:** a pair's two arms always run together in one shard, in the schedule's arm order.
+- **Balance:** each pair weighs its measured wall time, the mean of each task × arm over seeds 911/912. Largest go
+  first to the least-loaded shard, then each shard runs its pairs in schedule order.
+- **Result:** 20–21 pairs per shard, 6.44–6.48 h of run time each.
+- **Embedded in the cell:** the plan's sha256 is pinned. At every start the cell checks the plan is exactly the
+  pairs `bc582b4f` had not run, disjoint, and in the schedule's arm order. `DRY_RUN = True` stops right after that
+  check, before any package, model or GPU step.
+
+**What differs in a shard:**
+- results go to `phase_b/sweep_v2_shard<k>/`;
+- the expected-test filters and the isolation report are copied from `bc582b4f`, never recomputed; a missing one
+  stops the shard;
+- `shard_id` and Kaggle metadata are logged in `sessions.jsonl`, `pilot_runs.jsonl`, `filter_parity.jsonl`, `HALT` /
+  `STOPPED` and the status (`SHARD_STATUS.md`);
+- the attached `/kaggle/input` datasets and the two index folders matched are printed and recorded in
+  `environment.jsonl`.
+
+Seeds 912 and 913 now run at the same time. Runs are independent (same model, seed per run), so only wall-clock order
+changes, never what a run sees.
+
+**Soft stop, unchanged:**
+- no pair starts after 10.5 h, or if it would not end by 11 h at the shard's slowest run so far (30 min before any);
+- a run still going at 11.25 h is killed.
+
+At about 6.5 h of runs plus about 0.75 h of set-up, a shard should end around 7.2 h without the soft stop ever
+firing. If a session is cut short, re-running the same `SHARD_ID` resumes at its first unfinished run.
+
+**The merge** (`scripts/merge_sweep_shards.py`, run once all shards are pushed). Sources are read with `git archive`:
+the base folder at `bc582b4f`, and each shard folder at the branch tip.
+
+It checks:
+- the plan's sha;
+- that the base folder at the tip is unchanged;
+- that every shard run is in its shard's plan;
+- 0 duplicates and 0 missing: exactly the schedule's 432 runs;
+- that each shard's `expected/` is byte-identical to the base's;
+- the filter parity of all 216 pairs.
+
+It then writes `phase_b/sweep_v2_final/`:
+- the run files;
+- the logs, joined and tagged with their source;
+- every session's Ollama log;
+- the per-seed audits;
+- `SWEEP_STATUS.md` and `merge_report.json`.
+
+`--allow-incomplete` reports progress and writes nothing. Tests: `tests/test_noanchor_shards.py`, including an
+end-to-end merge of the real base re-partitioned into base + one shard, and the refusals.
