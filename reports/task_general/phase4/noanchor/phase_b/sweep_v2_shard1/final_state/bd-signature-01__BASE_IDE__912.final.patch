@@ -1,0 +1,44 @@
+diff --git a/aiohttp/multipart.py b/aiohttp/multipart.py
+index 9b9d80efe8dcfeb5d9a4c7f660d70893b7e3a4bb..394ce2d0c1f1729669b74780bbaec7ca434d0a25 100644
+--- a/aiohttp/multipart.py
++++ b/aiohttp/multipart.py
+@@ -1096,18 +1096,18 @@ class MultipartWriter(Payload):
+     def boundary(self) -> str:
+         return self._boundary.decode("ascii")
+ 
+-    def append(self, obj: Any, headers: Mapping[str, str] | None = None) -> Payload:
++    def append(self, *, data: Any, headers: Mapping[str, str] | None = None) -> Payload:
+         if headers is None:
+             headers = CIMultiDict()
+ 
+-        if isinstance(obj, Payload):
+-            obj.headers.update(headers)
+-            return self.append_payload(obj)
++        if isinstance(data, Payload):
++            data.headers.update(headers)
++            return self.append_payload(data)
+         else:
+             try:
+-                payload = get_payload(obj, headers=headers)
++                payload = get_payload(data, headers=headers)
+             except LookupError:
+-                raise TypeError("Cannot create payload from %r" % obj)
++                raise TypeError("Cannot create payload from %r" % data)
+             else:
+                 return self.append_payload(payload)
+ 
+diff --git a/tests/test_client_functional.py b/tests/test_client_functional.py
+index be7a6f9fb7cc83a33956373cf4c2ca3eede0b3da..8c6b8f2a5bbe0f38c6b00e28cba04e8682d89358 100644
+--- a/tests/test_client_functional.py
++++ b/tests/test_client_functional.py
+@@ -6427,8 +6427,8 @@ async def test_upload_tracker_multipart(aiohttp_client: AiohttpClient) -> None:
+     client = await aiohttp_client(app)
+ 
+     mpwriter = aiohttp.MultipartWriter("form-data")
+-    mpwriter.append(b"x" * 4096)
+-    mpwriter.append(b"y" * 2048)
++    mpwriter.append(data=b"x" * 4096)
++    mpwriter.append(data=b"y" * 2048)
+     expected_body_size = mpwriter.size
+     assert expected_body_size is not None
+ 
