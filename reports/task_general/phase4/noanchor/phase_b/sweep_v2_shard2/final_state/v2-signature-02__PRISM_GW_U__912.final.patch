@@ -1,0 +1,35 @@
+diff --git a/arrow/arrow.py b/arrow/arrow.py
+index eecf2326693ffa72e61f4a9251c5cfa8d0b6238f..9a2224014f01d78b23c1b5adc3c23f9e481b4747 100644
+--- a/arrow/arrow.py
++++ b/arrow/arrow.py
+@@ -257,7 +257,7 @@ class Arrow:
+         if not util.is_timestamp(timestamp):
+             raise ValueError(f"The provided timestamp {timestamp!r} is invalid.")
+ 
+-        timestamp = util.normalize_timestamp(float(timestamp))
++        timestamp = util.normalize_timestamp(timestamp)
+         dt = dt_datetime.fromtimestamp(timestamp, tzinfo)
+ 
+         return cls(
+@@ -283,7 +283,7 @@ class Arrow:
+         if not util.is_timestamp(timestamp):
+             raise ValueError(f"The provided timestamp {timestamp!r} is invalid.")
+ 
+-        timestamp = util.normalize_timestamp(float(timestamp))
++        timestamp = util.normalize_timestamp(timestamp)
+         dt = dt_datetime.fromtimestamp(timestamp, timezone.utc)
+ 
+         return cls(
+diff --git a/arrow/util.py b/arrow/util.py
+index 7171d92ccb420865d115b5a2d4a01474eeefe262..2d0761f0873907e595f576695803475f4d7eadbb 100644
+--- a/arrow/util.py
++++ b/arrow/util.py
+@@ -67,7 +67,7 @@ def validate_ordinal(value: Any) -> None:
+         raise ValueError(f"Ordinal {value} is out of range.")
+ 
+ 
+-def normalize_timestamp(timestamp: float) -> float:
++def normalize_timestamp(timestamp: float, /) -> float:
+     """Normalize millisecond and microsecond timestamps into normal timestamps."""
+     if timestamp > MAX_TIMESTAMP:
+         if timestamp < MAX_TIMESTAMP_MS:
