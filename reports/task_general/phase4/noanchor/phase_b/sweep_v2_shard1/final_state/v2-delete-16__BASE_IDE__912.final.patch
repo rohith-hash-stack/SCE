@@ -1,0 +1,114 @@
+diff --git a/pydantic/_internal/_core_utils.py b/pydantic/_internal/_core_utils.py
+index cf8cf7c5f078536490a3d802cf421daae962971b..f66011ebf01cc99723af5c5bf24de0969d71054c 100644
+--- a/pydantic/_internal/_core_utils.py
++++ b/pydantic/_internal/_core_utils.py
+@@ -168,9 +168,8 @@ def pretty_print_core_schema(
+ 
+     # circ. imports:
+     from pydantic import BaseModel, TypeAdapter
+-    from pydantic.dataclasses import is_pydantic_dataclass
+ 
+-    if (inspect.isclass(val) and issubclass(val, BaseModel)) or is_pydantic_dataclass(val):
++    if inspect.isclass(val) and issubclass(val, BaseModel):
+         val = val.__pydantic_core_schema__
+     if isinstance(val, TypeAdapter):
+         val = val.core_schema
+diff --git a/pydantic/_internal/_fields.py b/pydantic/_internal/_fields.py
+index 072e395604a1319112bf3f689782bccd7b085fd5..163d9ee9691e6455fff1e3f4146088abeea74c43 100644
+--- a/pydantic/_internal/_fields.py
++++ b/pydantic/_internal/_fields.py
+@@ -536,7 +536,7 @@ def collect_dataclass_fields(
+             fields,
+             # We can't rely on the (more reliable) frame inspection method
+             # for stdlib dataclasses:
+-            use_inspect=not hasattr(cls, '__is_pydantic_dataclass__'),
++            use_inspect=True,
+         )
+ 
+     return fields
+diff --git a/pydantic/_internal/_generate_schema.py b/pydantic/_internal/_generate_schema.py
+index 9bac622c97ec0fc5f84acec4e8f009c996cf3bee..755dc177078ddab26f1e3c003d1408adcf4f160a 100644
+--- a/pydantic/_internal/_generate_schema.py
++++ b/pydantic/_internal/_generate_schema.py
+@@ -1778,24 +1778,12 @@ class GenerateSchema:
+             # see https://github.com/pydantic/pydantic/issues/10917
+             config = getattr(dataclass, '__pydantic_config__', None)
+ 
+-            from ..dataclasses import is_pydantic_dataclass
+-
+             with self._ns_resolver.push(dataclass), self._config_wrapper_stack.push(config):
+-                if is_pydantic_dataclass(dataclass):
+-                    # Copy the field info instances to avoid mutating the `FieldInfo` instances
+-                    # of the generic dataclass generic origin (e.g. `apply_typevars_map` below).
+-                    # Note that we don't apply `deepcopy` on `__pydantic_fields__` because we
+-                    # don't want to copy the `FieldInfo` attributes:
+-                    fields = {f_name: copy(field_info) for f_name, field_info in dataclass.__pydantic_fields__.items()}
+-                    if typevars_map:
+-                        for field in fields.values():
+-                            field.apply_typevars_map(typevars_map, *self._types_namespace)
+-                else:
+-                    fields = collect_dataclass_fields(
+-                        dataclass,
+-                        typevars_map=typevars_map,
+-                        config_wrapper=self._config_wrapper,
+-                    )
++                fields = collect_dataclass_fields(
++                    dataclass,
++                    typevars_map=typevars_map,
++                    config_wrapper=self._config_wrapper,
++                )
+ 
+                 if self._config_wrapper.extra == 'allow':
+                     # disallow combination of init=False on a dataclass field and extra='allow' on a dataclass
+diff --git a/pydantic/dataclasses.py b/pydantic/dataclasses.py
+index cd130666e8ff3345c2eb6dfbec7536f771308d27..9291b900cbb4abca993ae90eb1ba733192abceeb 100644
+--- a/pydantic/dataclasses.py
++++ b/pydantic/dataclasses.py
+@@ -390,16 +390,4 @@ def rebuild_dataclass(
+     )
+ 
+ 
+-def is_pydantic_dataclass(class_: type[Any], /) -> TypeGuard[type[PydanticDataclass]]:
+-    """Whether a class is a pydantic dataclass.
+ 
+-    Args:
+-        class_: The class.
+-
+-    Returns:
+-        `True` if the class is a pydantic dataclass, `False` otherwise.
+-    """
+-    try:
+-        return '__is_pydantic_dataclass__' in class_.__dict__ and dataclasses.is_dataclass(class_)
+-    except AttributeError:
+-        return False
+diff --git a/tests/test_dataclasses.py b/tests/test_dataclasses.py
+index c963ba733c51bc9551b95f4747423a55b88d54cd..83d5e120e7ef6ea9ef8b5fd4313e80efec2d6d43 100644
+--- a/tests/test_dataclasses.py
++++ b/tests/test_dataclasses.py
+@@ -44,7 +44,7 @@ from pydantic import (
+     with_config,
+ )
+ from pydantic._internal._mock_val_ser import MockValSer
+-from pydantic.dataclasses import is_pydantic_dataclass, rebuild_dataclass
++from pydantic.dataclasses import rebuild_dataclass
+ from pydantic.fields import Field, FieldInfo
+ from pydantic.json_schema import model_json_schema
+ 
+@@ -2712,17 +2712,7 @@ def test_annotated_before_validator_called_once(decorator1):
+     assert count == 1
+ 
+ 
+-def test_is_pydantic_dataclass():
+-    @pydantic.dataclasses.dataclass
+-    class PydanticDataclass:
+-        a: int
+-
+-    @dataclasses.dataclass
+-    class StdLibDataclass:
+-        b: int
+ 
+-    assert is_pydantic_dataclass(PydanticDataclass) is True
+-    assert is_pydantic_dataclass(StdLibDataclass) is False
+ 
+ 
+ def test_can_inherit_stdlib_dataclasses_with_defaults():
