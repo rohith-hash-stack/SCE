@@ -1,0 +1,136 @@
+diff --git a/CHANGES.rst b/CHANGES.rst
+index 6082065d8dea81937f4433e0b4bb8f66c35e8603..258cf393e3e4629223ab35f3620563312bb58fb1 100644
+--- a/CHANGES.rst
++++ b/CHANGES.rst
+@@ -3176,7 +3176,7 @@ Miscellaneous internal changes
+ Bug fixes
+ ---------
+ 
+-- Fixed :meth:`aiohttp.ClientResponse.json()` not setting ``status`` when :exc:`aiohttp.ContentTypeError` is raised -- by :user:`bdraco`.
++- Fixed :meth:`aiohttp.ClientResponse.json()` not setting ``status`` when :exc:`aiohttp.Conduit` is raised -- by :user:`bdraco`.
+ 
+ 
+   *Related issues and pull requests on GitHub:*
+diff --git a/aiohttp/__init__.py b/aiohttp/__init__.py
+index 64bc3ced0a17915414782b369c3b8c8c52405841..3f7aad2bded36063eca548394d79f6b485fc21de 100644
+--- a/aiohttp/__init__.py
++++ b/aiohttp/__init__.py
+@@ -25,7 +25,7 @@ from .client import (
+     ClientWebSocketResponse,
+     ClientWSTimeout,
+     ConnectionTimeoutError,
+-    ContentTypeError,
++    Conduit,
+     Fingerprint,
+     InvalidURL,
+     InvalidUrlClientError,
+@@ -138,7 +138,7 @@ __all__: tuple[str, ...] = (
+     "ClientWebSocketResponse",
+     "ClientWSTimeout",
+     "ConnectionTimeoutError",
+-    "ContentTypeError",
++    "Conduit",
+     "Fingerprint",
+     "InvalidURL",
+     "InvalidUrlClientError",
+diff --git a/aiohttp/client.py b/aiohttp/client.py
+index 4852b5b706bddb6db2f9870a0a75d95785d37d87..e2e87972800b0b856f8fe61adb37ba8be9463dd0 100644
+--- a/aiohttp/client.py
++++ b/aiohttp/client.py
+@@ -53,7 +53,7 @@ from .client_exceptions import (
+     ClientResponseError,
+     ClientSSLError,
+     ConnectionTimeoutError,
+-    ContentTypeError,
++    Conduit,
+     InvalidURL,
+     InvalidUrlClientError,
+     InvalidUrlRedirectClientError,
+@@ -129,7 +129,7 @@ __all__ = (
+     "ClientResponseError",
+     "ClientSSLError",
+     "ConnectionTimeoutError",
+-    "ContentTypeError",
++    "Conduit",
+     "InvalidURL",
+     "InvalidUrlClientError",
+     "RedirectClientError",
+diff --git a/aiohttp/client_exceptions.py b/aiohttp/client_exceptions.py
+index 054613dac17f63ec8db883706acbf5dbb88323c6..98b8191a0057de93200fee18774b64ce04802d8e 100644
+--- a/aiohttp/client_exceptions.py
++++ b/aiohttp/client_exceptions.py
+@@ -39,7 +39,7 @@ __all__ = (
+     "ClientResponseError",
+     "ClientHttpProxyError",
+     "WSServerHandshakeError",
+-    "ContentTypeError",
++    "Conduit",
+     "ClientPayloadError",
+     "InvalidURL",
+     "InvalidUrlClientError",
+@@ -98,7 +98,7 @@ class ClientResponseError(ClientError):
+         return f"{type(self).__name__}({args})"
+ 
+ 
+-class ContentTypeError(ClientResponseError):
++class Conduit(ClientResponseError):
+     """ContentType found is not valid."""
+ 
+ 
+diff --git a/aiohttp/client_reqrep.py b/aiohttp/client_reqrep.py
+index 1b3a1197c0754c12661f43277eaa7ba38e06152c..55e05fe53a8fa22ac9c9b17ee2b4f3650eed7c2f 100644
+--- a/aiohttp/client_reqrep.py
++++ b/aiohttp/client_reqrep.py
+@@ -28,7 +28,7 @@ from .client_exceptions import (
+     ClientConnectionError,
+     ClientOSError,
+     ClientResponseError,
+-    ContentTypeError,
++    Conduit,
+     InvalidURL,
+     ServerFingerprintMismatch,
+ )
+@@ -644,7 +644,7 @@ class ClientResponse(HeadersMixin):
+ 
+         if content_type:
+             if not is_expected_content_type(self.content_type, content_type):
+-                raise ContentTypeError(
++                raise Conduit(
+                     self.request_info,
+                     self.history,
+                     status=self.status,
+diff --git a/docs/client_reference.rst b/docs/client_reference.rst
+index 47d50df3dae6453050f6d9183b2b77af3c0fadee..f4a7a04ff8c98ace8df42c7d432468aac77dd656 100644
+--- a/docs/client_reference.rst
++++ b/docs/client_reference.rst
+@@ -1641,7 +1641,7 @@ Response object
+       a ``read`` call will be done.
+ 
+       If response's `content-type` does not match `content_type` parameter
+-      :exc:`aiohttp.ContentTypeError` get raised.
++      :exc:`aiohttp.Conduit` get raised.
+       To disable content type check pass ``None`` value.
+ 
+       :param str encoding: text encoding used for *BODY* decoding, or
+@@ -2731,7 +2731,7 @@ Response errors
+ 
+ 
+ .. class:: ContentTypeError
+-   :canonical: aiohttp.client_exceptions.ContentTypeError
++   :canonical: aiohttp.client_exceptions.Conduit
+ 
+    Invalid content type.
+ 
+diff --git a/tests/test_client_response.py b/tests/test_client_response.py
+index dfc1a1f3fdb1b73915cd530b0ce5572622cc9d41..f23a06e13721687ade6d6c737908a393e88b8f90 100644
+--- a/tests/test_client_response.py
++++ b/tests/test_client_response.py
+@@ -745,7 +745,7 @@ async def test_json_invalid_content_type(session: ClientSession) -> None:
+     response._body = b""
+     response.status = 500
+ 
+-    with pytest.raises(aiohttp.ContentTypeError) as info:
++    with pytest.raises(aiohttp.Conduit) as info:
+         await response.json()
+ 
+     assert info.value.request_info == response.request_info
