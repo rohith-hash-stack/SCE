@@ -1,0 +1,47 @@
+diff --git a/src/cattrs/_compat.py b/src/cattrs/_compat.py
+index 45ed2e526cc8fddb844542e9e695055e2f908631..830c88084f0ebcba16f710d6dd27f3ce96d1b515 100644
+--- a/src/cattrs/_compat.py
++++ b/src/cattrs/_compat.py
+@@ -433,4 +433,5 @@ def get_full_type_hints(obj, globalns=None, localns=None):
+ 
+ def is_generic_attrs(type) -> bool:
+     """Return True for both specialized (A[int]) and unspecialized (A) generics."""
+-    return is_generic(type) and has(type.__origin__)
++    from ..ops import is_generic_attrs as new_is_generic_attrs
++    return new_is_generic_attrs(type)
+diff --git a/src/cattrs/converters.py b/src/cattrs/converters.py
+index 70c19b449fe1b2e3c0f0b43f3b73c21fbbe31e48..79957287b5a9b1e1c077ca7266159cb50af5d132 100644
+--- a/src/cattrs/converters.py
++++ b/src/cattrs/converters.py
+@@ -45,7 +45,6 @@ from ._compat import (
+     is_deque,
+     is_frozenset,
+     is_generic,
+-    is_generic_attrs,
+     is_hetero_tuple,
+     is_literal,
+     is_mapping,
+@@ -60,6 +59,7 @@ from ._compat import (
+     sentinel,
+     signature,
+ )
++from .ops import is_generic_attrs
+ from .cols import (
+     defaultdict_structure_factory,
+     homogenous_tuple_structure_factory,
+diff --git a/src/cattrs/ops.py b/src/cattrs/ops.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..5cf043096b5da72d27fb68f5d0ebb23bbadda7cb
+--- /dev/null
++++ b/src/cattrs/ops.py
+@@ -0,0 +1,10 @@
++"""Operations that have been relocated from other parts of the library."""
++
++from typing import Any
++
++from ._compat import is_generic
++
++
++def is_generic_attrs(type) -> bool:
++    """Return True for both specialized (A[int]) and unspecialized (A) generics."""
++    return is_generic(type) and hasattr(type.__origin__, "__origin__")
