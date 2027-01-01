@@ -1,0 +1,46 @@
+diff --git a/sqlglot/expressions.py b/sqlglot/expressions.py
+index 50195ba971e354c187dbea8dea2516e03a9f5f3f..ce9dfc5bf8b9e1d9736935c399dfcdc119a4d829 100644
+--- a/sqlglot/expressions.py
++++ b/sqlglot/expressions.py
+@@ -5482,14 +5482,13 @@ class CodePointsToString(Func):
+ 
+ 
+ class GenerateSeries(Func):
+-    arg_types = {"start": True, "end": True, "step": False, "is_end_exclusive": False}
++    arg_types = {"start": True, "end": True, "step": False}
+ 
+ 
+ # Postgres' GENERATE_SERIES function returns a row set, i.e. it implicitly explodes when it's
+ # used in a projection, so this expression is a helper that facilitates transpilation to other
+ # dialects. For example, we'd generate UNNEST(GENERATE_SERIES(...)) in DuckDB
+-class ExplodingGenerateSeries(GenerateSeries):
+-    pass
++
+ 
+ 
+ # https://docs.snowflake.com/en/sql-reference/functions/generator
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 74e5e1734c09c4870586ac36aab0e8ab0bee869a..1908f54853ccb9acec6d8505fa65976a764e178c 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -4995,20 +4995,7 @@ class Generator(metaclass=_Generator):
+         table = " TABLE" if expression.args.get("table") else ""
+         return f"SUMMARIZE{table} {self.sql(expression.this)}"
+ 
+-    def explodinggenerateseries_sql(self, expression: exp.ExplodingGenerateSeries) -> str:
+-        generate_series = exp.GenerateSeries(**expression.args)
+ 
+-        parent = expression.parent
+-        if isinstance(parent, (exp.Alias, exp.TableAlias)):
+-            parent = parent.parent
+-
+-        if self.SUPPORTS_EXPLODING_PROJECTIONS and not isinstance(parent, (exp.Table, exp.Unnest)):
+-            return self.sql(exp.Unnest(expressions=[generate_series]))
+-
+-        if isinstance(parent, exp.Select):
+-            self.unsupported("GenerateSeries projection unnesting is not supported.")
+-
+-        return self.sql(generate_series)
+ 
+     def converttimezone_sql(self, expression: exp.ConvertTimezone) -> str:
+         if self.SUPPORTS_CONVERT_TIMEZONE:
