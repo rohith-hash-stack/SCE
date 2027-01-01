@@ -1,0 +1,101 @@
+diff --git a/sqlglot/generators/postgres.py b/sqlglot/generators/postgres.py
+index 88ca1a73b4a5733f700673f60dc2c2e7b1733b56..56044f29a07e0d48a9baa2465213c509219456d6 100644
+--- a/sqlglot/generators/postgres.py
++++ b/sqlglot/generators/postgres.py
+@@ -41,7 +41,8 @@ from sqlglot.dialects.dialect import (
+     ts_or_ds_add_cast,
+ )
+ from sqlglot.generator import unsupported_args
+-from sqlglot.helper import ensure_list, seq_get, to_int
++from sqlglot.helper import ensure_list, seq_get
++from sqlglot.numbers import to_int
+ 
+ 
+ DATE_DIFF_FACTOR = {
+diff --git a/sqlglot/helper.py b/sqlglot/helper.py
+index 3976bde2916559400500e535aefb0d24a1c07f3c..7f25f6864f4ecfa4495a490f0a5100cf44f76b57 100644
+--- a/sqlglot/helper.py
++++ b/sqlglot/helper.py
+@@ -246,20 +246,7 @@ def is_int(text: str) -> bool:
+     return is_type(text, int)
+ 
+ 
+-def to_int(value: str | int | Decimal, max_digits: int = 4300) -> int | None:
+-    """Unlike int(), never materializes a huge int from a short exponent like 1e1000000."""
+-    try:
+-        number = Decimal(value)
+-    except InvalidOperation:
+-        return None
+ 
+-    if (
+-        not number.is_finite()
+-        or number.adjusted() >= max_digits
+-        or number != number.to_integral_value()
+-    ):
+-        return None
+-    return int(number)
+ 
+ 
+ def is_float(text: str) -> bool:
+diff --git a/sqlglot/numbers.py b/sqlglot/numbers.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..d2ee9a771faa5681602da788c7f76ba717abebdb
+--- /dev/null
++++ b/sqlglot/numbers.py
+@@ -0,0 +1,27 @@
++"""Numerical utility functions."""
++
++from decimal import Decimal, InvalidOperation
++
++
++def to_int(value: str | int | Decimal, max_digits: int = 4300) -> int | None:
++    """Unlike int(), never materializes a huge int from a short exponent like 1e1000000.
++
++    Args:
++        value: A string, integer, or Decimal to convert to an integer.
++        max_digits: Maximum number of digits allowed in the integer.
++
++    Returns:
++        The integer value if conversion is successful and within limits, otherwise None.
++    """
++    try:
++        number = Decimal(value)
++    except InvalidOperation:
++        return None
++
++    if (
++        not number.is_finite()
++        or number.adjusted() >= max_digits
++        or number != number.to_integral_value()
++    ):
++        return None
++    return int(number)
+\ No newline at end of file
+diff --git a/sqlglot/optimizer/simplify.py b/sqlglot/optimizer/simplify.py
+index 0cb3a6bd05b3e974e8e362551c172f883a6bb438..5871681b464785a5e943a6ed917660d09b3ccc57 100644
+--- a/sqlglot/optimizer/simplify.py
++++ b/sqlglot/optimizer/simplify.py
+@@ -10,7 +10,8 @@ from functools import reduce, wraps
+ 
+ import sqlglot
+ from sqlglot import Dialect, exp
+-from sqlglot.helper import first, merge_ranges, to_int, while_changing
++from sqlglot.helper import first, merge_ranges, while_changing
++from sqlglot.numbers import to_int
+ from sqlglot.optimizer.annotate_types import TypeAnnotator
+ from sqlglot.optimizer.scope import find_all_in_scope, walk_in_scope
+ from sqlglot.parser import Parser
+diff --git a/tests/test_helper.py b/tests/test_helper.py
+index abd7cb322274059bf32b39901bd67f902d493b9d..9fab1f9f1fc739d437f84f22ad3b2166d8774f8b 100644
+--- a/tests/test_helper.py
++++ b/tests/test_helper.py
+@@ -1,7 +1,8 @@
+ import unittest
+ from decimal import Decimal
+ 
+-from sqlglot.helper import merge_ranges, name_sequence, to_int, tsort
++from sqlglot.helper import merge_ranges, name_sequence, tsort
++from sqlglot.numbers import to_int
+ 
+ 
+ class TestHelper(unittest.TestCase):
