@@ -1,0 +1,56 @@
+diff --git a/scrapy/commands/_render_template.py b/scrapy/commands/_render_template.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..ac273787a567487275b0268e56ab96466b1592bb
+--- /dev/null
++++ b/scrapy/commands/_render_template.py
+@@ -0,0 +1,21 @@
++from __future__ import annotations
++
++from os import PathLike
++from pathlib import Path
++from typing import TYPE_CHECKING, Any
++
++import string
++
++
++def render_templatefile(path: str | PathLike[str], **kwargs: Any) -> None:
++    path_obj = Path(path)
++    raw = path_obj.read_text("utf8")
++
++    content = string.Template(raw).substitute(**kwargs)
++
++    render_path = path_obj.with_suffix("") if path_obj.suffix == ".tmpl" else path_obj
++
++    if path_obj.suffix == ".tmpl":
++        path_obj.rename(render_path)
++
++    render_path.write_text(content, "utf8")
+\ No newline at end of file
+diff --git a/scrapy/commands/genspider.py b/scrapy/commands/genspider.py
+index 52f9cd4b0b4bd52a093e56f73a11b20ed70da3f7..219d06daf77e25c19e26849a4027c2fbefa2c7d0 100644
+--- a/scrapy/commands/genspider.py
++++ b/scrapy/commands/genspider.py
+@@ -12,7 +12,8 @@ from scrapy.commands import ScrapyCommand
+ from scrapy.commands.edit import _edit_file
+ from scrapy.exceptions import UsageError
+ from scrapy.spiderloader import get_spider_loader
+-from scrapy.utils.template import render_templatefile, string_camelcase
++from scrapy.commands._render_template import render_templatefile
++from scrapy.utils.template import string_camelcase
+ 
+ if TYPE_CHECKING:
+     import argparse
+diff --git a/scrapy/commands/startproject.py b/scrapy/commands/startproject.py
+index 5661a0a489090a4adfff3956a036f2e0a3e7d121..7bdee538af22d1f57dd19fbdfd4038ab33c2744c 100644
+--- a/scrapy/commands/startproject.py
++++ b/scrapy/commands/startproject.py
+@@ -11,7 +11,8 @@ from typing import TYPE_CHECKING, Any, ClassVar
+ import scrapy
+ from scrapy.commands import ScrapyCommand
+ from scrapy.exceptions import UsageError
+-from scrapy.utils.template import render_templatefile, string_camelcase
++from scrapy.commands._render_template import render_templatefile
++from scrapy.utils.template import string_camelcase
+ 
+ if TYPE_CHECKING:
+     import argparse

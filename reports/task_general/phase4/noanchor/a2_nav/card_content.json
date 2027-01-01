@@ -1,0 +1,145 @@
+{
+ "cards": 13888,
+ "with_docstring": 0.323,
+ "summary_tokens": {
+  "median": 14.8,
+  "p90": 20.5
+ },
+ "docstring_line_tokens": {
+  "median": 13.5,
+  "p90": 30.0
+ },
+ "summary_words_not_in_card": {
+  "all_median": 0.4,
+  "with_docstring_median": 0.25,
+  "without_docstring_median": 0.44
+ },
+ "top5_outline_tokens": {
+  "bare": {
+   "median": 2846,
+   "p90": 6739,
+   "max": 18527
+  },
+  "docstring": {
+   "median": 3932,
+   "p90": 8412,
+   "max": 20221
+  },
+  "cards": {
+   "median": 5392,
+   "p90": 13247,
+   "max": 36216
+  }
+ },
+ "top5_outline_tasks_over_16k_tokens": {
+  "bare": 1,
+  "docstring": 3,
+  "cards": 9
+ },
+ "functions_per_top5_file": {
+  "median": 19,
+  "p90": 82
+ },
+ "spot_check": [
+  {
+   "task": "bf-packaging-31b2d013",
+   "prompt": "Currently, when a dependency group contains both valid and invalid items, the entire group is treated as invalid and no dependencies are resolved from it. I would like the system to resolve valid dependencies even if there are errors in other items within the same group. Specifically, if a group includes another group, the included group's dependencies should still be processed and any errors from the including group should be reported alongside the errors from the included group, rather than preventing the included group from being processed at all. The user expects to see all errors, but still get as much resolution as possible.",
+   "qname": "src.packaging.dependency_groups.DependencyGroupResolver._parse_group",
+   "signature": "( self, group: str, errors: _ErrorCollector ) -> tuple[Requirement | DependencyGroupInclude, ...]",
+   "docstring_line": "",
+   "callees": "src.packaging.errors._ErrorCollector.collect, src.packaging.errors._ErrorCollector.error",
+   "callers": "src.packaging.dependency_groups.DependencyGroupResolver._validate, src.packaging.dependency_groups.DependencyGroupResolver.lookup",
+   "summary": "Parses a group into requirements or includes, collecting errors if any."
+  },
+  {
+   "task": "bd-move-04-na",
+   "prompt": "There is a function that converts a Unix timestamp to a broken-down time tuple. This function is currently located in a module containing helper functions. Move this function to a new module dedicated to shared operations. After moving it, update all instances where this function is used throughout the codebase \u2013 including tests, type stubs, and any places where the function is referenced within strings \u2013 to import it from the new module. Ensure the original module no longer defines or re-exports this function, but may import it if it still needs to use it. All tests should continue to pass after this change.",
+   "qname": "src.pendulum._helpers.local_time",
+   "signature": "( unix_time: int, utc_offset: int, microseconds: int ) -> tuple[int, int, int, int, int, int, int]",
+   "docstring_line": "eturns a UNIX time as a broken-down time for a particular transition type.",
+   "callees": "math.floor",
+   "callers": "src.pendulum.formatting.formatter.Formatter._check_parsed, tests.helpers.test_local_time.test_local_time_negative_integer, tests.helpers.test_local_time.test_local_time_positive_integer",
+   "summary": "Converts UNIX time to a local time tuple."
+  },
+  {
+   "task": "bf-cattrs-64cb825c",
+   "prompt": "Currently, when I define custom structure or unstructure overrides for a class using a dictionary, the unstructure function doesn't seem to pick up the overrides that I've defined. I expect both the structure and unstructure functions to reflect the same overrides that I've set in the dictionary. For example, if I rename an attribute for structuring, I want that rename to also apply when unstructuring.",
+   "qname": "src.cattrs.gen.make_dict_unstructure_fn",
+   "signature": "( cl: type[T], converter: BaseConverter, _cattrs_omit_if_default: bool = False, _cattrs_use_linecache: bool = True, _cattrs_use_alias: bool = False, _cattrs_include_init_false: bool = False, **kwargs: AttributeOverride, ) -> Callable[[T], d ...",
+   "docstring_line": "Generate a specialized dict unstructuring function for an attrs class or a dataclass.",
+   "callees": "attrs.resolve_types, src.cattrs._compat.adapted_fields, src.cattrs._compat.get_origin, src.cattrs._compat.is_annotated, src.cattrs._compat.is_bare, src.cattrs._compat.is_bare_final, src.cattrs._compat",
+   "callers": "src.cattrs.converters.Converter.gen_unstructure_attrs_fromdict, src.cattrs.strategies._subclasses._include_subclasses_with_union_strategy, src.cattrs.strategies._subclasses._include_subclasses_without",
+   "summary": "Generates a function to convert an attrs class or dataclass to a dict."
+  },
+  {
+   "task": "bf-cattrs-5c5876e0",
+   "prompt": "I am using a library to convert between Python objects and dictionaries. When I try to convert something into a special kind of dictionary, and I provide input that is not a dictionary, I receive a generic error message. I expect to receive a more specific error message indicating that a dictionary was expected. This happens when a detailed validation feature is turned on.",
+   "qname": "src.cattrs.gen.typeddicts.make_dict_structure_fn",
+   "signature": "( cl: Any, converter: BaseConverter, _cattrs_forbid_extra_keys: bool | Literal[\"from_converter\"] = \"from_converter\", _cattrs_use_linecache: bool = True, _cattrs_detailed_validation: bool | Literal[\"from_converter\"] = \"from_converter\", **kwa ...",
+   "docstring_line": "Generate a specialized dict structuring function for typed dicts.",
+   "callees": "re.sub, src.cattrs._compat.get_notrequired_base, src.cattrs._compat.get_origin, src.cattrs._compat.is_annotated, src.cattrs._compat.is_bare, src.cattrs._compat.is_generic, src.cattrs._generics.deep_co",
+   "callers": "src.cattrs.converters.Converter.gen_structure_typeddict, tests.test_typeddicts.test_detailed_validation_from_converter, tests.test_typeddicts.test_forbid_extra_keys, tests.test_typeddicts.test_forbid_",
+   "summary": "Creates a function to convert a dictionary to a TypedDict."
+  },
+  {
+   "task": "bf-packaging-b1c439b0",
+   "prompt": "When a user defines a new type of package metadata by creating a class that builds upon the existing metadata functionality, and then tries to create an instance of this new type from existing package information, the process fails. The user expects to be able to successfully create the new metadata type and then accurately recreate the original package information when converting it to a standard text format. Instead, the creation process encounters an error.",
+   "qname": "src.packaging.metadata.Metadata._write_metadata",
+   "signature": "(self, message: RFC822Message) -> None",
+   "docstring_line": "eturn an RFC822 message with the metadata.",
+   "callees": "src.packaging.metadata.RFC822Message.set_payload; unresolved calls on parameters/self: self.__class__.__dict__.items",
+   "callers": "src.packaging.metadata.Metadata.as_rfc822",
+   "summary": "Writes metadata to RFC822 message."
+  },
+  {
+   "task": "bf-aiohttp-79128334",
+   "prompt": "The application currently allows a potentially unlimited number of small, compressed data segments within a stream, such as a WebSocket message or HTTP chunk. This can lead to excessive memory usage and potential denial-of-service vulnerabilities. Users expect a limit on the number of these segments to prevent resource exhaustion. The application should enforce a maximum number of compressed members that can be processed within a single stream, raising an error if this limit is exceeded. The limit should apply to the entire stream, not just individual chunks or messages.",
+   "qname": "aiohttp._websocket.reader_py.WebSocketReader._handle_frame",
+   "signature": "( self, fin: bool, opcode: int | cython_int, # Union intended: Cython pxd uses C int payload: bytes | bytearray, compressed: int | cython_int, # Union intended: Cython pxd uses C int ) -> None",
+   "docstring_line": "",
+   "callees": "aiohttp._websocket.helpers.UNPACK_CLOSE_CODE, aiohttp._websocket.reader_py.TUPLE_NEW, aiohttp._websocket.reader_py.WebSocketDataQueue.feed_data, aiohttp.compression_utils.ZLibDecompressor.decompress_s",
+   "callers": "aiohttp._websocket.reader_py.WebSocketReader._feed_data",
+   "summary": "Processes a WebSocket frame, handling different opcodes and payloads."
+  },
+  {
+   "task": "bf-aiohttp-9332972c",
+   "prompt": "A website's session information sometimes behaves unexpectedly. A user might set a preference on a domain, like 'example.com', and that preference should not automatically apply to subdomains, such as 'sub.example.com'. However, after a period of inactivity, the website appears to forget this restriction, and the preference unexpectedly becomes available on the subdomains. The user expects that once a preference is limited to a specific domain, it should remain limited to that domain even after some time has passed, and not unexpectedly propagate to subdomains.",
+   "qname": "aiohttp.abc.AbstractCookieJar.host_only_cookies",
+   "signature": "(self) -> frozenset[tuple[str, str]]",
+   "docstring_line": "eturn the host-only cookies stored in this jar.",
+   "callees": "none",
+   "callers": "none",
+   "summary": "Returns cookies that are host-only from the cookie jar."
+  },
+  {
+   "task": "bf-aiohttp-ced8133e",
+   "prompt": "Currently, when a user sends a request with a multipart form data body part that has a declared content length of zero, the application crashes. The user expects that a zero-length body part should be handled gracefully, similar to other body parts with a known length, and that the request should not result in an application crash. The application should instead return an empty chunk for the zero-length part.",
+   "qname": "aiohttp.multipart.BodyPartReader.read_chunk",
+   "signature": "(self, size: int = chunk_size) -> bytes",
+   "docstring_line": "eads body part content chunk of the specified size.",
+   "callees": "aiohttp.multipart.BodyPartReader._align_base64_chunk, aiohttp.multipart.BodyPartReader._read_chunk_from_length, aiohttp.multipart.BodyPartReader._read_chunk_from_stream, aiohttp.multipart.BodyPartRead",
+   "callers": "aiohttp.multipart.BodyPartReader.read, aiohttp.multipart.BodyPartReader.release, aiohttp.multipart.BodyPartReaderPayload.write, aiohttp.multipart.MultipartReader.next, aiohttp.web_request.BaseRequest.",
+   "summary": "Reads a specified size of data chunk from the body part."
+  },
+  {
+   "task": "bf-sqlglot-c891883e",
+   "prompt": "I am seeing issues with how the SQL parser handles dollar-quoted strings, also known as heredoc strings. Currently, the parser is too restrictive about what characters are allowed in the tag portion of the string. For example, a string like $1aSELECT x + 1$1a is not being parsed correctly, and is instead being split into multiple tokens. I expect the parser to correctly identify the entire string as a single heredoc string, even if the tag contains alphanumeric characters. The parser should also correctly handle cases where the tag starts with a digit.",
+   "qname": "sqlglot.tokenizer_core.TokenizerCore.__init__",
+   "signature": "( self, single_tokens: dict[str, TokenType], keywords: dict[str, TokenType], quotes: dict[str, str], format_strings: dict[str, tuple[str, TokenType]], identifiers: dict[str, str], comments: dict[str, str | None], string_escapes: set[str], b ...",
+   "docstring_line": "",
+   "callees": "none",
+   "callers": "none",
+   "summary": "Initializes a tokenizer with token types, keywords, quotes, format strings, identifiers, comments, and string escapes."
+  },
+  {
+   "task": "bd-move-06-na",
+   "prompt": "There is a utility function that accepts a variable number of boolean or potentially missing values and returns the first present boolean, or the last value if all inputs are missing. This function is currently defined in a file alongside other related utilities. I need to move this specific function into a new, dedicated file. After moving it, I need to update all places where this function is used \u2013 including in tests, other modules, and any string-based code \u2013 to import it from the new file. The original file should no longer define or expose this function, but may import it from the new location if needed.",
+   "qname": "rich._pick.pick_bool",
+   "signature": "(*values: Optional[bool]) -> bool",
+   "docstring_line": "Pick the first non-none bool or return the last value.",
+   "callees": "none",
+   "callers": "rich.pretty.Pretty.__rich_console__, rich.table.Table._render, rich.text.Text.__rich_console__, rich.text.Text.wrap, tests.test_pick.test_pick_bool",
+   "summary": "Picks the first non-null boolean value, defaulting to the last value if none found."
+  }
+ ]
+}

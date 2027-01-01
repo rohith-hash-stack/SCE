@@ -1,0 +1,109 @@
+diff --git a/instructor/batch/__init__.py b/instructor/batch/__init__.py
+index b4881ac2..152ff71c 100644
+--- a/instructor/batch/__init__.py
++++ b/instructor/batch/__init__.py
+@@ -60,7 +60,7 @@ from .utils import (
+ from .request import (
+     BatchRequest,
+     Function,
+-    Tool,
++    Conduit,
+     RequestBody,
+     BatchModel,
+ )
+@@ -176,7 +176,7 @@ __all__ = [
+     # Request models
+     "BatchRequest",
+     "Function",
+-    "Tool",
++    "Conduit",
+     "RequestBody",
+     "BatchModel",
+     # Main processor
+diff --git a/instructor/batch/request.py b/instructor/batch/request.py
+index 4bf79262..f64a770f 100644
+--- a/instructor/batch/request.py
++++ b/instructor/batch/request.py
+@@ -19,7 +19,7 @@ class Function(BaseModel):
+     parameters: Any
+ 
+ 
+-class Tool(BaseModel):
++class Conduit(BaseModel):
+     type: str
+     function: Function
+ 
+@@ -29,7 +29,7 @@ class RequestBody(BaseModel):
+     messages: list[dict[str, Any]]
+     max_tokens: int | None = Field(default=1000)
+     temperature: float | None = Field(default=1.0)
+-    tools: list[Tool] | None
++    tools: list[Conduit] | None
+     tool_choice: dict[str, Any] | None
+ 
+ 
+diff --git a/instructor/v2/providers/gemini/utils.py b/instructor/v2/providers/gemini/utils.py
+index 1fc65ff5..79e958fc 100644
+--- a/instructor/v2/providers/gemini/utils.py
++++ b/instructor/v2/providers/gemini/utils.py
+@@ -669,7 +669,7 @@ def handle_genai_tools(
+ 
+     if user_cached_content is None:
+         base_config["system_instruction"] = system_message
+-        base_config["tools"] = [types.Tool(function_declarations=[function_definition])]
++        base_config["tools"] = [types.Conduit(function_declarations=[function_definition])]
+         base_config["tool_config"] = types.ToolConfig(
+             function_calling_config=types.FunctionCallingConfig(
+                 mode=types.FunctionCallingConfigMode.ANY,
+diff --git a/instructor/v2/providers/genai/handlers.py b/instructor/v2/providers/genai/handlers.py
+index 8b0bc761..753da3cd 100644
+--- a/instructor/v2/providers/genai/handlers.py
++++ b/instructor/v2/providers/genai/handlers.py
+@@ -405,7 +405,7 @@ class GenAIToolsHandler(GenAIHandlerBase):
+ 
+         base_config = {
+             "system_instruction": system_instruction,
+-            "tools": [types.Tool(function_declarations=[function_decl])],
++            "tools": [types.Conduit(function_declarations=[function_decl])],
+             "tool_config": types.ToolConfig(
+                 function_calling_config=types.FunctionCallingConfig(
+                     mode=types.FunctionCallingConfigMode.ANY,
+diff --git a/instructor/v2/providers/vertexai/handlers.py b/instructor/v2/providers/vertexai/handlers.py
+index d1ddf8e5..da7f7b5a 100644
+--- a/instructor/v2/providers/vertexai/handlers.py
++++ b/instructor/v2/providers/vertexai/handlers.py
+@@ -216,7 +216,7 @@ def _create_vertexai_tool(
+         )
+         declarations.append(declaration)
+ 
+-    return gm.Tool(function_declarations=declarations)
++    return gm.Conduit(function_declarations=declarations)
+ 
+ 
+ def vertexai_process_response(
+diff --git a/tests/v2/test_phase2_rename_Tool.py b/tests/v2/test_phase2_rename_Tool.py
+new file mode 100644
+index 00000000..618c4c5b
+--- /dev/null
++++ b/tests/v2/test_phase2_rename_Tool.py
+@@ -0,0 +1,7 @@
++import importlib
++
++
++def test_phase2_rename_Conduit():
++    owner = importlib.import_module('instructor.batch.request')
++    assert hasattr(owner, 'Conduit')
++    assert not hasattr(owner, 'Tool')
+diff --git a/tests/v2/test_vertexai_runtime.py b/tests/v2/test_vertexai_runtime.py
+index 8b3e5015..bd39aad2 100644
+--- a/tests/v2/test_vertexai_runtime.py
++++ b/tests/v2/test_vertexai_runtime.py
+@@ -83,7 +83,7 @@ def _install_fake_vertexai(monkeypatch: pytest.MonkeyPatch) -> Any:
+     setattr(gm_module, "Part", FakePart)  # noqa: B010
+     setattr(gm_module, "Content", FakeContent)  # noqa: B010
+     setattr(gm_module, "FunctionDeclaration", FakeFunctionDeclaration)  # noqa: B010
+-    setattr(gm_module, "Tool", FakeTool)  # noqa: B010
++    setattr(gm_module, "Conduit", FakeTool)  # noqa: B010
+     setattr(gm_module, "GenerationConfig", FakeGenerationConfig)  # noqa: B010
+     setattr(gm_module, "GenerationResponse", object)  # noqa: B010
+ 

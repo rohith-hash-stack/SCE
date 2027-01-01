@@ -1,0 +1,40 @@
+diff --git a/src/fastmcp/server/auth/authorization.py b/src/fastmcp/server/auth/authorization.py
+index ae9e64a5b1eb2d9aa973187f423936a8134732e6..45eb517c5dee66d1b32c3d20fb4103894b1bbe33 100644
+--- a/src/fastmcp/server/auth/authorization.py
++++ b/src/fastmcp/server/auth/authorization.py
+@@ -74,7 +74,7 @@ class AuthContext:
+ AuthCheck = Callable[[AuthContext], bool]
+ 
+ 
+-def require_auth(ctx: AuthContext) -> bool:
++def require_auth(*, ctx: AuthContext) -> bool:
+     """Require any valid authentication.
+ 
+     Returns True if the request has a valid token, False otherwise.
+@@ -173,7 +173,7 @@ def run_auth_checks(
+ 
+     for check in check_list:
+         try:
+-            if not check(ctx):
++            if not check(ctx=ctx):
+                 return False
+         except AuthorizationError:
+             # Let AuthorizationError propagate with its custom message
+diff --git a/tests/server/auth/test_authorization.py b/tests/server/auth/test_authorization.py
+index 6eaaede3212e52202672d4d9e8f8bdcfeb261fad..e68e5aaee3da9810ac4b31a312179ee2ba3db16c 100644
+--- a/tests/server/auth/test_authorization.py
++++ b/tests/server/auth/test_authorization.py
+@@ -50,11 +50,11 @@ def make_tool() -> Mock:
+ class TestRequireAuth:
+     def test_returns_true_with_token(self):
+         ctx = AuthContext(token=make_token(), component=make_tool())
+-        assert require_auth(ctx) is True
++        assert require_auth(ctx=ctx) is True
+ 
+     def test_returns_false_without_token(self):
+         ctx = AuthContext(token=None, component=make_tool())
+-        assert require_auth(ctx) is False
++        assert require_auth(ctx=ctx) is False
+ 
+ 
+ # =============================================================================

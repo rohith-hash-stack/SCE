@@ -1,0 +1,108 @@
+diff --git a/src/pendulum/utils/_helpers.py b/src/pendulum/utils/_helpers.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..1fbb93832ca606f7192685669875fad4aad3f963
+--- /dev/null
++++ b/src/pendulum/utils/_helpers.py
+@@ -0,0 +1,101 @@
++from __future__ import annotations
++
++from pendulum.constants import DAYS_PER_MONTHS
++
++
++def local_time(unix_time: int, utc_offset: int, microsecond: int = 0) -> tuple[int, int, int, int, int, int, int, int, int]:
++    """
++    Converts a Unix timestamp to a broken-down time tuple.
++
++    This function takes a Unix timestamp (seconds since epoch) and an UTC offset
++    (in seconds) and returns a tuple representing the local time.
++
++    The returned tuple contains the following elements:
++        - year
++        - month
++        - day
++        - hour
++        - minute
++        - second
++        - weekday
++        - day of year
++        - is dst
++
++    :param unix_time: Unix timestamp (seconds since epoch)
++    :param utc_offset: UTC offset in seconds
++    :param microsecond: Microseconds (default: 0)
++    :return: Broken-down time tuple
++    """
++    # Calculate the total offset in seconds
++    total_offset = utc_offset
++
++    # Calculate the local time
++    local_unix_time = unix_time + total_offset
++
++    # Calculate the year
++    year = 1970
++    while True:
++        days_in_year = 366 if is_leap(year) else 365
++        year_start = (year - 1970) * 365 + sum(is_leap(y) for y in range(1970, year))
++        year_end = year_start + days_in_year
++
++        if local_unix_time < year_start * 86400:
++            year -= 1
++            break
++
++        if local_unix_time < year_end * 86400:
++            break
++
++        year += 1
++
++    # Calculate the month and day
++    month = 1
++    day = 1
++    while month <= 12:
++        days_in_month = DAYS_PER_MONTHS[0][month]
++        if is_leap(year) and month == 2:
++            days_in_month += 1
++
++        month_start = sum(DAYS_PER_MONTHS[0][m] + (1 if (is_leap(year) and m == 2) else 0) for m in range(1, month))
++        month_end = month_start + days_in_month
++
++        if local_unix_time < month_start * 86400:
++            month -= 1
++            day = 1
++            break
++
++        if local_unix_time < month_end * 86400:
++            day += int((local_unix_time - month_start * 86400) / 86400)
++            break
++
++        month += 1
++
++    # Calculate the hour, minute, and second
++    day_start = (year - 1970) * 365 + sum(is_leap(y) for y in range(1970, year)) + sum(
++        DAYS_PER_MONTHS[0][m] + (1 if (is_leap(year) and m == 2) else 0) for m in range(1, month)
++    )
++    seconds_in_day = local_unix_time - day_start * 86400
++    hour = int(seconds_in_day / 3600)
++    minute = int((seconds_in_day % 3600) / 60)
++    second = int(seconds_in_day % 60)
++
++    # Calculate the weekday
++    weekday = (1970 + (year - 1970) * 365 + sum(is_leap(y) for y in range(1970, year)) + day_start) % 7
++
++    # Calculate the day of the year
++    day_of_year = day_start + day
++
++    # Determine if DST is in effect
++    is_dst = False
++
++    return year, month, day, hour, minute, second, weekday, day_of_year, is_dst
++
++
++def is_leap(year: int) -> bool:
++    """
++    Check if a year is a leap year.
++
++    :param year: Year to check
++    :return: True if the year is a leap year, False otherwise
++    """
++    return year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)
+\ No newline at end of file

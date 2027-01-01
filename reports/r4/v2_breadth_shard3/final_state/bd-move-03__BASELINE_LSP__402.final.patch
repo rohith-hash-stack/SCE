@@ -1,0 +1,71 @@
+diff --git a/src/pendulum/_helpers.py b/src/pendulum/_helpers.py
+index bb98962524acda8c8ca2f77752533187a87fe418..4d0a6c3ec3af3eb4e7d14c185007a80b01c0ec72 100644
+--- a/src/pendulum/_helpers.py
++++ b/src/pendulum/_helpers.py
+@@ -8,6 +8,7 @@ from typing import NamedTuple
+ from typing import cast
+ 
+ from pendulum.constants import DAY_OF_WEEK_TABLE
++from pendulum.helpers_week_day import week_day
+ from pendulum.constants import DAYS_PER_L_YEAR
+ from pendulum.constants import DAYS_PER_MONTHS
+ from pendulum.constants import DAYS_PER_N_YEAR
+@@ -63,21 +64,6 @@ def is_long_year(year: int) -> bool:
+     return p(year) % 7 == 4 or p(year - 1) % 7 == 3
+ 
+ 
+-def week_day(year: int, month: int, day: int) -> int:
+-    if month < 3:
+-        year -= 1
+-
+-    w = (
+-        year
+-        + year // 4
+-        - year // 100
+-        + year // 400
+-        + DAY_OF_WEEK_TABLE[month - 1]
+-        + day
+-    ) % 7
+-
+-    if not w:
+-        w = 7
+ 
+     return w
+ 
+diff --git a/src/pendulum/helpers.py b/src/pendulum/helpers.py
+index db42b31e86b897018e75f50207304c699d108ea2..39eb964a3ceac1cfb27a38ae7498b05caa3c5efd 100644
+--- a/src/pendulum/helpers.py
++++ b/src/pendulum/helpers.py
+@@ -50,7 +50,7 @@ except ImportError:
+     from pendulum._helpers import is_long_year
+     from pendulum._helpers import local_time
+     from pendulum._helpers import precise_diff  # type: ignore[assignment]
+-    from pendulum._helpers import week_day
++    from pendulum.helpers_week_day import week_day
+ 
+ difference_formatter: DifferenceFormatter
+ 
+diff --git a/src/pendulum/helpers_week_day.py b/src/pendulum/helpers_week_day.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..64e1d87a1099fab403fea5e57123fc96e2e00c5b
+--- /dev/null
++++ b/src/pendulum/helpers_week_day.py
+@@ -0,0 +1,17 @@
++from pendulum.constants import DAY_OF_WEEK_TABLE
++
++def week_day(year: int, month: int, day: int) -> int:
++    if month < 3:
++        year -= 1
++
++    w = (
++        year
++        + year // 4
++        - year // 100
++        + year // 400
++        + DAY_OF_WEEK_TABLE[month - 1]
++        + day
++    ) % 7
++
++    if not w:
++        w = 7
+\ No newline at end of file

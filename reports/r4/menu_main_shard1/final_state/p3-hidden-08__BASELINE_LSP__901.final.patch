@@ -1,0 +1,241 @@
+diff --git a/instructor/processing/__init__.py b/instructor/processing/__init__.py
+index 92376b56f7d2d16b63427edba5811ee016d7ccc1..5964c9f1af13eafe53151e79ef7610da69c58f8c 100644
+--- a/instructor/processing/__init__.py
++++ b/instructor/processing/__init__.py
+@@ -4,7 +4,7 @@ from .function_calls import ResponseSchema, response_schema, OpenAISchema, opena
+ from .multimodal import convert_messages
+ from .response import (
+     handle_response_model,
+-    process_response,
++    handle_response,
+     process_response_async,
+     handle_reask_kwargs,
+ )
+@@ -22,7 +22,7 @@ __all__ = [
+     "openai_schema",
+     "convert_messages",
+     "handle_response_model",
+-    "process_response",
++    "handle_response",
+     "process_response_async",
+     "handle_reask_kwargs",
+     "generate_openai_schema",
+diff --git a/instructor/processing/response.py b/instructor/processing/response.py
+index 351eebbef223fe75fc1c57beeca92e0d666e9857..50666152797fcd89144aa1acc121be862435f748 100644
+--- a/instructor/processing/response.py
++++ b/instructor/processing/response.py
+@@ -1,3 +1,8 @@
+ """Compatibility exports for v2-owned response processing."""
+ 
+ from instructor.v2.core.response import *  # noqa: F401, F403
++
++__all__ = [
++    "handle_response",
++    "process_response_async",
++]
+diff --git a/instructor/v2/core/function_calls.py b/instructor/v2/core/function_calls.py
+index c6177145c70458f6e281d2c6ca1bd647cac5f747..3e0474112029a6c7e362c2497dfb92c808fb8a48 100644
+--- a/instructor/v2/core/function_calls.py
++++ b/instructor/v2/core/function_calls.py
+@@ -226,7 +226,7 @@ class ResponseSchema(BaseModel):
+             strict=strict,
+             warning=(
+                 "ResponseSchema.parse_genai_structured_outputs is deprecated. "
+-                "Use process_response(..., provider=Provider.GENAI, mode=Mode.JSON)."
++                "Use handle_response(..., provider=Provider.GENAI, mode=Mode.JSON)."
+             ),
+         )
+ 
+@@ -246,7 +246,7 @@ class ResponseSchema(BaseModel):
+             strict=strict,
+             warning=(
+                 "ResponseSchema.parse_genai_tools is deprecated. "
+-                "Use process_response(..., provider=Provider.GENAI, mode=Mode.TOOLS)."
++                "Use handle_response(..., provider=Provider.GENAI, mode=Mode.TOOLS)."
+             ),
+         )
+ 
+@@ -266,7 +266,7 @@ class ResponseSchema(BaseModel):
+             strict=strict,
+             warning=(
+                 "ResponseSchema.parse_cohere_json_schema is deprecated. "
+-                "Use process_response(..., provider=Provider.COHERE, mode=Mode.JSON_SCHEMA)."
++                "Use handle_response(..., provider=Provider.COHERE, mode=Mode.JSON_SCHEMA)."
+             ),
+         )
+ 
+@@ -286,7 +286,7 @@ class ResponseSchema(BaseModel):
+             strict=strict,
+             warning=(
+                 "ResponseSchema.parse_anthropic_tools is deprecated. "
+-                "Use process_response(..., provider=Provider.ANTHROPIC, mode=Mode.TOOLS) "
++                "Use handle_response(..., provider=Provider.ANTHROPIC, mode=Mode.TOOLS) "
+                 "or ResponseSchema.from_response with core modes."
+             ),
+         )
+@@ -307,7 +307,7 @@ class ResponseSchema(BaseModel):
+             strict=strict,
+             warning=(
+                 "ResponseSchema.parse_anthropic_json is deprecated. "
+-                "Use process_response(..., provider=Provider.ANTHROPIC, mode=Mode.JSON) "
++                "Use handle_response(..., provider=Provider.ANTHROPIC, mode=Mode.JSON) "
+                 "or ResponseSchema.from_response with core modes."
+             ),
+         )
+@@ -328,7 +328,7 @@ class ResponseSchema(BaseModel):
+             strict=strict,
+             warning=(
+                 "ResponseSchema.parse_bedrock_json is deprecated. "
+-                "Use process_response(..., provider=Provider.BEDROCK, mode=Mode.MD_JSON)."
++                "Use handle_response(..., provider=Provider.BEDROCK, mode=Mode.MD_JSON)."
+             ),
+         )
+ 
+@@ -348,7 +348,7 @@ class ResponseSchema(BaseModel):
+             strict=strict,
+             warning=(
+                 "ResponseSchema.parse_bedrock_tools is deprecated. "
+-                "Use process_response(..., provider=Provider.BEDROCK, mode=Mode.TOOLS)."
++                "Use handle_response(..., provider=Provider.BEDROCK, mode=Mode.TOOLS)."
+             ),
+         )
+ 
+@@ -368,7 +368,7 @@ class ResponseSchema(BaseModel):
+             strict=strict,
+             warning=(
+                 "ResponseSchema.parse_gemini_json is deprecated. "
+-                "Use process_response(..., provider=Provider.GEMINI, mode=Mode.MD_JSON)."
++                "Use handle_response(..., provider=Provider.GEMINI, mode=Mode.MD_JSON)."
+             ),
+         )
+ 
+@@ -388,7 +388,7 @@ class ResponseSchema(BaseModel):
+             strict=strict,
+             warning=(
+                 "ResponseSchema.parse_gemini_tools is deprecated. "
+-                "Use process_response(..., provider=Provider.GEMINI, mode=Mode.TOOLS)."
++                "Use handle_response(..., provider=Provider.GEMINI, mode=Mode.TOOLS)."
+             ),
+         )
+ 
+@@ -407,7 +407,7 @@ class ResponseSchema(BaseModel):
+             strict=False,
+             warning=(
+                 "ResponseSchema.parse_vertexai_tools is deprecated. "
+-                "Use process_response(..., provider=Provider.VERTEXAI, mode=Mode.TOOLS)."
++                "Use handle_response(..., provider=Provider.VERTEXAI, mode=Mode.TOOLS)."
+             ),
+         )
+ 
+@@ -427,7 +427,7 @@ class ResponseSchema(BaseModel):
+             strict=strict,
+             warning=(
+                 "ResponseSchema.parse_vertexai_json is deprecated. "
+-                "Use process_response(..., provider=Provider.VERTEXAI, mode=Mode.MD_JSON)."
++                "Use handle_response(..., provider=Provider.VERTEXAI, mode=Mode.MD_JSON)."
+             ),
+         )
+ 
+@@ -447,7 +447,7 @@ class ResponseSchema(BaseModel):
+             strict=strict,
+             warning=(
+                 "ResponseSchema.parse_cohere_tools is deprecated. "
+-                "Use process_response(..., provider=Provider.COHERE, mode=Mode.TOOLS)."
++                "Use handle_response(..., provider=Provider.COHERE, mode=Mode.TOOLS)."
+             ),
+         )
+ 
+@@ -467,7 +467,7 @@ class ResponseSchema(BaseModel):
+             strict=strict,
+             warning=(
+                 "ResponseSchema.parse_writer_tools is deprecated. "
+-                "Use process_response(..., provider=Provider.WRITER, mode=Mode.TOOLS)."
++                "Use handle_response(..., provider=Provider.WRITER, mode=Mode.TOOLS)."
+             ),
+         )
+ 
+@@ -487,7 +487,7 @@ class ResponseSchema(BaseModel):
+             strict=strict,
+             warning=(
+                 "ResponseSchema.parse_writer_json is deprecated. "
+-                "Use process_response(..., provider=Provider.WRITER, mode=Mode.MD_JSON)."
++                "Use handle_response(..., provider=Provider.WRITER, mode=Mode.MD_JSON)."
+             ),
+         )
+ 
+@@ -507,7 +507,7 @@ class ResponseSchema(BaseModel):
+             strict=strict,
+             warning=(
+                 "ResponseSchema.parse_functions is deprecated. "
+-                "Use process_response(..., mode=Mode.TOOLS) or ResponseSchema.from_response."
++                "Use handle_response(..., mode=Mode.TOOLS) or ResponseSchema.from_response."
+             ),
+         )
+ 
+@@ -527,7 +527,7 @@ class ResponseSchema(BaseModel):
+             strict=strict,
+             warning=(
+                 "ResponseSchema.parse_responses_tools is deprecated. "
+-                "Use process_response(..., mode=Mode.RESPONSES_TOOLS) or ResponseSchema.from_response."
++                "Use handle_response(..., mode=Mode.RESPONSES_TOOLS) or ResponseSchema.from_response."
+             ),
+         )
+ 
+@@ -547,7 +547,7 @@ class ResponseSchema(BaseModel):
+             strict=strict,
+             warning=(
+                 "ResponseSchema.parse_tools is deprecated. "
+-                "Use process_response(..., mode=Mode.TOOLS) or ResponseSchema.from_response."
++                "Use handle_response(..., mode=Mode.TOOLS) or ResponseSchema.from_response."
+             ),
+         )
+ 
+@@ -567,7 +567,7 @@ class ResponseSchema(BaseModel):
+             strict=strict,
+             warning=(
+                 "ResponseSchema.parse_mistral_structured_outputs is deprecated. "
+-                "Use process_response(..., provider=Provider.MISTRAL, mode=Mode.JSON_SCHEMA)."
++                "Use handle_response(..., provider=Provider.MISTRAL, mode=Mode.JSON_SCHEMA)."
+             ),
+         )
+ 
+@@ -587,7 +587,7 @@ class ResponseSchema(BaseModel):
+             strict=strict,
+             warning=(
+                 "ResponseSchema.parse_json is deprecated. "
+-                "Use process_response(..., mode=Mode.JSON) or ResponseSchema.from_response."
++                "Use handle_response(..., mode=Mode.JSON) or ResponseSchema.from_response."
+             ),
+         )
+ 
+diff --git a/instructor/v2/core/response.py b/instructor/v2/core/response.py
+index 9c12b658b846ed72464f0d8e2b876bdb76fc34b2..02b11bc35aef54a1b1fc8cd7350962a90845b2b8 100644
+--- a/instructor/v2/core/response.py
++++ b/instructor/v2/core/response.py
+@@ -15,7 +15,7 @@ Key Components:
+ 
+ Example:
+     ```python
+-    from instructor.v2.core.response import process_response
++    from instructor.v2.core.response import handle_response
+     from instructor.v2.core.mode import Mode
+     from pydantic import BaseModel
+ 
+@@ -24,7 +24,7 @@ Example:
+         age: int
+ 
+     # Process an OpenAI response
+-    processed = process_response(
++    processed = handle_response(
+         response=openai_response,
+         response_model=User,
+         mode=Mode.TOOLS,
+@@ -252,7 +252,7 @@ async def process_response_async(
+     return _finalize_response(model, response_model, response)
+ 
+ 
+-def process_response(
++def handle_response(
+     response: T_Model,
+     *,
+     response_model: type[ResponseSchema | BaseModel] | None = None,

@@ -1,0 +1,13 @@
+diff --git a/litestar/plugins/pydantic/utils.py b/litestar/plugins/pydantic/utils.py
+index 9521481d56f6ed42e1802377b269f71d57ebd89b..d43ca2a3fbac3a318d809d8ae23cc00c605bc014 100644
+--- a/litestar/plugins/pydantic/utils.py
++++ b/litestar/plugins/pydantic/utils.py
+@@ -250,7 +250,7 @@ def get_model_info(
+     # if there's a default factory, we wrap the field in 'NotRequired', to signal
+     # that it is not required
+     model_annotations = {
+-        k: NotRequired[field_info.annotation] if field_info.default_factory else field_info.annotation  # type: ignore[union-attr]
++        k: NotRequired[field_info.annotation] if field_info.default_factory or field_info.default is not None else field_info.annotation  # type: ignore[union-attr]
+         for k, field_info in model_fields.items()
+     }
+ 

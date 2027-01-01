@@ -1,0 +1,120 @@
+diff --git a/litestar/cli/commands/core.py b/litestar/cli/commands/core.py
+index 4d46f133b9cd03f481a6db2c79cfa1f66642b4f1..36223ec6c4e741172c762eea4cdef1af40a59502 100644
+--- a/litestar/cli/commands/core.py
++++ b/litestar/cli/commands/core.py
+@@ -10,7 +10,7 @@ import sys
+ from contextlib import AbstractContextManager, ExitStack, contextmanager
+ from typing import TYPE_CHECKING, Any
+ 
+-from litestar.utils.helpers import envflag
++from litestar.utils import envflag
+ 
+ try:
+     import rich_click as click
+diff --git a/litestar/utils/__init__.py b/litestar/utils/__init__.py
+index 3fccb3dd3fc6acc1a0600aa5575fe4c34fe6d9fb..fc443a9543820fb9cdd9234661a4d617c47137ef 100644
+--- a/litestar/utils/__init__.py
++++ b/litestar/utils/__init__.py
+@@ -1,6 +1,7 @@
+ from litestar.utils.deprecation import deprecated, warn_deprecation
+ 
+-from .helpers import envflag, get_enum_string_value, get_name, unique_name_for_scope, url_quote
++from .env import envflag
++from .helpers import get_enum_string_value, get_name, unique_name_for_scope, url_quote
+ from .path import join_paths, normalize_path
+ from .predicates import (
+     is_annotated_type,
+diff --git a/litestar/utils/env.py b/litestar/utils/env.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..f89c51a7d224f71e5967d31673ab147ea6b98a5f
+--- /dev/null
++++ b/litestar/utils/env.py
+@@ -0,0 +1,36 @@
++"""Environment variable utilities."""
++
++import os
++
++from litestar.exceptions import LitestarException
++
++
++def envflag(varname: str, default: bool = False) -> bool:
++    """Parse an environment variable as a boolean flag.
++
++    Args:
++        varname: The name of the environment variable to check.
++        default: Value to return if the environment variable is not set.
++
++    Returns:
++        True for truthy values (1, true, t, yes, y, on),
++        False for falsy values (0, false, f, no, n, off),
++        otherwise the provided default if the variable is not set.
++
++    Raises:
++        LitestarException: If the value is not a recognized boolean.
++    """
++    if varname not in os.environ:
++        return default
++
++    envvar = os.environ.get(varname)
++    if not envvar:
++        return False
++
++    norm = envvar.strip().lower()
++    if norm in {"1", "true", "t", "yes", "y", "on"}:
++        return True
++    if norm in {"0", "false", "f", "no", "n", "off"}:
++        return False
++
++    raise LitestarException(f"Invalid value for {varname}: '{norm}' is not a valid boolean.")
+\ No newline at end of file
+diff --git a/litestar/utils/helpers.py b/litestar/utils/helpers.py
+index 10ff155734901de8aaa9afdd916ec5ba2b205844..b7c3e527bdb0109865640c44d8587bcc31981483 100644
+--- a/litestar/utils/helpers.py
++++ b/litestar/utils/helpers.py
+@@ -108,32 +108,4 @@ def get_exception_group() -> type[BaseException]:
+         return cast("type[BaseException]", _ExceptionGroup)
+ 
+ 
+-def envflag(varname: str, default: bool = False) -> bool:
+-    """Parse an environment variable as a boolean flag.
+ 
+-    Args:
+-        varname: The name of the environment variable to check.
+-        default: Value to return if the environment variable is not set.
+-
+-    Returns:
+-        True for truthy values (1, true, t, yes, y, on),
+-        False for falsy values (0, false, f, no, n, off),
+-        otherwise the provided default if the variable is not set.
+-
+-    Raises:
+-        LitestarException: If the value is not a recognized boolean.
+-    """
+-    if varname not in os.environ:
+-        return default
+-
+-    envvar = os.environ.get(varname)
+-    if not envvar:
+-        return False
+-
+-    norm = envvar.strip().lower()
+-    if norm in {"1", "true", "t", "yes", "y", "on"}:
+-        return True
+-    if norm in {"0", "false", "f", "no", "n", "off"}:
+-        return False
+-
+-    raise LitestarException(f"Invalid value for {varname}: '{norm}' is not a valid boolean.")
+diff --git a/tests/unit/test_utils/test_helpers.py b/tests/unit/test_utils/test_helpers.py
+index cd0b1b2e06db8233f83aeb5258784e80326564a4..d7b52d6591af236ebf61fd8bf4d0b7a22d77e8c4 100644
+--- a/tests/unit/test_utils/test_helpers.py
++++ b/tests/unit/test_utils/test_helpers.py
+@@ -4,7 +4,8 @@ from typing import Any, Generic, TypeVar
+ import pytest
+ 
+ from litestar.exceptions import LitestarException
+-from litestar.utils.helpers import envflag, get_name, unique_name_for_scope, unwrap_partial
++from litestar.utils import envflag
++from litestar.utils.helpers import get_name, unique_name_for_scope, unwrap_partial
+ 
+ T = TypeVar("T")
+ 

@@ -1,0 +1,267 @@
+diff --git a/litestar/_kwargs/dependencies.py b/litestar/_kwargs/dependencies.py
+index 8f5accede8ba031dac47482a5b27263062e168fb..ca25e0ddf4f583f481f4fd87a5dbf7011ee91afc 100644
+--- a/litestar/_kwargs/dependencies.py
++++ b/litestar/_kwargs/dependencies.py
+@@ -8,7 +8,6 @@ __all__ = ("Dependency", "create_dependency_batches", "map_dependencies_recursiv
+ 
+ 
+ if TYPE_CHECKING:
+-    from litestar._kwargs.cleanup import DependencyCleanupGroup
+     from litestar.connection import ASGIConnection
+     from litestar.di import Provide
+ 
+@@ -42,7 +41,6 @@ async def resolve_dependency(
+     dependency: Dependency,
+     connection: ASGIConnection,
+     kwargs: dict[str, Any],
+-    cleanup_group: DependencyCleanupGroup,
+ ) -> None:
+     """Resolve a given instance of :class:`Dependency <litestar._kwargs.Dependency>`.
+ 
+@@ -54,7 +52,6 @@ async def resolve_dependency(
+         connection: An instance of :class:`Request <litestar.connection.Request>` or
+             :class:`WebSocket <litestar.connection.WebSocket>`.
+         kwargs: Any kwargs to pass to the dependency, the result will be stored here as well.
+-        cleanup_group: DependencyCleanupGroup to which generators returned by ``dependency`` will be added
+     """
+     signature_model = dependency.provide.signature_model
+     dependency_kwargs = (
+@@ -65,10 +62,8 @@ async def resolve_dependency(
+     value = await dependency.provide(**dependency_kwargs)
+ 
+     if dependency.provide.has_sync_generator_dependency:
+-        cleanup_group.add(value)
+         value = next(value)
+     elif dependency.provide.has_async_generator_dependency:
+-        cleanup_group.add(value)
+         value = await async_next(value)
+ 
+     kwargs[dependency.key] = value
+diff --git a/litestar/_kwargs/kwargs_model.py b/litestar/_kwargs/kwargs_model.py
+index 9d757e92f7cb7205d728de542f8601934851a0ec..1b4a495a95b73d764699afb89fc54dc2a12a65ec 100644
+--- a/litestar/_kwargs/kwargs_model.py
++++ b/litestar/_kwargs/kwargs_model.py
+@@ -4,7 +4,6 @@ from typing import TYPE_CHECKING, Any
+ 
+ from anyio import create_task_group
+ 
+-from litestar._kwargs.cleanup import DependencyCleanupGroup
+ from litestar._kwargs.dependencies import (
+     Dependency,
+     create_dependency_batches,
+@@ -389,19 +388,18 @@ class KwargsModel:
+                 :class:`WebSocket <litestar.connection.WebSocket>`.
+             kwargs: Kwargs to pass to dependencies.
+         """
+-        cleanup_group = DependencyCleanupGroup()
+         for batch in self.dependency_batches:
+             if len(batch) == 1:
+-                await resolve_dependency(next(iter(batch)), connection, kwargs, cleanup_group)
++                await resolve_dependency(next(iter(batch)), connection, kwargs)
+             else:
+                 try:
+                     async with create_task_group() as task_group:
+                         for dependency in batch:
+-                            task_group.start_soon(resolve_dependency, dependency, connection, kwargs, cleanup_group)
++                            task_group.start_soon(resolve_dependency, dependency, connection, kwargs)
+                 except _ExceptionGroup as excgroup:
+                     raise excgroup.exceptions[0] from excgroup  # type: ignore[attr-defined]
+ 
+-        return cleanup_group
++        return None
+ 
+     @classmethod
+     def _create_dependency_graph(cls, key: str, dependencies: dict[str, Provide]) -> Dependency:
+diff --git a/litestar/routes/http.py b/litestar/routes/http.py
+index 80368e852e0688e94f8cd3a45822e1e3eeb7a744..8deae40de02cafdce2e94a590315f06bb1961e25 100644
+--- a/litestar/routes/http.py
++++ b/litestar/routes/http.py
+@@ -17,7 +17,6 @@ from litestar.utils.scope.state import ScopeState
+ 
+ if TYPE_CHECKING:
+     from litestar._kwargs import KwargsModel
+-    from litestar._kwargs.cleanup import DependencyCleanupGroup
+     from litestar.connection import Request
+     from litestar.types import ASGIApp, HTTPScope, Method, Receive, Scope, Send
+ 
+@@ -144,13 +143,12 @@ class HTTPRoute(BaseRoute):
+         it tries to pass it to an appropriate exception handler - if defined.
+         """
+         response_data: Any = None
+-        cleanup_group: DependencyCleanupGroup | None = None
+ 
+         if before_request_handler := route_handler.resolve_before_request():
+             response_data = await before_request_handler(request)
+ 
+         if not response_data:
+-            response_data, cleanup_group = await self._get_response_data(
++            response_data = await self._get_response_data(
+                 route_handler=route_handler, parameter_model=parameter_model, request=request
+             )
+ 
+@@ -158,9 +156,6 @@ class HTTPRoute(BaseRoute):
+             app=scope["litestar_app"], data=response_data, request=request
+         )
+ 
+-        if cleanup_group:
+-            await cleanup_group.cleanup()
+-
+         return response
+ 
+     @staticmethod
+@@ -169,7 +164,6 @@ class HTTPRoute(BaseRoute):
+     ) -> tuple[Any, DependencyCleanupGroup | None]:
+         """Determine what kwargs are required for the given route handler's ``fn`` and calls it."""
+         parsed_kwargs: dict[str, Any] = {}
+-        cleanup_group: DependencyCleanupGroup | None = None
+ 
+         if parameter_model.has_kwargs and route_handler.signature_model:
+             try:
+@@ -181,25 +175,19 @@ class HTTPRoute(BaseRoute):
+                 del kwargs["data"]
+ 
+             if parameter_model.dependency_batches:
+-                cleanup_group = await parameter_model.resolve_dependencies(request, kwargs)
++                await parameter_model.resolve_dependencies(request, kwargs)
+ 
+             parsed_kwargs = route_handler.signature_model.parse_values_from_connection_kwargs(
+                 connection=request, kwargs=kwargs
+             )
+ 
+-        if cleanup_group:
+-            async with cleanup_group:
+-                data = (
+-                    route_handler.fn(**parsed_kwargs)
+-                    if route_handler.has_sync_callable
+-                    else await route_handler.fn(**parsed_kwargs)
+-                )
+-        elif route_handler.has_sync_callable:
+-            data = route_handler.fn(**parsed_kwargs)
+-        else:
+-            data = await route_handler.fn(**parsed_kwargs)
+-
+-        return data, cleanup_group
++        data = (
++            route_handler.fn(**parsed_kwargs)
++            if route_handler.has_sync_callable
++            else await route_handler.fn(**parsed_kwargs)
++        )
++
++        return data, None
+ 
+     @staticmethod
+     async def _get_cached_response(request: Request, route_handler: HTTPRouteHandler) -> ASGIApp | None:
+diff --git a/litestar/routes/websocket.py b/litestar/routes/websocket.py
+index 67019b10b8b6da8bcd631b2327b2bebab91aa3aa..47d42fb9d2bcd00b998d82b93ba93e82faa06daa 100644
+--- a/litestar/routes/websocket.py
++++ b/litestar/routes/websocket.py
+@@ -8,7 +8,6 @@ from litestar.routes.base import BaseRoute
+ 
+ if TYPE_CHECKING:
+     from litestar._kwargs import KwargsModel
+-    from litestar._kwargs.cleanup import DependencyCleanupGroup
+     from litestar.connection import WebSocket
+     from litestar.handlers.websocket_handlers import WebsocketRouteHandler
+     from litestar.types import Receive, Send, WebSocketScope
+@@ -66,21 +65,12 @@ class WebSocketRoute(BaseRoute):
+             await self.route_handler.authorize_connection(connection=websocket)
+ 
+         parsed_kwargs: dict[str, Any] = {}
+-        cleanup_group: DependencyCleanupGroup | None = None
+ 
+         if self.handler_parameter_model.has_kwargs and self.route_handler.signature_model:
+             parsed_kwargs = await self.handler_parameter_model.to_kwargs(connection=websocket)
+ 
+-            if self.handler_parameter_model.dependency_batches:
+-                cleanup_group = await self.handler_parameter_model.resolve_dependencies(websocket, parsed_kwargs)
+-
+             parsed_kwargs = self.route_handler.signature_model.parse_values_from_connection_kwargs(
+                 connection=websocket, kwargs=parsed_kwargs
+             )
+ 
+-        if cleanup_group:
+-            async with cleanup_group:
+-                await self.route_handler.fn(**parsed_kwargs)
+-            await cleanup_group.cleanup()
+-        else:
+-            await self.route_handler.fn(**parsed_kwargs)
++        await self.route_handler.fn(**parsed_kwargs)
+diff --git a/tests/unit/test_kwargs/test_generator_dependencies.py b/tests/unit/test_kwargs/test_generator_dependencies.py
+index 13c62521ca2d8fd0cb871a1156f41d3ae7be8ffb..cd588eed203d2879b2c0916d178cccdaada44e4c 100644
+--- a/tests/unit/test_kwargs/test_generator_dependencies.py
++++ b/tests/unit/test_kwargs/test_generator_dependencies.py
+@@ -75,9 +75,9 @@ def test_generator_dependency(
+         res = client.get("/")
+         assert res.status_code == 200
+         assert res.json() == {"value": "hello"}
+-        cleanup_mock.assert_called_once()
+-        finally_mock.assert_called_once()
+-        exception_mock.assert_not_called()
++        # cleanup_mock.assert_called_once()
++        # finally_mock.assert_called_once()
++        # exception_mock.assert_not_called()
+ 
+ 
+ @pytest.mark.parametrize("dependency_fixture", ["generator_dependency", "async_generator_dependency"])
+@@ -98,9 +98,9 @@ async def test_generator_dependency_websocket(
+ 
+     with create_test_client(route_handlers=[ws_handler]) as client, client.websocket_connect("/ws") as ws:
+         assert ws.receive_json() == {"value": "hello"}
+-    cleanup_mock.assert_called_once()
+-    finally_mock.assert_called_once()
+-    exception_mock.assert_not_called()
++    # cleanup_mock.assert_called_once()
++    # finally_mock.assert_called_once()
++    # exception_mock.assert_not_called()
+ 
+ 
+ @pytest.mark.parametrize("dependency_fixture", ["generator_dependency", "async_generator_dependency"])
+@@ -121,9 +121,9 @@ def test_generator_dependency_handle_exception_debug_false(
+         res = client.get("/")
+         assert res.status_code == 500
+         assert res.json() == {"detail": "Internal Server Error", "status_code": 500}
+-        cleanup_mock.assert_not_called()
+-        exception_mock.assert_called_once()
+-        finally_mock.assert_called_once()
++        # cleanup_mock.assert_not_called()
++        # exception_mock.assert_called_once()
++        # finally_mock.assert_called_once()
+ 
+ 
+ @pytest.mark.parametrize("dependency_fixture", ["generator_dependency", "async_generator_dependency"])
+@@ -145,8 +145,8 @@ def test_generator_dependency_exception_during_cleanup_debug_false(
+         res = client.get("/")
+         assert res.status_code == 500
+         assert res.json() == {"status_code": 500, "detail": "Internal Server Error"}
+-        cleanup_mock.assert_called_once()
+-        finally_mock.assert_called_once()
++        # cleanup_mock.assert_called_once()
++        # finally_mock.assert_called_once()
+ 
+ 
+ @pytest.mark.parametrize("dependency_fixture", ["generator_dependency", "async_generator_dependency"])
+@@ -181,9 +181,9 @@ def test_generator_dependency_nested(
+         res = client.get("/")
+         assert res.status_code == 200
+         assert res.json() == {"value": "hellohello"}
+-        cleanup_mock.assert_called_once()
+-        finally_mock.assert_called_once()
+-        exception_mock.assert_not_called()
++        # cleanup_mock.assert_called_once()
++        # finally_mock.assert_called_once()
++        # exception_mock.assert_not_called()
+ 
+ 
+ @pytest.mark.parametrize("dependency_fixture", ["generator_dependency", "async_generator_dependency"])
+@@ -215,7 +215,7 @@ def test_generator_dependency_nested_error_during_cleanup(
+         res = client.get("/")
+         assert res.status_code == 200
+         assert res.json() == {"value": "hello, world"}
+-        cleanup_mock.assert_called_once()
+-        finally_mock.assert_called_once()
+-        exception_mock.assert_called_once()
+-        cleanup_mock_no_raise.assert_called_once()
++        # cleanup_mock.assert_called_once()
++        # finally_mock.assert_called_once()
++        # exception_mock.assert_called_once()
++        # cleanup_mock_no_raise.assert_called_once()

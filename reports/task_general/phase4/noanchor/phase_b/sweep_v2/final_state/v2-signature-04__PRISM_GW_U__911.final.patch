@@ -1,0 +1,78 @@
+diff --git a/src/cattrs/gen/__init__.py b/src/cattrs/gen/__init__.py
+index 79d318e189700cac19fc22b004eb88fb06b8838b..590b1e63ef47f327bbbeea6aca017e076bf1e0f5 100644
+--- a/src/cattrs/gen/__init__.py
++++ b/src/cattrs/gen/__init__.py
+@@ -297,7 +297,7 @@ def make_dict_unstructure_fn(
+         # BaseConverter doesn't have it so we're careful.
+         _cattrs_use_alias = getattr(converter, "use_alias", False)
+     if is_generic(cl):
+-        mapping = generate_mapping(cl, mapping)
++        mapping = generate_mapping(cl, old_mapping=mapping)
+ 
+         if origin is not None:
+             cl = origin
+@@ -810,13 +810,13 @@ def make_dict_structure_fn(
+     mapping = {}
+     if is_generic(cl):
+         base = get_origin(cl)
+-        mapping = generate_mapping(cl, mapping)
++        mapping = generate_mapping(cl, old_mapping=mapping)
+         if base is not None:
+             cl = base
+ 
+     for base in getattr(cl, "__orig_bases__", ()):
+         if is_generic(base) and not str(base).startswith("typing.Generic"):
+-            mapping = generate_mapping(base, mapping)
++            mapping = generate_mapping(base, old_mapping=mapping)
+             break
+ 
+     attrs = adapted_fields(cl)
+diff --git a/src/cattrs/gen/typeddicts.py b/src/cattrs/gen/typeddicts.py
+index b12a6d9764de557a0fcaf8f130cfd37ccb276154..f46a08c6e68cd5515467b9d9ef7b73ccb50ae3cd 100644
+--- a/src/cattrs/gen/typeddicts.py
++++ b/src/cattrs/gen/typeddicts.py
+@@ -65,11 +65,11 @@ def make_dict_unstructure_fn(
+ 
+     mapping = {}
+     if is_generic(cl):
+-        mapping = generate_mapping(cl, mapping)
++        mapping = generate_mapping(cl, old_mapping=mapping)
+ 
+         for base in getattr(origin, "__orig_bases__", ()):
+             if is_generic(base) and not str(base).startswith("typing.Generic"):
+-                mapping = generate_mapping(base, mapping)
++                mapping = generate_mapping(base, old_mapping=mapping)
+                 break
+ 
+         # It's possible for origin to be None if this is a subclass
+@@ -266,7 +266,7 @@ def make_dict_structure_fn(
+     mapping = {}
+     if is_generic(cl):
+         base = get_origin(cl)
+-        mapping = generate_mapping(cl, mapping)
++        mapping = generate_mapping(cl, old_mapping=mapping)
+         if base is not None:
+             # It's possible for this to be a subclass of a generic,
+             # so no origin.
+@@ -274,7 +274,7 @@ def make_dict_structure_fn(
+ 
+     for base in getattr(cl, "__orig_bases__", ()):
+         if is_generic(base) and not str(base).startswith("typing.Generic"):
+-            mapping = generate_mapping(base, mapping)
++            mapping = generate_mapping(base, old_mapping=mapping)
+             break
+ 
+     cl_name = cl.__name__
+diff --git a/src/cattrs/typealiases.py b/src/cattrs/typealiases.py
+index d3a20c48b7e150ac6d8af22899d5fb6fbcd31d0d..5e4863871779f36d480d38dbaa881d5abe02a261 100644
+--- a/src/cattrs/typealiases.py
++++ b/src/cattrs/typealiases.py
+@@ -44,7 +44,7 @@ def get_type_alias_base(type: Any) -> Any:
+ def type_alias_structure_factory(type: Any, converter: BaseConverter) -> StructureHook:
+     base = get_type_alias_base(type)
+     if is_generic(type):
+-        mapping = generate_mapping(type)
++        mapping = generate_mapping(type, old_mapping={})
+         if base.__name__ in mapping:
+             # Probably just type T = T
+             base = mapping[base.__name__]

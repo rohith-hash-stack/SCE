@@ -1,0 +1,115 @@
+diff --git a/sqlglot/generators/hive.py b/sqlglot/generators/hive.py
+index 97160125edf6dc391a8986e9f8c82f78a030fda4..825a6cce5734981361a4b2d43f7f8e7c252dfbf8 100644
+--- a/sqlglot/generators/hive.py
++++ b/sqlglot/generators/hive.py
+@@ -33,11 +33,11 @@ from sqlglot.dialects.dialect import (
+     property_sql,
+ )
+ from sqlglot.transforms import (
+-    remove_unique_constraints,
+     ctas_with_tmp_tables_to_create_tmp_view,
+     preprocess,
+     move_schema_columns_to_partitioned_by,
+ )
++from sqlglot.transforms_remove_unique_constraints import remove_unique_constraints
+ from sqlglot.generator import unsupported_args
+ from sqlglot.time import format_time
+ 
+diff --git a/sqlglot/generators/materialize.py b/sqlglot/generators/materialize.py
+index 9b2ad4f961ecc790523c473dfcf32607d21e52e5..42278b1ace7c23f8561c1bdd3b658198e9bc7219 100644
+--- a/sqlglot/generators/materialize.py
++++ b/sqlglot/generators/materialize.py
+@@ -5,10 +5,10 @@ from sqlglot.helper import seq_get
+ from sqlglot.generators.postgres import PostgresGenerator
+ 
+ from sqlglot.transforms import (
+-    remove_unique_constraints,
+     ctas_with_tmp_tables_to_create_tmp_view,
+     preprocess,
+ )
++from sqlglot.transforms_remove_unique_constraints import remove_unique_constraints
+ 
+ 
+ class MaterializeGenerator(PostgresGenerator):
+diff --git a/sqlglot/generators/spark.py b/sqlglot/generators/spark.py
+index 3cf98f7e2bf87c3fb8f560b04328248dff0c7f46..f55b61971e46d02f16882525a1b069203a3b81dd 100644
+--- a/sqlglot/generators/spark.py
++++ b/sqlglot/generators/spark.py
+@@ -14,10 +14,10 @@ from sqlglot.generators.spark2 import Spark2Generator, temporary_storage_provide
+ from sqlglot.helper import seq_get
+ from sqlglot.transforms import (
+     ctas_with_tmp_tables_to_create_tmp_view,
+-    remove_unique_constraints,
+     preprocess,
+     move_partitioned_by_to_schema_columns,
+ )
++from sqlglot.transforms_remove_unique_constraints import remove_unique_constraints
+ 
+ 
+ def _normalize_partition(e: exp.Expr) -> exp.Expr:
+diff --git a/sqlglot/generators/spark2.py b/sqlglot/generators/spark2.py
+index ceec4216ef2825e763b2322a941b3afe5be41446..dde7f89191f3b664d776abcc12470abf9af74a66 100644
+--- a/sqlglot/generators/spark2.py
++++ b/sqlglot/generators/spark2.py
+@@ -15,10 +15,10 @@ from sqlglot.dialects.dialect import (
+ from sqlglot.generators.hive import HIVE_DATE_FORMAT, HiveGenerator, HIVE_TS_OR_DS_EXPRESSIONS
+ from sqlglot.transforms import (
+     preprocess,
+-    remove_unique_constraints,
+     ctas_with_tmp_tables_to_create_tmp_view,
+     move_schema_columns_to_partitioned_by,
+ )
++from sqlglot.transforms_remove_unique_constraints import remove_unique_constraints
+ 
+ 
+ def _array_sort_sql(self: Spark2Generator, expression: exp.ArraySort) -> str:
+diff --git a/sqlglot/transforms.py b/sqlglot/transforms.py
+index 535c15435733597f10c966cfec73d2d3afbf8178..829f3a41d1a74abbb6fb9e0c196afcc8ab54af8c 100644
+--- a/sqlglot/transforms.py
++++ b/sqlglot/transforms.py
+@@ -812,14 +812,6 @@ def unqualify_pivot_fields(expression: exp.Expr) -> exp.Expr:
+     return expression
+ 
+ 
+-def remove_unique_constraints(expression: exp.Expr) -> exp.Expr:
+-    assert isinstance(expression, exp.Create)
+-    for constraint in expression.find_all(exp.UniqueColumnConstraint):
+-        parent = constraint.parent
+-        (parent if isinstance(parent, (exp.ColumnConstraint, exp.Constraint)) else constraint).pop()
+-
+-    return expression
+-
+ 
+ def ctas_with_tmp_tables_to_create_tmp_view(
+     expression: exp.Expr,
+diff --git a/sqlglot/transforms_remove_unique_constraints.py b/sqlglot/transforms_remove_unique_constraints.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..5d774539b7f07c2919cb0d38a72dc3910adb68ef
+--- /dev/null
++++ b/sqlglot/transforms_remove_unique_constraints.py
+@@ -0,0 +1,11 @@
++from sqlglot import exp
++
++
++def remove_unique_constraints(expression: exp.Expr) -> exp.Expr:
++    """Remove unique constraints from a CREATE statement."""
++    assert isinstance(expression, exp.Create)
++    for constraint in expression.find_all(exp.UniqueColumnConstraint):
++        parent = constraint.parent
++        (parent if isinstance(parent, (exp.ColumnConstraint, exp.Constraint)) else constraint).pop()
++
++    return expression
+diff --git a/tests/test_transforms.py b/tests/test_transforms.py
+index 67dca3777b71a26e1b8999c2c32c83d0debc6ae5..6f3c2e4623c719a2c865e5fade0c42da643dcebf 100644
+--- a/tests/test_transforms.py
++++ b/tests/test_transforms.py
+@@ -9,8 +9,8 @@ from sqlglot.transforms import (
+     eliminate_window_clause,
+     inherit_struct_field_names,
+     remove_precision_parameterized_types,
+-    remove_unique_constraints,
+ )
++from sqlglot.transforms_remove_unique_constraints import remove_unique_constraints
+ 
+ 
+ class TestTransforms(unittest.TestCase):

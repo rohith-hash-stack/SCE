@@ -1,0 +1,48 @@
+diff --git a/src/packaging/dependency_groups.py b/src/packaging/dependency_groups.py
+index ec8f2c49eac18617ee2f390a4e622281907351c5..78e5182da8d15991d2ea9c0e81dd39d4256113a3 100644
+--- a/src/packaging/dependency_groups.py
++++ b/src/packaging/dependency_groups.py
+@@ -128,7 +128,7 @@ class DependencyGroupResolver:
+         # a cache of completed resolutions to Requirement lists
+         self._resolve_cache: dict[str, tuple[Requirement, ...]] = {}
+ 
+-        errors.finalize("[dependency-groups] data was invalid")
++        errors.finalize(msg="[dependency-groups] data was invalid")
+ 
+     def lookup(self, group: str) -> tuple[Requirement | DependencyGroupInclude, ...]:
+         """
+diff --git a/src/packaging/errors.py b/src/packaging/errors.py
+index 912da38366447e5d212525c9a6270d4304670392..a577f4e16a77b1a041c092587d11b677f56feac4 100644
+--- a/src/packaging/errors.py
++++ b/src/packaging/errors.py
+@@ -56,7 +56,7 @@ class _ErrorCollector:
+ 
+     errors: list[Exception] = dataclasses.field(default_factory=list, init=False)
+ 
+-    def finalize(self, msg: str) -> None:
++    def finalize(self, *, msg: str) -> None:
+         """Raise a group exception if there are any errors."""
+         if self.errors:
+             raise ExceptionGroup(msg, self.errors)
+@@ -69,7 +69,7 @@ class _ErrorCollector:
+         Uncollected errors are raised normally.
+         """
+         yield self
+-        self.finalize(msg)
++        self.finalize(msg=msg)
+ 
+     @contextlib.contextmanager
+     def collect(self, *err_cls: type[Exception]) -> typing.Generator[None]:
+diff --git a/src/packaging/metadata.py b/src/packaging/metadata.py
+index b94c2a2ea7722b0c9dfefeda3d9d32cf70ff5bb8..f9efaf70ca0a619cc8736bf9e15710bcc0cd186c 100644
+--- a/src/packaging/metadata.py
++++ b/src/packaging/metadata.py
+@@ -881,7 +881,7 @@ class Metadata:
+                 except InvalidMetadata as exc:
+                     collector.error(exc)
+ 
+-            collector.finalize("invalid metadata")
++            collector.finalize(msg="invalid metadata")
+ 
+         return ins
+ 

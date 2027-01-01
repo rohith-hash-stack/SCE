@@ -1,0 +1,48 @@
+diff --git a/sqlglot/transforms.py b/sqlglot/transforms.py
+index 535c15435733597f10c966cfec73d2d3afbf8178..4a8a8f04229d02d179746affc9f29acdba96293c 100644
+--- a/sqlglot/transforms.py
++++ b/sqlglot/transforms.py
+@@ -812,13 +812,7 @@ def unqualify_pivot_fields(expression: exp.Expr) -> exp.Expr:
+     return expression
+ 
+ 
+-def remove_unique_constraints(expression: exp.Expr) -> exp.Expr:
+-    assert isinstance(expression, exp.Create)
+-    for constraint in expression.find_all(exp.UniqueColumnConstraint):
+-        parent = constraint.parent
+-        (parent if isinstance(parent, (exp.ColumnConstraint, exp.Constraint)) else constraint).pop()
+ 
+-    return expression
+ 
+ 
+ def ctas_with_tmp_tables_to_create_tmp_view(
+diff --git a/sqlglot/transforms/remove_unique.py b/sqlglot/transforms/remove_unique.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..47c572817076da5fa26cdcd4a994bf3b0e7419d3
+--- /dev/null
++++ b/sqlglot/transforms/remove_unique.py
+@@ -0,0 +1,23 @@
++"""
++Transforms for removing unique constraints from create table statements.
++"""
++
++from sqlglot import expressions as exp
++
++
++def remove_unique_constraints(expression: exp.Expr) -> exp.Expr:
++    """
++    Remove unique constraints from a CREATE TABLE statement.
++    
++    Args:
++        expression: The CREATE TABLE expression to transform.
++    
++    Returns:
++        The transformed expression with unique constraints removed.
++    """
++    assert isinstance(expression, exp.Create)
++    for constraint in expression.find_all(exp.UniqueColumnConstraint):
++        parent = constraint.parent
++        (parent if isinstance(parent, (exp.ColumnConstraint, exp.Constraint)) else constraint).pop()
++
++    return expression
+\ No newline at end of file

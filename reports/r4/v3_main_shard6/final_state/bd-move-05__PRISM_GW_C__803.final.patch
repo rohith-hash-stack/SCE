@@ -1,0 +1,122 @@
+diff --git a/rich/color.py b/rich/color.py
+index e2c23a6a91b833fd9bb20bd5238421a5c0f08df3..5f15d8bedc785f5668f1d3598a734059fcf761eb 100644
+--- a/rich/color.py
++++ b/rich/color.py
+@@ -577,18 +577,7 @@ def parse_rgb_hex(hex_color: str) -> ColorTriplet:
+     return color
+ 
+ 
+-def blend_rgb(
+-    color1: ColorTriplet, color2: ColorTriplet, cross_fade: float = 0.5
+-) -> ColorTriplet:
+-    """Blend one RGB color in to another."""
+-    r1, g1, b1 = color1
+-    r2, g2, b2 = color2
+-    new_color = ColorTriplet(
+-        int(r1 + (r2 - r1) * cross_fade),
+-        int(g1 + (g2 - g1) * cross_fade),
+-        int(b1 + (b2 - b1) * cross_fade),
+-    )
+-    return new_color
++
+ 
+ 
+ if __name__ == "__main__":  # pragma: no cover
+diff --git a/rich/color_blend_rgb.py b/rich/color_blend_rgb.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..bafd074d15761b4f88cedb8280b6eb537ec96cd8
+--- /dev/null
++++ b/rich/color_blend_rgb.py
+@@ -0,0 +1,17 @@
++from typing import Tuple
++
++from .color_triplet import ColorTriplet
++
++
++def blend_rgb(
++    color1: ColorTriplet, color2: ColorTriplet, cross_fade: float = 0.5
++) -> ColorTriplet:
++    """Blend one RGB color in to another."""
++    r1, g1, b1 = color1
++    r2, g2, b2 = color2
++    new_color = (
++        int(r1 + (r2 - r1) * cross_fade),
++        int(g1 + (g2 - g1) * cross_fade),
++        int(b1 + (b2 - b1) * cross_fade),
++    )
++    return ColorTriplet(new_color[0], new_color[1], new_color[2])
+\ No newline at end of file
+diff --git a/rich/console.py b/rich/console.py
+index 0bdce769874bb787aa204682f3780b46bede90a4..d2e544044d0d3490eb40d8194b9c27c995d01048 100644
+--- a/rich/console.py
++++ b/rich/console.py
+@@ -39,7 +39,8 @@ from ._export_format import CONSOLE_HTML_FORMAT, CONSOLE_SVG_FORMAT
+ from ._fileno import get_fileno
+ from ._log_render import FormatTimeCallable, LogRender
+ from .align import Align, AlignMethod
+-from .color import ColorSystem, blend_rgb
++from .color import ColorSystem
++from .color_blend_rgb import blend_rgb
+ from .control import Control
+ from .emoji import EmojiVariant
+ from .highlighter import NullHighlighter, ReprHighlighter
+diff --git a/rich/progress_bar.py b/rich/progress_bar.py
+index 41794f767877ad6330541c076801c8e76e324bbe..80e09eeae73e12432e1ed71b256f37d847473499 100644
+--- a/rich/progress_bar.py
++++ b/rich/progress_bar.py
+@@ -3,7 +3,8 @@ from functools import lru_cache
+ from time import monotonic
+ from typing import Iterable, List, Optional
+ 
+-from .color import Color, blend_rgb
++from .color import Color
++from .color_blend_rgb import blend_rgb
+ from .color_triplet import ColorTriplet
+ from .console import Console, ConsoleOptions, RenderResult
+ from .jupyter import JupyterMixin
+diff --git a/rich/style.py b/rich/style.py
+index 3806a8c4b98db5905b7aa9f177bbd2bec6db295d..85eff3b22bc5db5dd4c2d4640a9b1690a0d3623d 100644
+--- a/rich/style.py
++++ b/rich/style.py
+@@ -7,7 +7,8 @@ from random import getrandbits
+ from typing import Any, Dict, Iterable, List, Optional, Type, Union, cast
+ 
+ from . import errors
+-from .color import Color, ColorParseError, ColorSystem, blend_rgb
++from .color import Color, ColorParseError, ColorSystem
++from .color_blend_rgb import blend_rgb
+ from .repr import Result, rich_repr
+ from .terminal_theme import DEFAULT_TERMINAL_THEME, TerminalTheme
+ 
+diff --git a/rich/syntax.py b/rich/syntax.py
+index 8c8f8315e7ae570bd354d9ec75a6f2a141c0774b..25a667a86f64437cf9c3960e0edf53ae9e629ba5 100644
+--- a/rich/syntax.py
++++ b/rich/syntax.py
+@@ -47,7 +47,8 @@ from rich.padding import Padding, PaddingDimensions
+ 
+ from ._loop import loop_first
+ from .cells import cell_len
+-from .color import Color, blend_rgb
++from .color import Color
++from .color_blend_rgb import blend_rgb
+ from .jupyter import JupyterMixin
+ from .measure import Measurement
+ from .segment import Segment, Segments
+diff --git a/tests/test_color.py b/tests/test_color.py
+index 010d7974611bce301a7c39d686ac226559b82cdd..0114e42fac770b4e8dfba0aca63406d134dad181 100644
+--- a/tests/test_color.py
++++ b/tests/test_color.py
+@@ -1,5 +1,4 @@
+ from rich.color import (
+-    blend_rgb,
+     parse_rgb_hex,
+     Color,
+     ColorParseError,
+@@ -7,6 +6,7 @@ from rich.color import (
+     ColorType,
+     ColorTriplet,
+ )
++from rich.color_blend_rgb import blend_rgb
+ from rich.style import Style
+ from rich.text import Text, Span
+ 

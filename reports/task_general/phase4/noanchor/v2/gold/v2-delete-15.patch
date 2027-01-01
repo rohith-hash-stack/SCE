@@ -1,0 +1,309 @@
+diff --git a/pydantic/_internal/_decorators.py b/pydantic/_internal/_decorators.py
+index 334115c81..92880a49f 100644
+--- a/pydantic/_internal/_decorators.py
++++ b/pydantic/_internal/_decorators.py
+@@ -2,6 +2,7 @@
+ 
+ from __future__ import annotations as _annotations
+ 
++import types
+ from collections import deque
+ from collections.abc import Iterable
+ from dataclasses import dataclass, field
+@@ -10,7 +11,7 @@ from inspect import Parameter, Signature, isdatadescriptor, ismethoddescriptor,
+ from itertools import islice
+ from typing import TYPE_CHECKING, Any, Callable, ClassVar, Generic, Literal, TypeVar, Union
+ 
+-from pydantic_core import PydanticUndefined, core_schema
++from pydantic_core import PydanticUndefined, PydanticUndefinedType, core_schema
+ from typing_extensions import TypeAlias, is_typeddict
+ 
+ from ..errors import PydanticUserError
+@@ -754,37 +755,50 @@ def unwrap_wrapped_function(
+     return func
+ 
+ 
+-def get_function_return_type(
+-    func: Any,
+-    explicit_return_type: Any,
++_function_like = (
++    partial,
++    partialmethod,
++    types.FunctionType,
++    types.BuiltinFunctionType,
++    types.MethodType,
++    types.WrapperDescriptorType,
++    types.MethodWrapperType,
++    types.MemberDescriptorType,
++)
++
++
++def get_callable_return_type(
++    callable_obj: Any,
+     globalns: GlobalsNamespace | None = None,
+     localns: MappingNamespace | None = None,
+-) -> Any:
+-    """Get the function return type.
+-
+-    It gets the return type from the type annotation if `explicit_return_type` is `None`.
+-    Otherwise, it returns `explicit_return_type`.
++) -> Any | PydanticUndefinedType:
++    """Get the callable return type.
+ 
+     Args:
+-        func: The function to get its return type.
+-        explicit_return_type: The explicit return type.
++        callable_obj: The callable to analyze.
+         globalns: The globals namespace to use during type annotation evaluation.
+         localns: The locals namespace to use during type annotation evaluation.
+ 
+     Returns:
+         The function return type.
+     """
+-    if explicit_return_type is PydanticUndefined:
+-        # try to get it from the type annotation
+-        hints = get_function_type_hints(
+-            unwrap_wrapped_function(func),
+-            include_keys={'return'},
+-            globalns=globalns,
+-            localns=localns,
+-        )
+-        return hints.get('return', PydanticUndefined)
+-    else:
+-        return explicit_return_type
++    if isinstance(callable_obj, type):
++        # types are callables, and we assume the return type
++        # is the type itself (e.g. `int()` results in an instance of `int`).
++        return callable_obj
++
++    if not isinstance(callable_obj, _function_like):
++        call_func = getattr(type(callable_obj), '__call__', None)  # noqa: B004
++        if call_func is not None:
++            callable_obj = call_func
++
++    hints = get_function_type_hints(
++        unwrap_wrapped_function(callable_obj),
++        include_keys={'return'},
++        globalns=globalns,
++        localns=localns,
++    )
++    return hints.get('return', PydanticUndefined)
+ 
+ 
+ def count_positional_required_params(sig: Signature) -> int:
+diff --git a/pydantic/_internal/_generate_schema.py b/pydantic/_internal/_generate_schema.py
+index d9da4c706..7e44b4afc 100644
+--- a/pydantic/_internal/_generate_schema.py
++++ b/pydantic/_internal/_generate_schema.py
+@@ -2001,19 +2001,20 @@ class GenerateSchema:
+         d: Decorator[ComputedFieldInfo],
+         field_serializers: dict[str, Decorator[FieldSerializerDecoratorInfo]],
+     ) -> core_schema.ComputedField:
+-        try:
+-            # Do not pass in globals as the function could be defined in a different module.
+-            # Instead, let `get_function_return_type` infer the globals to use, but still pass
+-            # in locals that may contain a parent/rebuild namespace:
+-            return_type = _decorators.get_function_return_type(
+-                d.func, d.info.return_type, localns=self._types_namespace.locals
+-            )
+-        except NameError as e:
+-            raise PydanticUndefinedAnnotation.from_name_error(e) from e
++        if d.info.return_type is not PydanticUndefined:
++            return_type = d.info.return_type
++        else:
++            try:
++                # Do not pass in globals as the function could be defined in a different module.
++                # Instead, let `get_callable_return_type` infer the globals to use, but still pass
++                # in locals that may contain a parent/rebuild namespace:
++                return_type = _decorators.get_callable_return_type(d.func, localns=self._types_namespace.locals)
++            except NameError as e:
++                raise PydanticUndefinedAnnotation.from_name_error(e) from e
+         if return_type is PydanticUndefined:
+             raise PydanticUserError(
+                 'Computed field is missing return type annotation or specifying `return_type`'
+-                ' to the `@computed_field` decorator (e.g. `@computed_field(return_type=int|str)`)',
++                ' to the `@computed_field` decorator (e.g. `@computed_field(return_type=int | str)`)',
+                 code='model-field-missing-annotation',
+             )
+ 
+@@ -2219,15 +2220,18 @@ class GenerateSchema:
+             serializer = serializers[-1]
+             is_field_serializer, info_arg = inspect_field_serializer(serializer.func, serializer.info.mode)
+ 
+-            try:
+-                # Do not pass in globals as the function could be defined in a different module.
+-                # Instead, let `get_function_return_type` infer the globals to use, but still pass
+-                # in locals that may contain a parent/rebuild namespace:
+-                return_type = _decorators.get_function_return_type(
+-                    serializer.func, serializer.info.return_type, localns=self._types_namespace.locals
+-                )
+-            except NameError as e:
+-                raise PydanticUndefinedAnnotation.from_name_error(e) from e
++            if serializer.info.return_type is not PydanticUndefined:
++                return_type = serializer.info.return_type
++            else:
++                try:
++                    # Do not pass in globals as the function could be defined in a different module.
++                    # Instead, let `get_callable_return_type` infer the globals to use, but still pass
++                    # in locals that may contain a parent/rebuild namespace:
++                    return_type = _decorators.get_callable_return_type(
++                        serializer.func, localns=self._types_namespace.locals
++                    )
++                except NameError as e:
++                    raise PydanticUndefinedAnnotation.from_name_error(e) from e
+ 
+             if return_type is PydanticUndefined:
+                 return_schema = None
+@@ -2262,15 +2266,19 @@ class GenerateSchema:
+             serializer = list(serializers)[-1]
+             info_arg = inspect_model_serializer(serializer.func, serializer.info.mode)
+ 
+-            try:
+-                # Do not pass in globals as the function could be defined in a different module.
+-                # Instead, let `get_function_return_type` infer the globals to use, but still pass
+-                # in locals that may contain a parent/rebuild namespace:
+-                return_type = _decorators.get_function_return_type(
+-                    serializer.func, serializer.info.return_type, localns=self._types_namespace.locals
+-                )
+-            except NameError as e:
+-                raise PydanticUndefinedAnnotation.from_name_error(e) from e
++            if serializer.info.return_type is not PydanticUndefined:
++                return_type = serializer.info.return_type
++            else:
++                try:
++                    # Do not pass in globals as the function could be defined in a different module.
++                    # Instead, let `get_callable_return_type` infer the globals to use, but still pass
++                    # in locals that may contain a parent/rebuild namespace:
++                    return_type = _decorators.get_callable_return_type(
++                        serializer.func, localns=self._types_namespace.locals
++                    )
++                except NameError as e:
++                    raise PydanticUndefinedAnnotation.from_name_error(e) from e
++
+             if return_type is PydanticUndefined:
+                 return_schema = None
+             else:
+diff --git a/pydantic/_internal/_typing_extra.py b/pydantic/_internal/_typing_extra.py
+index 199db04ad..b7390fbd1 100644
+--- a/pydantic/_internal/_typing_extra.py
++++ b/pydantic/_internal/_typing_extra.py
+@@ -911,8 +911,6 @@ def get_function_type_hints(
+ 
+     This is similar to the `typing.get_type_hints` function, with a few differences:
+     - Support `functools.partial` by using the underlying `func` attribute.
+-    - If `function` happens to be a built-in type (e.g. `int`), assume it doesn't have annotations
+-      but specify the `return` key as being the actual type.
+     - Do not wrap type annotation of a parameter with `Optional` if it has a default value of `None`
+       (related bug: https://github.com/python/cpython/issues/90353, only fixed in 3.11+).
+     """
+@@ -922,13 +920,8 @@ def get_function_type_hints(
+         else:
+             annotations = function.__annotations__
+     except AttributeError:
+-        type_hints = get_type_hints(function)
+-        if isinstance(function, type):
+-            # `type[...]` is a callable, which returns an instance of itself.
+-            # At some point, we might even look into the return type of `__new__`
+-            # if it returns something else.
+-            type_hints.setdefault('return', function)
+-        return type_hints
++        # Some functions (e.g. builtins) don't have annotations:
++        return {}
+ 
+     if globalns is None:
+         globalns = get_module_ns_of(function)
+diff --git a/pydantic/functional_serializers.py b/pydantic/functional_serializers.py
+index 490579dab..4b065e49a 100644
+--- a/pydantic/functional_serializers.py
++++ b/pydantic/functional_serializers.py
+@@ -61,17 +61,20 @@ class PlainSerializer:
+             The Pydantic core schema.
+         """
+         schema = handler(source_type)
+-        try:
+-            # Do not pass in globals as the function could be defined in a different module.
+-            # Instead, let `get_function_return_type` infer the globals to use, but still pass
+-            # in locals that may contain a parent/rebuild namespace:
+-            return_type = _decorators.get_function_return_type(
+-                self.func,
+-                self.return_type,
+-                localns=handler._get_types_namespace().locals,
+-            )
+-        except NameError as e:
+-            raise PydanticUndefinedAnnotation.from_name_error(e) from e
++        if self.return_type is not PydanticUndefined:
++            return_type = self.return_type
++        else:
++            try:
++                # Do not pass in globals as the function could be defined in a different module.
++                # Instead, let `get_callable_return_type` infer the globals to use, but still pass
++                # in locals that may contain a parent/rebuild namespace:
++                return_type = _decorators.get_callable_return_type(
++                    self.func,
++                    localns=handler._get_types_namespace().locals,
++                )
++            except NameError as e:
++                raise PydanticUndefinedAnnotation.from_name_error(e) from e
++
+         return_schema = None if return_type is PydanticUndefined else handler.generate_schema(return_type)
+         schema['serialization'] = core_schema.plain_serializer_function_ser_schema(
+             function=self.func,
+@@ -161,18 +164,20 @@ class WrapSerializer:
+             The generated core schema of the class.
+         """
+         schema = handler(source_type)
+-        globalns, localns = handler._get_types_namespace()
+-        try:
+-            # Do not pass in globals as the function could be defined in a different module.
+-            # Instead, let `get_function_return_type` infer the globals to use, but still pass
+-            # in locals that may contain a parent/rebuild namespace:
+-            return_type = _decorators.get_function_return_type(
+-                self.func,
+-                self.return_type,
+-                localns=handler._get_types_namespace().locals,
+-            )
+-        except NameError as e:
+-            raise PydanticUndefinedAnnotation.from_name_error(e) from e
++        if self.return_type is not PydanticUndefined:
++            return_type = self.return_type
++        else:
++            try:
++                # Do not pass in globals as the function could be defined in a different module.
++                # Instead, let `get_callable_return_type` infer the globals to use, but still pass
++                # in locals that may contain a parent/rebuild namespace:
++                return_type = _decorators.get_callable_return_type(
++                    self.func,
++                    localns=handler._get_types_namespace().locals,
++                )
++            except NameError as e:
++                raise PydanticUndefinedAnnotation.from_name_error(e) from e
++
+         return_schema = None if return_type is PydanticUndefined else handler.generate_schema(return_type)
+         schema['serialization'] = core_schema.wrap_serializer_function_ser_schema(
+             function=self.func,
+diff --git a/tests/test_serialize.py b/tests/test_serialize.py
+index 9fb5573a9..2450111ea 100644
+--- a/tests/test_serialize.py
++++ b/tests/test_serialize.py
+@@ -1227,6 +1227,21 @@ def test_plain_serializer_with_std_type() -> None:
+     }
+ 
+ 
++def test_plain_serializer_dunder_call() -> None:
++    class Replacer:
++        def __init__(self, from_: str, to_: str) -> None:
++            self._from = from_
++            self._to = to_
++
++        def __call__(self, s: str) -> str:
++            return s.replace(self._from, self._to)
++
++    class MyModel(BaseModel):
++        x: Annotated[str, PlainSerializer(Replacer('__', '.'))]
++
++    assert MyModel(x='a__b').model_dump() == {'x': 'a.b'}
++
++
+ @pytest.mark.xfail(reason='Waiting for union serialization fixes via https://github.com/pydantic/pydantic/issues/9688.')
+ def smart_union_serialization() -> None:
+     """Initially reported via https://github.com/pydantic/pydantic/issues/9417, effectively a round tripping problem with type consistency."""

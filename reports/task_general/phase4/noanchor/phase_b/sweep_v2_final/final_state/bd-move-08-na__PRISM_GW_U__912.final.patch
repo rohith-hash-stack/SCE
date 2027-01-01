@@ -1,0 +1,164 @@
+diff --git a/sqlglot/expressions/constraints.py b/sqlglot/expressions/constraints.py
+index 984c3344bbfed177b6b9622410bf887ad73f6670..643c9c96a541b689e63782d20b9a1ae37dde37d9 100644
+--- a/sqlglot/expressions/constraints.py
++++ b/sqlglot/expressions/constraints.py
+@@ -168,15 +168,7 @@ class TitleColumnConstraint(Expression, ColumnConstraintKind):
+     pass
+ 
+ 
+-class UniqueColumnConstraint(Expression, ColumnConstraintKind):
+-    arg_types = {
+-        "this": False,
+-        "index_type": False,
+-        "on_conflict": False,
+-        "nulls": False,
+-        "options": False,
+-        "include": False,
+-    }
++
+ 
+ 
+ class UppercaseColumnConstraint(Expression, ColumnConstraintKind):
+diff --git a/sqlglot/expressions/unique_constraint.py b/sqlglot/expressions/unique_constraint.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..12a18a49a17231b473749c0c5c2057e4732ed694
+--- /dev/null
++++ b/sqlglot/expressions/unique_constraint.py
+@@ -0,0 +1,12 @@
++from sqlglot.expressions.core import ColumnConstraintKind, Expression
++
++
++class UniqueColumnConstraint(Expression, ColumnConstraintKind):
++    arg_types = {
++        "this": False,
++        "index_type": False,
++        "on_conflict": False,
++        "nulls": False,
++        "options": False,
++        "include": False,
++    }
+\ No newline at end of file
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 54877b43899d84b7ac9fd5bdacf71319c478c543..e31daa41a5a9e9dc8fad5469217dabd1f1a98184 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -1337,6 +1337,10 @@ class Generator:
+         return f"PRIMARY KEY{include}{options}"
+ 
+     def uniquecolumnconstraint_sql(self, expression: exp.UniqueColumnConstraint) -> str:
++        from sqlglot.expressions.unique_constraint import UniqueColumnConstraint
++
++        expression = UniqueColumnConstraint.from_arg_list(expression.arg_list)
++        return self.expression(expression)
+         this = self.sql(expression, "this")
+         this = f" {this}" if this else ""
+         index_type = expression.args.get("index_type")
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 2237d3dc4a1d613e54f7941cf9956c787aff41f3..45e6628a3a3ed1dda26558efa06682fcc1af54ff 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -8130,9 +8130,10 @@ class Parser:
+         return self._parse_id_var(any_token=False)
+ 
+     def _parse_unique(self) -> exp.UniqueColumnConstraint:
++        from sqlglot.expressions.unique_constraint import UniqueColumnConstraint
+         self._match_texts(("KEY", "INDEX"))
+         return self.expression(
+-            exp.UniqueColumnConstraint(
++            UniqueColumnConstraint(
+                 nulls=self._match_text_seq("NULLS", "NOT", "DISTINCT"),
+                 this=self._parse_schema(self._parse_unique_key()),
+                 index_type=self._match(TokenType.USING) and self._advance_any() and self._prev.text,
+diff --git a/sqlglot/parsers/mysql.py b/sqlglot/parsers/mysql.py
+index f948450a6065997d234edf04d026fae74ac6255d..000ab1fd654dfc6792282bbece8cfbfb1711e06b 100644
+--- a/sqlglot/parsers/mysql.py
++++ b/sqlglot/parsers/mysql.py
+@@ -552,18 +552,19 @@ class MySQLParser(parser.Parser):
+         return options
+ 
+     def _parse_unique(self) -> exp.UniqueColumnConstraint:
++        from sqlglot.expressions.unique_constraint import UniqueColumnConstraint
+         self._match_texts(("KEY", "INDEX"))
+         this = self._parse_unique_key()
+         index_type = self._parse_index_type()
+ 
+         # UNIQUE [INDEX | KEY] [index_name] [index_type] (key_part,...) [index_option] ...
+         if not self._match(TokenType.L_PAREN, advance=False):
+-            return self.expression(exp.UniqueColumnConstraint(this=this, index_type=index_type))
++            return self.expression(UniqueColumnConstraint(this=this, index_type=index_type))
+ 
+         expressions = self._parse_wrapped_csv(self._parse_index_key_part)
+ 
+         return self.expression(
+-            exp.UniqueColumnConstraint(
++            UniqueColumnConstraint(
+                 this=self.expression(exp.Schema(this=this, expressions=expressions)),
+                 index_type=index_type or self._parse_index_type(),
+                 options=self._parse_index_constraint_options(),
+diff --git a/sqlglot/parsers/postgres.py b/sqlglot/parsers/postgres.py
+index 7580942ce6a38c8e6d4251fcfb83fad6c9bd564c..363bfea08f8897bbf10bc8d4ab7fb254cfaf96d1 100644
+--- a/sqlglot/parsers/postgres.py
++++ b/sqlglot/parsers/postgres.py
+@@ -369,8 +369,9 @@ class PostgresParser(parser.Parser):
+         return self.expression(exp.Extract(this=part, expression=value))
+ 
+     def _parse_unique(self) -> exp.UniqueColumnConstraint:
++        from sqlglot.expressions.unique_constraint import UniqueColumnConstraint
+         return self.expression(
+-            exp.UniqueColumnConstraint(
++            UniqueColumnConstraint(
+                 nulls=self._match_text_seq("NULLS", "NOT", "DISTINCT"),
+                 this=self._parse_schema(),
+                 include=self._parse_index_params(),
+diff --git a/sqlglot/parsers/sqlite.py b/sqlglot/parsers/sqlite.py
+index 698476ca84e474e3a2b6470c8f4afbd1834f6c68..8de30989fcaf2eba95260c3497e05636d57bf7c4 100644
+--- a/sqlglot/parsers/sqlite.py
++++ b/sqlglot/parsers/sqlite.py
+@@ -215,10 +215,11 @@ class SQLiteParser(parser.Parser):
+         return this
+ 
+     def _parse_unique(self) -> exp.UniqueColumnConstraint:
++        from sqlglot.expressions.unique_constraint import UniqueColumnConstraint
+         # Do not consume more tokens if UNIQUE is used as a standalone constraint, e.g:
+         # CREATE TABLE foo (bar TEXT UNIQUE REFERENCES baz ...)
+         if self._curr.text.upper() in self.CONSTRAINT_PARSERS:
+-            return self.expression(exp.UniqueColumnConstraint())
++            return self.expression(UniqueColumnConstraint())
+ 
+         return super()._parse_unique()
+ 
+diff --git a/sqlglot/parsers/tsql.py b/sqlglot/parsers/tsql.py
+index 04bb681ebcd1fae6f9ac468b7fde6aa8dd92fd0e..7427b96591da83240d0e6fff40fa089a82b70780 100644
+--- a/sqlglot/parsers/tsql.py
++++ b/sqlglot/parsers/tsql.py
+@@ -842,12 +842,13 @@ class TSQLParser(parser.Parser):
+         return self.expression(exp.IfBlock(this=this, true=true, false=false))
+ 
+     def _parse_unique(self) -> exp.UniqueColumnConstraint:
++        from sqlglot.expressions.unique_constraint import UniqueColumnConstraint
+         if self._match_texts(("CLUSTERED", "NONCLUSTERED")):
+             this = self.CONSTRAINT_PARSERS[self._prev.text.upper()](self)
+         else:
+             this = self._parse_schema(self._parse_id_var(any_token=False))
+ 
+-        return self.expression(exp.UniqueColumnConstraint(this=this))
++        return self.expression(UniqueColumnConstraint(this=this))
+ 
+     def _parse_update(self) -> exp.Update:
+         expression = super()._parse_update()
+diff --git a/sqlglot/transforms.py b/sqlglot/transforms.py
+index 535c15435733597f10c966cfec73d2d3afbf8178..d271ebcbdd72de7290a96f13dcc4ee232a0fe0df 100644
+--- a/sqlglot/transforms.py
++++ b/sqlglot/transforms.py
+@@ -813,8 +813,10 @@ def unqualify_pivot_fields(expression: exp.Expr) -> exp.Expr:
+ 
+ 
+ def remove_unique_constraints(expression: exp.Expr) -> exp.Expr:
++    from sqlglot.expressions.unique_constraint import UniqueColumnConstraint
++
+     assert isinstance(expression, exp.Create)
+-    for constraint in expression.find_all(exp.UniqueColumnConstraint):
++    for constraint in expression.find_all(UniqueColumnConstraint):
+         parent = constraint.parent
+         (parent if isinstance(parent, (exp.ColumnConstraint, exp.Constraint)) else constraint).pop()
+ 

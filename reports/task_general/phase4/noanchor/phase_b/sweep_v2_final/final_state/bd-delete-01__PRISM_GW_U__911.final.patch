@@ -1,0 +1,141 @@
+diff --git a/pydantic/_internal/_core_utils.py b/pydantic/_internal/_core_utils.py
+index 24c2470fef08c118e26b9375c278a9c11e29e5a3..a2e96e1b5bb29feba57457e6dde8d62d5cf2e3b4 100644
+--- a/pydantic/_internal/_core_utils.py
++++ b/pydantic/_internal/_core_utils.py
+@@ -95,7 +95,7 @@ def get_type_ref(type_: Any, args_override: tuple[type[Any], ...] | None = None)
+             # wrap them in a ForwardRef at some point.
+             arg_ref = f'{arg}:str-{id(arg)}'
+         else:
+-            arg_ref = f'{_repr.display_as_type(arg)}:{id(arg)}'
++            arg_ref = f'{str(arg)}:{id(arg)}'
+         arg_refs.append(arg_ref)
+     if arg_refs:
+         type_ref = f'{type_ref}[{",".join(arg_refs)}]'
+diff --git a/pydantic/_internal/_generate_schema.py b/pydantic/_internal/_generate_schema.py
+index 815766b376537b9505de8aed4e94cc5b0d9cefeb..beeb5c9adc6cbccdcfd9d47c490cceae786c13e3 100644
+--- a/pydantic/_internal/_generate_schema.py
++++ b/pydantic/_internal/_generate_schema.py
+@@ -1781,7 +1781,7 @@ class GenerateSchema:
+             if _typing_extra.is_generic_alias(type_param):
+                 raise PydanticUserError(
+                     'Subscripting `type[]` with an already parametrized type is not supported. '
+-                    f'Instead of using type[{type_param!r}], use type[{_repr.display_as_type(get_origin(type_param))}].',
++                    f'Instead of using type[{type_param!r}], use type[{str(get_origin(type_param))}].',
+                     code=None,
+                 )
+             if not inspect.isclass(type_param):
+diff --git a/pydantic/_internal/_repr.py b/pydantic/_internal/_repr.py
+index 2f8166b09ec1477d754d6334cbbfdaa8f2359abf..ca8df0dcc806f076e6b982048afe736bdfd00e3b 100644
+--- a/pydantic/_internal/_repr.py
++++ b/pydantic/_internal/_repr.py
+@@ -87,36 +87,4 @@ class Representation:
+         return f'{self.__repr_name__()}({self.__repr_str__(", ")})'
+ 
+ 
+-def display_as_type(obj: Any) -> str:
+-    """Pretty representation of a type, should be as close as possible to the original type definition string.
+ 
+-    Takes some logic from `typing._type_repr`.
+-    """
+-    if isinstance(obj, (types.FunctionType, types.BuiltinFunctionType)):
+-        return obj.__name__
+-    elif obj is ...:
+-        return '...'
+-    elif isinstance(obj, Representation):
+-        return repr(obj)
+-    elif isinstance(obj, ForwardRef) or typing_objects.is_typealiastype(obj):
+-        return str(obj)
+-
+-    if not isinstance(obj, (_typing_extra.typing_base, _typing_extra.WithArgsTypes, type)):
+-        obj = obj.__class__
+-
+-    if is_union_origin(typing_extensions.get_origin(obj)):
+-        args = ', '.join(map(display_as_type, typing_extensions.get_args(obj)))
+-        return f'Union[{args}]'
+-    elif isinstance(obj, _typing_extra.WithArgsTypes):
+-        if typing_objects.is_literal(typing_extensions.get_origin(obj)):
+-            args = ', '.join(map(repr, typing_extensions.get_args(obj)))
+-        else:
+-            args = ', '.join(map(display_as_type, typing_extensions.get_args(obj)))
+-        try:
+-            return f'{obj.__qualname__}[{args}]'
+-        except AttributeError:
+-            return str(obj).replace('typing.', '').replace('typing_extensions.', '')  # handles TypeAliasType in 3.12
+-    elif isinstance(obj, type):
+-        return obj.__qualname__
+-    else:
+-        return repr(obj).replace('typing.', '').replace('typing_extensions.', '')
+diff --git a/pydantic/errors.py b/pydantic/errors.py
+index 7a846fdb28407356078fac671c4aae48b5185679..861b0dcf152ac6b51fa1925dbb0392aeac0f0391 100644
+--- a/pydantic/errors.py
++++ b/pydantic/errors.py
+@@ -174,7 +174,7 @@ class PydanticForbiddenQualifier(PydanticUserError):
+     def __init__(self, qualifier: Qualifier, annotation: Any) -> None:
+         super().__init__(
+             message=(
+-                f'The annotation {_repr.display_as_type(annotation)!r} contains the {self._qualifier_repr_map[qualifier]!r} '
++                f'The annotation {str(annotation)!r} contains the {self._qualifier_repr_map[qualifier]!r} '
+                 f'type qualifier, which is invalid in the context it is defined.'
+             ),
+             code=None,
+diff --git a/pydantic/fields.py b/pydantic/fields.py
+index 0706ad30be039c4e5dce2c21ddd0a770b79ae377..a20c0f19afee04f27ec9a01d93706a9cff53643f 100644
+--- a/pydantic/fields.py
++++ b/pydantic/fields.py
+@@ -839,7 +839,7 @@ class FieldInfo(_repr.Representation):
+         return copied  # pyright: ignore[reportReturnType]
+ 
+     def __repr_args__(self) -> ReprArgs:
+-        yield 'annotation', _repr.PlainRepr(_repr.display_as_type(self.annotation))
++        yield 'annotation', _repr.PlainRepr(str(self.annotation))
+         yield 'required', self.is_required()
+ 
+         for s in self.__slots__:
+@@ -868,7 +868,7 @@ class FieldInfo(_repr.Representation):
+             if s == 'default' and self.default is not PydanticUndefined:
+                 yield 'default', self.default
+             elif s == 'default_factory' and self.default_factory is not None:
+-                yield 'default_factory', _repr.PlainRepr(_repr.display_as_type(self.default_factory))
++                yield 'default_factory', _repr.PlainRepr(str(self.default_factory))
+             else:
+                 value = getattr(self, s)
+                 if value is not None and value is not PydanticUndefined:
+diff --git a/pydantic/main.py b/pydantic/main.py
+index c1eb9e05e99b3360fea029ae63809bf29688fc21..b4572d6c17bba51231a041fa7f204015c1fc3c09 100644
+--- a/pydantic/main.py
++++ b/pydantic/main.py
+@@ -662,7 +662,7 @@ class BaseModel(metaclass=_model_construction.ModelMetaclass):
+         # Any strings received should represent forward references, so we handle them specially below.
+         # If we eventually move toward wrapping them in a ForwardRef in __class_getitem__ in the future,
+         # we may be able to remove this special case.
+-        param_names = [param if isinstance(param, str) else _repr.display_as_type(param) for param in params]
++        param_names = [param if isinstance(param, str) else str(param) for param in params]
+         params_component = ', '.join(param_names)
+         return f'{cls.__name__}[{params_component}]'
+ 
+diff --git a/pydantic/type_adapter.py b/pydantic/type_adapter.py
+index 447ac34bc1b05819334d5b780fc7921138f3ac9a..42cd1e710148360dca6e1cf7333894884b458d5d 100644
+--- a/pydantic/type_adapter.py
++++ b/pydantic/type_adapter.py
+@@ -345,7 +345,7 @@ class TypeAdapter(Generic[T]):
+         return getattr(type_, '__pydantic_config__', None)
+ 
+     def __repr__(self) -> str:
+-        return f'TypeAdapter({_repr.display_as_type(self._type)})'
++        return f'TypeAdapter({str(self._type)})'
+ 
+     def rebuild(
+         self,
+diff --git a/tests/test_utils.py b/tests/test_utils.py
+index 3b8f2afefa18fe00d14292bfb291a6c0007f0bdc..eb4ace2e21696653570d5be9b7171dd5dc79b112 100644
+--- a/tests/test_utils.py
++++ b/tests/test_utils.py
+@@ -81,7 +81,7 @@ class LoggedVar(Generic[T]):
+     ],
+ )
+ def test_display_as_type(value, expected):
+-    assert _repr.display_as_type(value) == expected
++    assert str(value) == expected
+ 
+ 
+ def test_lenient_issubclass():

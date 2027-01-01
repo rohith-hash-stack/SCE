@@ -1,0 +1,45 @@
+diff --git a/instructor/v2/core/multimodal.py b/instructor/v2/core/multimodal.py
+index a350530b3891f5697964581a896a2efb9753c587..64fc1ba3d1d814275827dcbf3cdc8faa5c4a7314 100644
+--- a/instructor/v2/core/multimodal.py
++++ b/instructor/v2/core/multimodal.py
+@@ -827,6 +827,7 @@ def convert_messages(
+         ]
+     ],
+     mode: Mode,
++    *,
+     autodetect_images: bool = False,
+ ) -> list[dict[str, Any]]:
+     """Convert messages to the appropriate format based on the specified mode."""
+diff --git a/instructor/v2/providers/genai/handlers.py b/instructor/v2/providers/genai/handlers.py
+index 8b0bc761fbba638b1704d669086815a603e03032..550392cb22f5072fd72f4f27c8ff26f1bdae73d6 100644
+--- a/instructor/v2/providers/genai/handlers.py
++++ b/instructor/v2/providers/genai/handlers.py
+@@ -165,8 +165,8 @@ class GenAIHandlerBase(ModeHandler):
+             new_kwargs["generation_config"] = generation_config.copy()
+         return new_kwargs
+ 
+-    def _pop_autodetect_images(self, kwargs: dict[str, Any]) -> bool:
+-        return bool(kwargs.pop("autodetect_images", False))
++    def _pop_autodetect_images(self, kwargs: dict[str, Any], *, autodetect_images: bool) -> bool:
++        return autodetect_images
+ 
+     def _extract_system_instruction(self, kwargs: dict[str, Any]) -> str | None:
+         if "system" in kwargs and kwargs["system"] is not None:
+@@ -367,7 +367,7 @@ class GenAIToolsHandler(GenAIHandlerBase):
+         from google.genai import types
+ 
+         new_kwargs = self._clone_kwargs(kwargs)
+-        autodetect_images = self._pop_autodetect_images(new_kwargs)
++        autodetect_images = new_kwargs.pop("autodetect_images", False)
+         stream = bool(new_kwargs.get("stream", False))
+ 
+         prepared_model = prepare_response_model(response_model)
+@@ -449,7 +449,7 @@ class GenAIStructuredOutputsHandler(GenAIHandlerBase):
+         from google.genai import types
+ 
+         new_kwargs = self._clone_kwargs(kwargs)
+-        autodetect_images = self._pop_autodetect_images(new_kwargs)
++        autodetect_images = new_kwargs.pop("autodetect_images", False)
+         stream = bool(new_kwargs.get("stream", False))
+ 
+         prepared_model = prepare_response_model(response_model)

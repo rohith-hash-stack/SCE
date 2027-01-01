@@ -1,0 +1,249 @@
+diff --git a/src/marshmallow/validate.py b/src/marshmallow/validate.py
+index 0f6cf3b1abb7f63431ec352a7715ed984dd3f872..19fe75e64434a259a3e3ccc2228bb5181656fc97 100644
+--- a/src/marshmallow/validate.py
++++ b/src/marshmallow/validate.py
+@@ -557,46 +557,7 @@ class NoneOf(Validator):
+         return value
+ 
+ 
+-class OneOf(Validator):
+-    """Validator which succeeds if ``value`` is a member of ``choices``.
+ 
+-    :param choices: A sequence of valid values.
+-    :param labels: Optional sequence of labels to pair with the choices.
+-    :param error: Error message to raise in case of a validation error. Can be
+-        interpolated with `{input}`, `{choices}` and `{labels}`.
+-    """
+-
+-    default_message = "Must be one of: {choices}."
+-
+-    def __init__(
+-        self,
+-        choices: typing.Iterable,
+-        labels: typing.Iterable[str] | None = None,
+-        *,
+-        error: str | None = None,
+-    ):
+-        self.choices = choices
+-        self.choices_text = ", ".join(str(choice) for choice in self.choices)
+-        self.labels = labels if labels is not None else []
+-        self.labels_text = ", ".join(str(label) for label in self.labels)
+-        self.error: str = error or self.default_message
+-
+-    def _repr_args(self) -> str:
+-        return f"choices={self.choices!r}, labels={self.labels!r}"
+-
+-    def _format_error(self, value) -> str:
+-        return self.error.format(
+-            input=value, choices=self.choices_text, labels=self.labels_text
+-        )
+-
+-    def __call__(self, value: typing.Any) -> typing.Any:
+-        try:
+-            if value not in self.choices:
+-                raise ValidationError(self._format_error(value))
+-        except TypeError as error:
+-            raise ValidationError(self._format_error(value)) from error
+-
+-        return value
+ 
+     def options(
+         self,
+@@ -618,34 +579,7 @@ class OneOf(Validator):
+         return ((valuegetter(choice), label) for choice, label in pairs)
+ 
+ 
+-class ContainsOnly(OneOf):
+-    """Validator which succeeds if ``value`` is a sequence and each element
+-    in the sequence is also in the sequence passed as ``choices``. Empty input
+-    is considered valid.
+-
+-    :param choices: Same as :class:`OneOf`.
+-    :param labels: Same as :class:`OneOf`.
+-    :param error: Same as :class:`OneOf`.
+-
+-    .. versionchanged:: 3.0.0b2
+-        Duplicate values are considered valid.
+-    .. versionchanged:: 3.0.0b2
+-        Empty input is considered valid. Use `validate.Length(min=1) <marshmallow.validate.Length>`
+-        to validate against empty inputs.
+-    """
+-
+-    default_message = "One or more of the choices you made was not in: {choices}."
+ 
+-    def _format_error(self, value) -> str:
+-        value_text = ", ".join(str(val) for val in value)
+-        return super()._format_error(value_text)
+-
+-    def __call__(self, value: typing.Sequence[_T]) -> typing.Sequence[_T]:
+-        # We can't use set.issubset because does not handle unhashable types
+-        for val in value:
+-            if val not in self.choices:
+-                raise ValidationError(self._format_error(value))
+-        return value
+ 
+ 
+ class ContainsNoneOf(NoneOf):
+diff --git a/tests/base.py b/tests/base.py
+index 28efaeffc7db4d8462b1d67947c89a77df6ad907..b49fc8d03d08cd26a8888d94f69c451281c30a67 100644
+--- a/tests/base.py
++++ b/tests/base.py
+@@ -218,7 +218,7 @@ class UserSchema(Schema):
+     birthtime = fields.Time()
+     activation_date = fields.Date()
+     since_created = fields.TimeDelta()
+-    sex = fields.Str(validate=validate.OneOf(list(GenderEnum.__members__)))
++    
+     various_data = fields.Dict()
+ 
+     class Meta:
+diff --git a/tests/test_deserialization.py b/tests/test_deserialization.py
+index d840f6656f13b6c6d9c4001853670bc39a54bf6f..9c645d8e1cbd2d1ee30523a7930de831c1c2910e 100644
+--- a/tests/test_deserialization.py
++++ b/tests/test_deserialization.py
+@@ -1501,13 +1501,13 @@ class SimpleUserSchema(Schema):
+ 
+ class Validator(Schema):
+     email = fields.Email()
+-    colors = fields.Str(validate=validate.OneOf(["red", "blue"]))
++
+     age = fields.Integer(validate=validate.Range(min=0, min_inclusive=False))
+ 
+ 
+ class Validators(Schema):
+     email = fields.Email()
+-    colors = fields.Str(validate=validate.OneOf(["red", "blue"]))
++
+     age = fields.Integer(validate=[validate.Range(1, 99)])
+ 
+ 
+diff --git a/tests/test_validate.py b/tests/test_validate.py
+index fcda4e81639892ad4a2123c6db71f6f45a6bf764..f9a237a6c89ca126a21fd8e6e3c1f9eaaf18ac19 100644
+--- a/tests/test_validate.py
++++ b/tests/test_validate.py
+@@ -643,125 +643,18 @@ def test_noneof_repr():
+     ) == "<NoneOf(iterable=[1, 2, 3], error={!r})>".format("foo")
+ 
+ 
+-def test_oneof():
+-    assert validate.OneOf([1, 2, 3])(2) == 2
+-    assert validate.OneOf("abc")("b") == "b"
+-    assert validate.OneOf("")("") == ""
+-    assert validate.OneOf(dict(a=0, b=1))("a") == "a"
+-    assert validate.OneOf((1, 2, None))(None) is None
+ 
+-    with pytest.raises(ValidationError, match="Must be one of: 1, 2, 3."):
+-        validate.OneOf([1, 2, 3])(4)
+-    with pytest.raises(ValidationError):
+-        validate.OneOf("abc")("d")
+-    with pytest.raises(ValidationError):
+-        validate.OneOf((1, 2, 3))(None)
+-    with pytest.raises(ValidationError):
+-        validate.OneOf([])([])
+-    with pytest.raises(ValidationError):
+-        validate.OneOf(())(())
+-    with pytest.raises(ValidationError):
+-        validate.OneOf(dict(a=0, b=1))(0)
+-    with pytest.raises(ValidationError):
+-        validate.OneOf("123")(1)
+-
+-
+-def test_oneof_options():
+-    oneof = validate.OneOf([1, 2, 3], ["one", "two", "three"])
+-    expected = [("1", "one"), ("2", "two"), ("3", "three")]
+-    assert list(oneof.options()) == expected
+ 
+-    oneof = validate.OneOf([1, 2, 3], ["one", "two"])
+-    expected = [("1", "one"), ("2", "two"), ("3", "")]
+-    assert list(oneof.options()) == expected
+ 
+-    oneof = validate.OneOf([1, 2], ["one", "two", "three"])
+-    expected = [("1", "one"), ("2", "two"), ("", "three")]
+-    assert list(oneof.options()) == expected
+ 
+-    oneof = validate.OneOf([1, 2])
+-    expected = [("1", ""), ("2", "")]
+-    assert list(oneof.options()) == expected
+ 
+ 
+-def test_oneof_text():
+-    oneof = validate.OneOf([1, 2, 3], ["one", "two", "three"])
+-    assert oneof.choices_text == "1, 2, 3"
+-    assert oneof.labels_text == "one, two, three"
+ 
+-    oneof = validate.OneOf([1], ["one"])
+-    assert oneof.choices_text == "1"
+-    assert oneof.labels_text == "one"
+ 
+-    oneof = validate.OneOf(dict(a=0, b=1))
+-    assert ", ".join(sorted(oneof.choices_text.split(", "))) == "a, b"
+-    assert oneof.labels_text == ""
+ 
+ 
+-def test_oneof_custom_message():
+-    oneof = validate.OneOf([1, 2, 3], error="{input} is not one of {choices}")
+-    expected = "4 is not one of 1, 2, 3"
+-    with pytest.raises(ValidationError):
+-        oneof(4)
+-    assert expected in str(expected)
+-
+-    oneof = validate.OneOf(
+-        [1, 2, 3], ["one", "two", "three"], error="{input} is not one of {labels}"
+-    )
+-    expected = "4 is not one of one, two, three"
+-    with pytest.raises(ValidationError):
+-        oneof(4)
+-    assert expected in str(expected)
+ 
+ 
+-def test_oneof_repr():
+-    assert repr(
+-        validate.OneOf(choices=[1, 2, 3], labels=None, error=None)
+-    ) == "<OneOf(choices=[1, 2, 3], labels=[], error={!r})>".format(
+-        "Must be one of: {choices}."
+-    )
+-    assert repr(
+-        validate.OneOf(choices=[1, 2, 3], labels=["a", "b", "c"], error="foo")
+-    ) == "<OneOf(choices=[1, 2, 3], labels={!r}, error={!r})>".format(
+-        ["a", "b", "c"], "foo"
+-    )
+-
+-
+-def test_containsonly_in_list():
+-    assert validate.ContainsOnly([])([]) == []
+-    assert validate.ContainsOnly([1, 2, 3])([1]) == [1]
+-    assert validate.ContainsOnly([1, 1, 2])([1, 1]) == [1, 1]
+-    assert validate.ContainsOnly([1, 2, 3])([1, 2]) == [1, 2]
+-    assert validate.ContainsOnly([1, 2, 3])([2, 1]) == [2, 1]
+-    assert validate.ContainsOnly([1, 2, 3])([1, 2, 3]) == [1, 2, 3]
+-    assert validate.ContainsOnly([1, 2, 3])([3, 1, 2]) == [3, 1, 2]
+-    assert validate.ContainsOnly([1, 2, 3])([2, 3, 1]) == [2, 3, 1]
+-    assert validate.ContainsOnly([1, 2, 3])([1, 2, 3, 1]) == [1, 2, 3, 1]
+-    assert validate.ContainsOnly([1, 2, 3])([]) == []
+-
+-    with pytest.raises(
+-        ValidationError,
+-        match="One or more of the choices you made was not in: 1, 2, 3.",
+-    ):
+-        validate.ContainsOnly([1, 2, 3])([4])
+-    with pytest.raises(ValidationError):
+-        validate.ContainsOnly([])([1])
+-
+-
+-def test_contains_only_unhashable_types():
+-    assert validate.ContainsOnly([[1], [2], [3]])([[1]]) == [[1]]
+-    assert validate.ContainsOnly([[1], [1], [2]])([[1], [1]]) == [[1], [1]]
+-    assert validate.ContainsOnly([[1], [2], [3]])([[1], [2]]) == [[1], [2]]
+-    assert validate.ContainsOnly([[1], [2], [3]])([[2], [1]]) == [[2], [1]]
+-    assert validate.ContainsOnly([[1], [2], [3]])([[1], [2], [3]]) == [[1], [2], [3]]
+-    assert validate.ContainsOnly([[1], [2], [3]])([[3], [1], [2]]) == [[3], [1], [2]]
+-    assert validate.ContainsOnly([[1], [2], [3]])([[2], [3], [1]]) == [[2], [3], [1]]
+-    assert validate.ContainsOnly([[1], [2], [3]])([]) == []
+-
+-    with pytest.raises(ValidationError):
+-        validate.ContainsOnly([[1], [2], [3]])([[4]])
+-    with pytest.raises(ValidationError):
+-        validate.ContainsOnly([])([1])
+ 
+ 
+ def test_containsonly_in_tuple():

@@ -1,0 +1,143 @@
+diff --git a/src/werkzeug/datastructures/__init__.py b/src/werkzeug/datastructures/__init__.py
+index 67c4b8d0e4280d1987f288755982e24ad67af317..2c4b1b9b147d54b1b3ece60972c0c8245c49ad75 100644
+--- a/src/werkzeug/datastructures/__init__.py
++++ b/src/werkzeug/datastructures/__init__.py
+@@ -13,7 +13,7 @@ from .csp import ContentSecurityPolicy as ContentSecurityPolicy
+ from .etag import ETag as ETag
+ from .etag import ETagSet as ETagSet
+ from .file_storage import FileMultiDict as FileMultiDict
+-from .file_storage import FileStorage as FileStorage
++from .file_storage import Conduit as Conduit
+ from .headers import EnvironHeaders as EnvironHeaders
+ from .headers import Headers as Headers
+ from .mixins import ImmutableHeadersMixin as ImmutableHeadersMixin
+diff --git a/src/werkzeug/datastructures/file_storage.py b/src/werkzeug/datastructures/file_storage.py
+index 83b357059c639053ab5b8d8165d442b33b95dd57..90e8c7e2af99113dce1332b44446655a1b2909d8 100644
+--- a/src/werkzeug/datastructures/file_storage.py
++++ b/src/werkzeug/datastructures/file_storage.py
+@@ -16,7 +16,7 @@ from .headers import Headers
+ from .structures import MultiDict
+ 
+ 
+-class FileStorage:
++class Conduit:
+     """A parsed form data file part in :attr:`.Request.files`."""
+ 
+     def __init__(
+@@ -34,7 +34,7 @@ class FileStorage:
+         """
+ 
+         self.stream = stream or BytesIO()
+-        """The wrapped file object. Attribute access on ``FileStorage`` is
++        """The wrapped file object. Attribute access on ``Conduit`` is
+         forwarded to this. For example, ``fs.read()`` is equivalent to
+         ``fs.stream.read()``.
+         """
+@@ -156,7 +156,7 @@ class FileStorage:
+         return f"<{type(self).__name__}: {self.filename!r} ({self.content_type!r})>"
+ 
+ 
+-class FileMultiDict(MultiDict[str, FileStorage]):
++class FileMultiDict(MultiDict[str, Conduit]):
+     """A :class:`.MultiDict` for managing form data file values. Used by
+     :class:`.EnvironBuilder` for tests.
+ 
+@@ -166,15 +166,15 @@ class FileMultiDict(MultiDict[str, FileStorage]):
+     def add_file(
+         self,
+         name: str,
+-        file: str | os.PathLike[str] | t.IO[bytes] | FileStorage,
++        file: str | os.PathLike[str] | t.IO[bytes] | Conduit,
+         filename: str | None = None,
+         content_type: str | None = None,
+     ) -> None:
+         """Add a file to the given key. Can be passed a filename or IO object,
+-        which will construct a :class:`.FileStorage` object.
++        which will construct a :class:`.Conduit` object.
+ 
+         :param name: The key to add the file to.
+-        :param file: The file to add. Constructs a :class:`FileStorage` object
++        :param file: The file to add. Constructs a :class:`Conduit` object
+             if the value is not one.
+         :param filename: The filename to set for the field. Defaults to ``file``
+             if it's a filename or ``file.name`` if it's an IO object.
+@@ -185,7 +185,7 @@ class FileMultiDict(MultiDict[str, FileStorage]):
+         .. versionchanged:: 3.2
+             The filename is detected from an IO object.
+         """
+-        if isinstance(file, FileStorage):
++        if isinstance(file, Conduit):
+             self.add(name, file)
+             return
+ 
+@@ -203,10 +203,10 @@ class FileMultiDict(MultiDict[str, FileStorage]):
+                 mimetypes.guess_type(filename)[0] or "application/octet-stream"
+             )
+ 
+-        self.add(name, FileStorage(file_obj, filename, name, content_type))
++        self.add(name, Conduit(file_obj, filename, name, content_type))
+ 
+     def close(self) -> None:
+-        """Call :meth:`~FileStorage.close` on every open file.
++        """Call :meth:`~Conduit.close` on every open file.
+ 
+         .. versionadded:: 3.2
+         """
+diff --git a/src/werkzeug/formparser.py b/src/werkzeug/formparser.py
+index 3a95302103e1ed8890a8ce72e85e62adb0a1581f..f79b80dc98ca1226cde8026d83cbabec4cb85a25 100644
+--- a/src/werkzeug/formparser.py
++++ b/src/werkzeug/formparser.py
+@@ -8,7 +8,7 @@ from types import TracebackType
+ from urllib.parse import parse_qsl
+ 
+ from ._internal import _plain_int
+-from .datastructures.file_storage import FileStorage
++from .datastructures.file_storage import Conduit
+ from .datastructures.headers import Headers
+ from .datastructures.structures import ImmutableMultiDict
+ from .datastructures.structures import MultiDict
+@@ -22,7 +22,7 @@ from .sansio.multipart import MultipartDecoder
+ from .sansio.multipart import NeedData
+ 
+ F = t.TypeVar("F", bound=t.Callable[..., t.Any])
+-t_parse_result = tuple[t.IO[bytes], MultiDict[str, str], MultiDict[str, FileStorage]]
++t_parse_result = tuple[t.IO[bytes], MultiDict[str, str], MultiDict[str, Conduit]]
+ 
+ 
+ class TStreamFactory(t.Protocol):
+@@ -68,7 +68,7 @@ def _parse_form_data(
+     tuple ``(stream, form, files)``.
+ 
+     If the mimetype of the data transmitted is `multipart/form-data` the
+-    files multidict will be filled with `FileStorage` objects.  If the
++    files multidict will be filled with `Conduit` objects.  If the
+     mimetype is unknown the input stream is wrapped and returned as first
+     argument, else the stream is empty.
+ 
+@@ -94,7 +94,7 @@ def _parse_form_data(
+     :param cls: an optional dict class to use.  If this is not specified
+                        or `None` the default :class:`MultiDict` is used.
+     :param silent: If set to False parsing errors will not be caught.
+-    :return: A tuple in the form ``(stream, form, files)``.
++    :return: A tuple in the form ``(stream, form, files)`` where files is a multidict of `Conduit` objects.
+ 
+     .. deprecated:: 3.2
+         Will be removed in Werkzeug 4.0. Use ``Request.form`` and ``files``
+@@ -223,7 +223,7 @@ class _FormDataParser:
+         """Parses the information from the environment as form data.
+ 
+         :param environ: the WSGI environment to be used for parsing.
+-        :return: A tuple in the form ``(stream, form, files)``.
++        :return: A tuple in the form ``(stream, form, files)`` where files is a multidict of `Conduit` objects.
+         """
+         from .wrappers.request import Request
+ 
+@@ -253,7 +253,7 @@ class _FormDataParser:
+         :param content_length: the content length of the incoming data
+         :param options: optional mimetype parameters (used for
+                         the multipart boundary for instance)
+-        :return: A tuple in the form ``(stream, form, files)``.
++        :return: A tuple in the form ``(stream, form, files)`` where files is a multidict of `Conduit` objects.
+ 
+         .. versionchanged:: 3.0
+             The invalid ``application/x-url-encoded`` content type is not

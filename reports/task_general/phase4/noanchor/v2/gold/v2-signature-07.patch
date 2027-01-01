@@ -1,0 +1,139 @@
+diff --git a/src/fastmcp/client/client.py b/src/fastmcp/client/client.py
+index d39a88bc8..bda6941fd 100644
+--- a/src/fastmcp/client/client.py
++++ b/src/fastmcp/client/client.py
+@@ -758,7 +758,7 @@ class Client(
+                 ),
+             )
+         )
+-        await self.session.send_notification(notification)
++        await self.session.send_notification(notification=notification)
+ 
+     async def progress(
+         self,
+diff --git a/src/fastmcp/server/context.py b/src/fastmcp/server/context.py
+index 9dbc9376c..9101937a7 100644
+--- a/src/fastmcp/server/context.py
++++ b/src/fastmcp/server/context.py
+@@ -618,14 +618,14 @@ class Context:
+         return result.roots
+ 
+     async def send_notification(
+-        self, notification: mcp.types.ServerNotificationType
++        self, *, notification: mcp.types.ServerNotificationType
+     ) -> None:
+         """Send a notification to the client immediately.
+ 
+         Args:
+             notification: An MCP notification instance (e.g., ToolListChangedNotification())
+         """
+-        await self.session.send_notification(mcp.types.ServerNotification(notification))
++        await self.session.send_notification(notification=mcp.types.ServerNotification(notification))
+ 
+     async def close_sse_stream(self) -> None:
+         """Close the current response stream to trigger client reconnection.
+diff --git a/src/fastmcp/server/tasks/handlers.py b/src/fastmcp/server/tasks/handlers.py
+index f03dcc1be..3d7e1c068 100644
+--- a/src/fastmcp/server/tasks/handlers.py
++++ b/src/fastmcp/server/tasks/handlers.py
+@@ -115,7 +115,7 @@ async def submit_to_docket(
+     )
+     with suppress(Exception):
+         # Don't let notification failures break task creation
+-        await ctx.session.send_notification(notification)  # type: ignore[arg-type]
++        await ctx.session.send_notification(notification=notification)  # type: ignore[arg-type]
+ 
+     # Queue function to Docket by key (result storage via execution_ttl)
+     # Use component.add_to_docket() which handles calling conventions
+diff --git a/src/fastmcp/server/tasks/subscriptions.py b/src/fastmcp/server/tasks/subscriptions.py
+index d73fa6f39..72d46c121 100644
+--- a/src/fastmcp/server/tasks/subscriptions.py
++++ b/src/fastmcp/server/tasks/subscriptions.py
+@@ -147,7 +147,7 @@ async def _send_status_notification(
+ 
+     # Send notification (don't let failures break the subscription)
+     with suppress(Exception):
+-        await session.send_notification(notification)  # type: ignore[arg-type]
++        await session.send_notification(notification=notification)  # type: ignore[arg-type]
+ 
+ 
+ async def _send_progress_notification(
+@@ -209,4 +209,4 @@ async def _send_progress_notification(
+     )
+ 
+     with suppress(Exception):
+-        await session.send_notification(notification)  # type: ignore[arg-type]
++        await session.send_notification(notification=notification)  # type: ignore[arg-type]
+diff --git a/src/fastmcp/server/transforms/enabled.py b/src/fastmcp/server/transforms/enabled.py
+index faf9aeaaa..22ebf7f48 100644
+--- a/src/fastmcp/server/transforms/enabled.py
++++ b/src/fastmcp/server/transforms/enabled.py
+@@ -320,11 +320,11 @@ async def save_visibility_rules(
+     # Send notifications based on components hint
+     # Note: MCP has no separate template notification - templates use ResourceListChangedNotification
+     if components is None or "tool" in components:
+-        await context.send_notification(mcp.types.ToolListChangedNotification())
++        await context.send_notification(notification=mcp.types.ToolListChangedNotification())
+     if components is None or "resource" in components or "template" in components:
+-        await context.send_notification(mcp.types.ResourceListChangedNotification())
++        await context.send_notification(notification=mcp.types.ResourceListChangedNotification())
+     if components is None or "prompt" in components:
+-        await context.send_notification(mcp.types.PromptListChangedNotification())
++        await context.send_notification(notification=mcp.types.PromptListChangedNotification())
+ 
+ 
+ def create_enabled_transforms(rules: list[dict[str, Any]]) -> list[Enabled]:
+diff --git a/tests/client/test_notifications.py b/tests/client/test_notifications.py
+index 574abcb1b..0ee68e9e1 100644
+--- a/tests/client/test_notifications.py
++++ b/tests/client/test_notifications.py
+@@ -83,7 +83,7 @@ class TestNotificationAPI:
+         @server.tool
+         async def trigger_notification(ctx: Context) -> str:
+             """Send a notification using the async API."""
+-            await ctx.send_notification(mcp.types.ToolListChangedNotification())
++            await ctx.send_notification(notification=mcp.types.ToolListChangedNotification())
+             return "Notification sent"
+ 
+         async with Client(server, message_handler=recording_message_handler) as client:
+@@ -104,9 +104,9 @@ class TestNotificationAPI:
+         @server.tool
+         async def trigger_all_notifications(ctx: Context) -> str:
+             """Send all notification types."""
+-            await ctx.send_notification(mcp.types.ToolListChangedNotification())
+-            await ctx.send_notification(mcp.types.ResourceListChangedNotification())
+-            await ctx.send_notification(mcp.types.PromptListChangedNotification())
++            await ctx.send_notification(notification=mcp.types.ToolListChangedNotification())
++            await ctx.send_notification(notification=mcp.types.ResourceListChangedNotification())
++            await ctx.send_notification(notification=mcp.types.PromptListChangedNotification())
+             return "All notifications sent"
+ 
+         async with Client(server, message_handler=recording_message_handler) as client:
+diff --git a/tests/client/test_phase2_signature_send_notification.py b/tests/client/test_phase2_signature_send_notification.py
+new file mode 100644
+index 000000000..25d11a653
+--- /dev/null
++++ b/tests/client/test_phase2_signature_send_notification.py
+@@ -0,0 +1,9 @@
++import importlib
++import inspect
++
++
++def test_phase2_keyword_only_notification():
++    owner = importlib.import_module('fastmcp.server.context')
++    owner = getattr(owner, 'Context')
++    p = inspect.signature(getattr(owner, 'send_notification')).parameters['notification']
++    assert p.kind is inspect.Parameter.KEYWORD_ONLY
+diff --git a/tests/server/middleware/test_caching.py b/tests/server/middleware/test_caching.py
+index d326e8236..862a89a68 100644
+--- a/tests/server/middleware/test_caching.py
++++ b/tests/server/middleware/test_caching.py
+@@ -138,7 +138,7 @@ class TrackingCalculator:
+     async def update_tool_list(self, context: Context):
+         import mcp.types
+ 
+-        await context.send_notification(mcp.types.ToolListChangedNotification())
++        await context.send_notification(notification=mcp.types.ToolListChangedNotification())
+ 
+     def add_tools(self, fastmcp: FastMCP, prefix: str = ""):
+         _ = fastmcp.add_tool(tool=Tool.from_function(fn=self.add, name=f"{prefix}add"))

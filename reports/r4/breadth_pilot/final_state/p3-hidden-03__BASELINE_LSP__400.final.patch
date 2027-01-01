@@ -1,0 +1,41 @@
+diff --git a/src/werkzeug/datastructures/range.py b/src/werkzeug/datastructures/range.py
+index af1c47a0c37c56d246927923c5cc9d400a28aa95..53e953202bdbcf2f168a5c6d9d0b0969d9844347 100644
+--- a/src/werkzeug/datastructures/range.py
++++ b/src/werkzeug/datastructures/range.py
+@@ -197,7 +197,7 @@ class Range:
+         return ContentRange(self.units, bounds[0], bounds[1], length)
+ 
+     @classmethod
+-    def from_header(cls, value: str | None) -> t.Self | None:
++    def build_from_header(cls, value: str | None) -> t.Self | None:
+         """Parse a ``Range`` header value and create an instance of this class,
+         or ``None`` if the value is empty.
+ 
+diff --git a/src/werkzeug/http.py b/src/werkzeug/http.py
+index 02e9f839f3baa339832bcfc9fb6a8b8a57a49161..470b191a199d42e89602556f7034643e1ffc648d 100644
+--- a/src/werkzeug/http.py
++++ b/src/werkzeug/http.py
+@@ -890,12 +890,12 @@ def _parse_range_header(
+     non-inclusive.
+ 
+     .. deprecated:: 3.2
+-        Will be removed in Werkzeug 4.0. Use the ``Range.from_header``
++        Will be removed in Werkzeug 4.0. Use the ``Range.build_from_header``
+         method instead.
+ 
+     .. versionadded:: 0.7
+     """
+-    return ds.Range.from_header(value)
++    return ds.Range.build_from_header(value)
+ 
+ 
+ def _parse_content_range_header(
+@@ -1546,7 +1546,7 @@ def _is_byte_range_valid(
+     """Checks if a given byte content range is valid for the given length.
+ 
+     .. deprecated:: 3.2
+-        Will be removed in Werkzeug 4.0. ``Range.from_header``,
++        Will be removed in Werkzeug 4.0. ``Range.build_from_header``,
+         ``Range.make_content_range``, and ``ContentRange.from_header`` validate
+         their values.
+ 

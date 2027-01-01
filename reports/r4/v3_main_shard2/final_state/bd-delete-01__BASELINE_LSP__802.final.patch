@@ -1,0 +1,122 @@
+diff --git a/pydantic/_internal/_core_utils.py b/pydantic/_internal/_core_utils.py
+index 24c2470fef08c118e26b9375c278a9c11e29e5a3..172bc3b904d2cf62d262dd53e05b944d59bc0e51 100644
+--- a/pydantic/_internal/_core_utils.py
++++ b/pydantic/_internal/_core_utils.py
+@@ -64,49 +64,8 @@ def is_list_like_schema_with_items_schema(
+     return schema['type'] in _LIST_LIKE_SCHEMA_WITH_ITEMS_TYPES
+ 
+ 
+-def get_type_ref(type_: Any, args_override: tuple[type[Any], ...] | None = None) -> str:
+-    """Produces the ref to be used for this type by pydantic_core's core schemas.
+ 
+-    This `args_override` argument was added for the purpose of creating valid recursive references
+-    when creating generic models without needing to create a concrete class.
+-    """
+-    origin = get_origin(type_) or type_
+-
+-    args = get_args(type_) if is_generic_alias(type_) else (args_override or ())
+-    generic_metadata = getattr(type_, '__pydantic_generic_metadata__', None)
+-    if generic_metadata:
+-        origin = generic_metadata['origin'] or origin
+-        args = generic_metadata['args'] or args
+ 
+-    module_name = getattr(origin, '__module__', '<No __module__>')
+-    if typing_objects.is_typealiastype(origin):
+-        type_ref = f'{module_name}.{origin.__name__}:{id(origin)}'
+-    else:
+-        try:
+-            qualname = getattr(origin, '__qualname__', f'<No __qualname__: {origin}>')
+-        except Exception:
+-            qualname = getattr(origin, '__qualname__', '<No __qualname__>')
+-        type_ref = f'{module_name}.{qualname}:{id(origin)}'
+-
+-    arg_refs: list[str] = []
+-    for arg in args:
+-        if isinstance(arg, str):
+-            # Handle string literals as a special case; we may be able to remove this special handling if we
+-            # wrap them in a ForwardRef at some point.
+-            arg_ref = f'{arg}:str-{id(arg)}'
+-        else:
+-            arg_ref = f'{_repr.display_as_type(arg)}:{id(arg)}'
+-        arg_refs.append(arg_ref)
+-    if arg_refs:
+-        type_ref = f'{type_ref}[{",".join(arg_refs)}]'
+-    return type_ref
+-
+-
+-def get_ref(s: core_schema.CoreSchema) -> None | str:
+-    """Get the ref from the schema if it has one.
+-    This exists just for type checking to work correctly.
+-    """
+-    return s.get('ref', None)
+ 
+ 
+ def _clean_schema_for_pretty_print(obj: Any, strip_metadata: bool = True) -> Any:  # pragma: no cover
+diff --git a/pydantic/_internal/_decorators.py b/pydantic/_internal/_decorators.py
+index 3b8f847e9e7449e8c5bf610ffecdcc541548a957..95b6a411a072ef0768e1fd7b491f15f5c60f54c2 100644
+--- a/pydantic/_internal/_decorators.py
++++ b/pydantic/_internal/_decorators.py
+@@ -16,7 +16,7 @@ from pydantic_core import PydanticUndefined, PydanticUndefinedType, core_schema
+ from typing_extensions import Self, is_typeddict
+ 
+ from ..errors import PydanticUserError
+-from ._core_utils import get_type_ref
++
+ from ._namespace_utils import GlobalsNamespace, MappingNamespace
+ from ._typing_extra import get_function_type_hints, signature_no_eval
+ from ._utils import can_be_positional
+@@ -257,7 +257,7 @@ class Decorator(Generic[DecoratorInfoType]):
+             if isinstance(attribute, PydanticDescriptorProxy):
+                 func = unwrap_wrapped_function(attribute.wrapped)
+         return Decorator(
+-            cls_ref=get_type_ref(cls_),
++            cls_ref=f'{cls_.__module__}.{cls_.__qualname__}:{id(cls_)}',
+             cls_var_name=cls_var_name,
+             func=func,
+             shim=shim,
+diff --git a/pydantic/_internal/_generate_schema.py b/pydantic/_internal/_generate_schema.py
+index 815766b376537b9505de8aed4e94cc5b0d9cefeb..8820db13b55d7bec36b04d6620fd05e1340731e4 100644
+--- a/pydantic/_internal/_generate_schema.py
++++ b/pydantic/_internal/_generate_schema.py
+@@ -83,7 +83,6 @@ from ._config import ConfigWrapper, ConfigWrapperStack
+ from ._core_metadata import CoreMetadata, update_core_metadata
+ from ._core_utils import (
+     get_ref,
+-    get_type_ref,
+     is_list_like_schema_with_items_schema,
+ )
+ from ._decorators import (
+@@ -483,7 +482,7 @@ class GenerateSchema:
+     def _enum_schema(self, enum_type: type[Enum]) -> CoreSchema:
+         cases: list[Any] = list(enum_type.__members__.values())
+ 
+-        enum_ref = get_type_ref(enum_type)
++        enum_ref = f'{enum_type.__module__}.{enum_type.__qualname__}:{id(enum_type)}'
+         description = None if not enum_type.__doc__ else inspect.cleandoc(enum_type.__doc__)
+         if (
+             description == 'An enumeration.'
+diff --git a/pydantic/_internal/_generics.py b/pydantic/_internal/_generics.py
+index 9590ec9e1d5bac8b6f0cf646d579c6f05d80d137..63368ca482121640537c6378cbac19b37cf18a69 100644
+--- a/pydantic/_internal/_generics.py
++++ b/pydantic/_internal/_generics.py
+@@ -19,7 +19,7 @@ from typing_inspection import typing_objects
+ from typing_inspection.introspection import is_union_origin
+ 
+ from . import _typing_extra
+-from ._core_utils import get_type_ref
++
+ from ._forward_ref import PydanticRecursiveRef
+ from ._utils import all_identical, is_model_class
+ 
+@@ -427,7 +427,10 @@ def generic_recursion_self_type(
+         token = None
+ 
+     try:
+-        type_ref = get_type_ref(origin, args_override=args)
++        type_ref = f'{origin.__module__}.{origin.__qualname__}:{id(origin)}'
++        if args:
++            arg_refs = [f'{arg.__module__}.{arg.__qualname__}:{id(arg)}' for arg in args]
++            type_ref = f'{type_ref}[{','.join(arg_refs)}]'
+         if type_ref in previously_seen_type_refs:
+             self_type = PydanticRecursiveRef(type_ref=type_ref)
+             yield self_type

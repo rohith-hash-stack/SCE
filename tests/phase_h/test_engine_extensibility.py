@@ -224,10 +224,11 @@ def test_ast_cache_invalidates_on_content_change(tmp_path, monkeypatch):
 
     assert key_before != key_after
     assert first is not second
-    # Both the old and new content-hash entries are real, independent
-    # cache rows - a content change is a real miss producing a new
-    # entry, not an in-place eviction/overwrite of the old one.
-    assert ast_cache.cache_size() == 2
+    # A content change is a real miss producing a new entry, and the new
+    # entry replaces the path's old one (Step 2 memory fix, docs/r4/phase3/
+    # MEMORY_FIX.md): an edited file no longer leaves its old parse in the
+    # process-wide cache for the rest of the session.
+    assert ast_cache.cache_size() == 1
 
 
 def test_ast_cache_disabled_by_env_var(tmp_path, monkeypatch):

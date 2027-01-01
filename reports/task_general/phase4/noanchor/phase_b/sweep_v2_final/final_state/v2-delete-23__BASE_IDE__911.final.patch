@@ -1,0 +1,137 @@
+diff --git a/sqlglot/dialects/hive.py b/sqlglot/dialects/hive.py
+index 5dc3f10c5bf8038408744d190fd6b8b579286e76..2573223419ad2d124489d7faaaf7961d5ddd4121 100644
+--- a/sqlglot/dialects/hive.py
++++ b/sqlglot/dialects/hive.py
+@@ -531,7 +531,6 @@ class Hive(Dialect):
+ 
+         TRANSFORMS = {
+             **generator.Generator.TRANSFORMS,
+-            exp.Group: transforms.preprocess([transforms.unalias_group]),
+             exp.Property: property_sql,
+             exp.AnyValue: rename_func("FIRST"),
+             exp.ApproxDistinct: approx_count_distinct_sql,
+diff --git a/sqlglot/dialects/oracle.py b/sqlglot/dialects/oracle.py
+index 3d725bd5ed86cc4319e4d5b061690f9affd250c1..c4089d019691d4859ff0e917eec5d73c35d17c8a 100644
+--- a/sqlglot/dialects/oracle.py
++++ b/sqlglot/dialects/oracle.py
+@@ -307,7 +307,6 @@ class Oracle(Dialect):
+             ),
+             exp.DateTrunc: lambda self, e: self.func("TRUNC", e.this, e.unit),
+             exp.EuclideanDistance: rename_func("L2_DISTANCE"),
+-            exp.Group: transforms.preprocess([transforms.unalias_group]),
+             exp.ILike: no_ilike_sql,
+             exp.LogicalOr: rename_func("MAX"),
+             exp.LogicalAnd: rename_func("MIN"),
+diff --git a/sqlglot/dialects/presto.py b/sqlglot/dialects/presto.py
+index 6b9aac70740d0fdb4c3bdd716a75715873db00cb..ceda137f7f86590868ab95b87a6fa0e07aa890a9 100644
+--- a/sqlglot/dialects/presto.py
++++ b/sqlglot/dialects/presto.py
+@@ -428,7 +428,6 @@ class Presto(Dialect):
+ 
+         TRANSFORMS = {
+             **generator.Generator.TRANSFORMS,
+-            exp.AnyValue: rename_func("ARBITRARY"),
+             exp.ApproxQuantile: rename_func("APPROX_PERCENTILE"),
+             exp.ArgMax: rename_func("MAX_BY"),
+             exp.ArgMin: rename_func("MIN_BY"),
+diff --git a/sqlglot/dialects/spark.py b/sqlglot/dialects/spark.py
+index 0cc2abf44bc2af25e1ba54d639e019e1999c4676..7d8c99adef779510c3b976a20b89ef2aea0fb331 100644
+--- a/sqlglot/dialects/spark.py
++++ b/sqlglot/dialects/spark.py
+@@ -230,7 +230,6 @@ class Spark(Spark2):
+         }
+         TRANSFORMS.pop(exp.AnyValue)
+         TRANSFORMS.pop(exp.DateDiff)
+-        TRANSFORMS.pop(exp.Group)
+ 
+         def bracket_sql(self, expression: exp.Bracket) -> str:
+             if expression.args.get("safe"):
+diff --git a/sqlglot/transforms.py b/sqlglot/transforms.py
+index 0769df3d004cd14b412aecd7ffaf4252122cf9fe..2b4ed46cbe8fc106b43535d0c7b94d6acdb31100 100644
+--- a/sqlglot/transforms.py
++++ b/sqlglot/transforms.py
+@@ -138,7 +138,7 @@ def unalias_group(expression: exp.Expression) -> exp.Expression:
+     Example:
+         >>> import sqlglot
+         >>> sqlglot.parse_one("SELECT a AS b FROM x GROUP BY b").transform(unalias_group).sql()
+-        'SELECT a AS b FROM x GROUP BY 1'
++        'SELECT a AS b FROM x GROUP BY b'
+ 
+     Args:
+         expression: the expression that will be transformed.
+@@ -146,21 +146,6 @@ def unalias_group(expression: exp.Expression) -> exp.Expression:
+     Returns:
+         The transformed expression.
+     """
+-    if isinstance(expression, exp.Group) and isinstance(expression.parent, exp.Select):
+-        aliased_selects = {
+-            e.alias: i
+-            for i, e in enumerate(expression.parent.expressions, start=1)
+-            if isinstance(e, exp.Alias)
+-        }
+-
+-        for group_by in expression.expressions:
+-            if (
+-                isinstance(group_by, exp.Column)
+-                and not group_by.table
+-                and group_by.name in aliased_selects
+-            ):
+-                group_by.replace(exp.Literal.number(aliased_selects.get(group_by.name)))
+-
+     return expression
+ 
+ 
+diff --git a/tests/dialects/test_dialect.py b/tests/dialects/test_dialect.py
+index d89a61ecbec4073563ef6637dfecf39dc21025ac..4575158ffe55da3cbfe08453a364f0f1e552bf0f 100644
+--- a/tests/dialects/test_dialect.py
++++ b/tests/dialects/test_dialect.py
+@@ -2501,11 +2501,11 @@ class TestDialect(Validator):
+             write={
+                 "drill": "SELECT a AS b FROM x GROUP BY b",
+                 "duckdb": "SELECT a AS b FROM x GROUP BY b",
+-                "presto": "SELECT a AS b FROM x GROUP BY 1",
+-                "hive": "SELECT a AS b FROM x GROUP BY 1",
+-                "oracle": "SELECT a AS b FROM x GROUP BY 1",
++                "presto": "SELECT a AS b FROM x GROUP BY b",
++                "hive": "SELECT a AS b FROM x GROUP BY b",
++                "oracle": "SELECT a AS b FROM x GROUP BY b",
+                 "spark": "SELECT a AS b FROM x GROUP BY b",
+-                "spark2": "SELECT a AS b FROM x GROUP BY 1",
++                "spark2": "SELECT a AS b FROM x GROUP BY b",
+             },
+         )
+         self.validate_all(
+diff --git a/tests/test_transforms.py b/tests/test_transforms.py
+index b2fe495505b9b9504528645ee0b3d78a574f8bc0..583c24f8f8cdd9de51f2fc99c378e66fc43e8023 100644
+--- a/tests/test_transforms.py
++++ b/tests/test_transforms.py
+@@ -25,12 +25,12 @@ class TestTransforms(unittest.TestCase):
+         self.validate(
+             unalias_group,
+             "SELECT a, b AS b, c AS c, 4 FROM x GROUP BY a, b, x.c, 4",
+-            "SELECT a, b AS b, c AS c, 4 FROM x GROUP BY a, 2, x.c, 4",
++            "SELECT a, b AS b, c AS c, 4 FROM x GROUP BY a, b, x.c, 4",
+         )
+         self.validate(
+             unalias_group,
+             "SELECT TO_DATE(the_date) AS the_date, CUSTOM_UDF(other_col) AS other_col, last_col AS aliased_last, COUNT(*) AS the_count FROM x GROUP BY TO_DATE(the_date), CUSTOM_UDF(other_col), aliased_last",
+-            "SELECT TO_DATE(the_date) AS the_date, CUSTOM_UDF(other_col) AS other_col, last_col AS aliased_last, COUNT(*) AS the_count FROM x GROUP BY TO_DATE(the_date), CUSTOM_UDF(other_col), 3",
++            "SELECT TO_DATE(the_date) AS the_date, CUSTOM_UDF(other_col) AS other_col, last_col AS aliased_last, COUNT(*) AS the_count FROM x GROUP BY TO_DATE(the_date), CUSTOM_UDF(other_col), aliased_last",
+         )
+         self.validate(
+             unalias_group,
+@@ -40,12 +40,12 @@ class TestTransforms(unittest.TestCase):
+         self.validate(
+             unalias_group,
+             "SELECT SOME_UDF(TO_DATE(the_date)) AS new_date, COUNT(*) AS the_count FROM x GROUP BY new_date",
+-            "SELECT SOME_UDF(TO_DATE(the_date)) AS new_date, COUNT(*) AS the_count FROM x GROUP BY 1",
++            "SELECT SOME_UDF(TO_DATE(the_date)) AS new_date, COUNT(*) AS the_count FROM x GROUP BY new_date",
+         )
+         self.validate(
+             unalias_group,
+             "SELECT the_date AS the_date, COUNT(*) AS the_count FROM x GROUP BY the_date",
+-            "SELECT the_date AS the_date, COUNT(*) AS the_count FROM x GROUP BY 1",
++            "SELECT the_date AS the_date, COUNT(*) AS the_count FROM x GROUP BY the_date",
+         )
+         self.validate(
+             unalias_group,

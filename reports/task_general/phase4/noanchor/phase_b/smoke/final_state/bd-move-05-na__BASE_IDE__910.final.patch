@@ -1,0 +1,132 @@
+diff --git a/rich/blend.py b/rich/blend.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..60737afbee635317c494b4114367d74f7f6f5159
+--- /dev/null
++++ b/rich/blend.py
+@@ -0,0 +1,26 @@
++"""Blending operations for colors."""
++
++from .color_triplet import ColorTriplet
++
++
++def blend_rgb(
++    color1: ColorTriplet, color2: ColorTriplet, cross_fade: float = 0.5
++) -> ColorTriplet:
++    """Blend one RGB color in to another.
++
++    Args:
++        color1 (ColorTriplet): The first color.
++        color2 (ColorTriplet): The second color.
++        cross_fade (float, optional): The amount of cross fade. Defaults to 0.5.
++
++    Returns:
++        ColorTriplet: The blended color.
++    """
++    r1, g1, b1 = color1
++    r2, g2, b2 = color2
++    new_color = ColorTriplet(
++        int(r1 + (r2 - r1) * cross_fade),
++        int(g1 + (g2 - g1) * cross_fade),
++        int(b1 + (b2 - b1) * cross_fade),
++    )
++    return new_color
+\ No newline at end of file
+diff --git a/rich/color.py b/rich/color.py
+index e2c23a6a91b833fd9bb20bd5238421a5c0f08df3..ed84e19525da60acf9ca6a468245bd3965478515 100644
+--- a/rich/color.py
++++ b/rich/color.py
+@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, NamedTuple, Optional, Tuple
+ 
+ from ._palettes import EIGHT_BIT_PALETTE, STANDARD_PALETTE, WINDOWS_PALETTE
+ from .color_triplet import ColorTriplet
++from .blend import blend_rgb
+ from .repr import Result, rich_repr
+ from .terminal_theme import DEFAULT_TERMINAL_THEME
+ 
+@@ -577,18 +578,7 @@ def parse_rgb_hex(hex_color: str) -> ColorTriplet:
+     return color
+ 
+ 
+-def blend_rgb(
+-    color1: ColorTriplet, color2: ColorTriplet, cross_fade: float = 0.5
+-) -> ColorTriplet:
+-    """Blend one RGB color in to another."""
+-    r1, g1, b1 = color1
+-    r2, g2, b2 = color2
+-    new_color = ColorTriplet(
+-        int(r1 + (r2 - r1) * cross_fade),
+-        int(g1 + (g2 - g1) * cross_fade),
+-        int(b1 + (b2 - b1) * cross_fade),
+-    )
+-    return new_color
++
+ 
+ 
+ if __name__ == "__main__":  # pragma: no cover
+diff --git a/rich/console.py b/rich/console.py
+index 0bdce769874bb787aa204682f3780b46bede90a4..1f8491d5a5fc4c7f538dca02d2025deb752ed3bb 100644
+--- a/rich/console.py
++++ b/rich/console.py
+@@ -39,7 +39,8 @@ from ._export_format import CONSOLE_HTML_FORMAT, CONSOLE_SVG_FORMAT
+ from ._fileno import get_fileno
+ from ._log_render import FormatTimeCallable, LogRender
+ from .align import Align, AlignMethod
+-from .color import ColorSystem, blend_rgb
++from .color import ColorSystem
++from .blend import blend_rgb
+ from .control import Control
+ from .emoji import EmojiVariant
+ from .highlighter import NullHighlighter, ReprHighlighter
+diff --git a/rich/progress_bar.py b/rich/progress_bar.py
+index 41794f767877ad6330541c076801c8e76e324bbe..f467dc5bcee7ba71712e38c2d5b20d159ff56471 100644
+--- a/rich/progress_bar.py
++++ b/rich/progress_bar.py
+@@ -3,7 +3,8 @@ from functools import lru_cache
+ from time import monotonic
+ from typing import Iterable, List, Optional
+ 
+-from .color import Color, blend_rgb
++from .color import Color
++from .blend import blend_rgb
+ from .color_triplet import ColorTriplet
+ from .console import Console, ConsoleOptions, RenderResult
+ from .jupyter import JupyterMixin
+diff --git a/rich/style.py b/rich/style.py
+index 3806a8c4b98db5905b7aa9f177bbd2bec6db295d..a883b203bdc01107e360adf8f9b99bead1cb4cab 100644
+--- a/rich/style.py
++++ b/rich/style.py
+@@ -7,7 +7,8 @@ from random import getrandbits
+ from typing import Any, Dict, Iterable, List, Optional, Type, Union, cast
+ 
+ from . import errors
+-from .color import Color, ColorParseError, ColorSystem, blend_rgb
++from .color import Color, ColorParseError, ColorSystem
++from .blend import blend_rgb
+ from .repr import Result, rich_repr
+ from .terminal_theme import DEFAULT_TERMINAL_THEME, TerminalTheme
+ 
+diff --git a/rich/syntax.py b/rich/syntax.py
+index 8c8f8315e7ae570bd354d9ec75a6f2a141c0774b..4ad8ec1953f9a09fc8f5067c4561dcbe47647037 100644
+--- a/rich/syntax.py
++++ b/rich/syntax.py
+@@ -47,7 +47,8 @@ from rich.padding import Padding, PaddingDimensions
+ 
+ from ._loop import loop_first
+ from .cells import cell_len
+-from .color import Color, blend_rgb
++from .color import Color
++from .blend import blend_rgb
+ from .jupyter import JupyterMixin
+ from .measure import Measurement
+ from .segment import Segment, Segments
+diff --git a/tests/test_color.py b/tests/test_color.py
+index 010d7974611bce301a7c39d686ac226559b82cdd..d1de87d1718c0c9fdf27ba62f558d4c89717888a 100644
+--- a/tests/test_color.py
++++ b/tests/test_color.py
+@@ -1,5 +1,5 @@
++from rich.blend import blend_rgb
+ from rich.color import (
+-    blend_rgb,
+     parse_rgb_hex,
+     Color,
+     ColorParseError,

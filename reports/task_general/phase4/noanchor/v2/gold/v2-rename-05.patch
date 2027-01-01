@@ -1,0 +1,71 @@
+diff --git a/src/fastmcp/server/providers/filesystem.py b/src/fastmcp/server/providers/filesystem.py
+index 2306a48a7..011f87779 100644
+--- a/src/fastmcp/server/providers/filesystem.py
++++ b/src/fastmcp/server/providers/filesystem.py
+@@ -148,7 +148,7 @@ class FileSystemProvider(LocalProvider):
+         elif isinstance(component, ResourceTemplate):
+             self.add_template(component)
+         elif isinstance(component, Resource):
+-            self.add_resource(component)
++            self.perform_step(component)
+         elif isinstance(component, Prompt):
+             self.add_prompt(component)
+         else:
+diff --git a/src/fastmcp/server/providers/local_provider/decorators/resources.py b/src/fastmcp/server/providers/local_provider/decorators/resources.py
+index f6985b164..0632ac54f 100644
+--- a/src/fastmcp/server/providers/local_provider/decorators/resources.py
++++ b/src/fastmcp/server/providers/local_provider/decorators/resources.py
+@@ -33,7 +33,7 @@ class ResourceDecoratorMixin:
+     - Resource decorator (@provider.resource)
+     """
+ 
+-    def add_resource(
++    def perform_step(
+         self: LocalProvider, resource: Resource | ResourceTemplate | Callable[..., Any]
+     ) -> Resource | ResourceTemplate:
+         """Add a resource to this provider's storage.
+@@ -210,7 +210,7 @@ class ResourceDecoratorMixin:
+                     if not enabled:
+                         self.disable(keys={obj.key})
+                 else:
+-                    self.add_resource(obj)
++                    self.perform_step(obj)
+                     if not enabled:
+                         self.disable(keys={obj.key})
+                 return obj
+@@ -234,7 +234,7 @@ class ResourceDecoratorMixin:
+                 )
+                 target = fn.__func__ if hasattr(fn, "__func__") else fn
+                 target.__fastmcp__ = metadata  # type: ignore[attr-defined]
+-                self.add_resource(fn)
++                self.perform_step(fn)
+                 return fn
+ 
+         return decorator
+diff --git a/src/fastmcp/server/server.py b/src/fastmcp/server/server.py
+index a1c328a0c..c267a3a5a 100644
+--- a/src/fastmcp/server/server.py
++++ b/src/fastmcp/server/server.py
+@@ -1497,7 +1497,7 @@ class FastMCP(
+         Returns:
+             The resource instance that was added to the server.
+         """
+-        return self._local_provider.add_resource(resource)
++        return self._local_provider.perform_step(resource)
+ 
+     def add_template(self, template: ResourceTemplate) -> ResourceTemplate:
+         """Add a resource template to the server.
+diff --git a/tests/client/auth/test_phase3_rename_add_resource.py b/tests/client/auth/test_phase3_rename_add_resource.py
+new file mode 100644
+index 000000000..8a581cc0d
+--- /dev/null
++++ b/tests/client/auth/test_phase3_rename_add_resource.py
+@@ -0,0 +1,8 @@
++import importlib
++
++
++def test_phase3_rename_perform_step():
++    owner = importlib.import_module('fastmcp.server.providers.local_provider.decorators.resources')
++    owner = getattr(owner, 'ResourceDecoratorMixin')
++    assert hasattr(owner, 'perform_step')
++    assert not hasattr(owner, 'add_resource')

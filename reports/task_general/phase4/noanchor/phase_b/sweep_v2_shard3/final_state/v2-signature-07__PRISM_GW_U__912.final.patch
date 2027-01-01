@@ -1,0 +1,71 @@
+diff --git a/src/fastmcp/server/context.py b/src/fastmcp/server/context.py
+index 9dbc9376cfb476260d6ba18085573b0126cbf455..87882d96743512b2f9fc45bf03f35ba35a6f6bd0 100644
+--- a/src/fastmcp/server/context.py
++++ b/src/fastmcp/server/context.py
+@@ -618,7 +618,7 @@ class Context:
+         return result.roots
+ 
+     async def send_notification(
+-        self, notification: mcp.types.ServerNotificationType
++        self, *, notification: mcp.types.ServerNotificationType
+     ) -> None:
+         """Send a notification to the client immediately.
+ 
+diff --git a/src/fastmcp/server/transforms/enabled.py b/src/fastmcp/server/transforms/enabled.py
+index faf9aeaaad74a18bf986d0f230e1293d3f08f294..22ebf7f48e81783b31cc7e1dbc92c2fff49c2d92 100644
+--- a/src/fastmcp/server/transforms/enabled.py
++++ b/src/fastmcp/server/transforms/enabled.py
+@@ -320,11 +320,11 @@ async def save_visibility_rules(
+     # Send notifications based on components hint
+     # Note: MCP has no separate template notification - templates use ResourceListChangedNotification
+     if components is None or "tool" in components:
+-        await context.send_notification(mcp.types.ToolListChangedNotification())
++        await context.send_notification(notification=mcp.types.ToolListChangedNotification())
+     if components is None or "resource" in components or "template" in components:
+-        await context.send_notification(mcp.types.ResourceListChangedNotification())
++        await context.send_notification(notification=mcp.types.ResourceListChangedNotification())
+     if components is None or "prompt" in components:
+-        await context.send_notification(mcp.types.PromptListChangedNotification())
++        await context.send_notification(notification=mcp.types.PromptListChangedNotification())
+ 
+ 
+ def create_enabled_transforms(rules: list[dict[str, Any]]) -> list[Enabled]:
+diff --git a/tests/client/test_notifications.py b/tests/client/test_notifications.py
+index 574abcb1bcd07a121b53ddbe690d21bd26a33de4..0ee68e9e14959c1657f16c3d487e8d9e661b26d8 100644
+--- a/tests/client/test_notifications.py
++++ b/tests/client/test_notifications.py
+@@ -83,7 +83,7 @@ class TestNotificationAPI:
+         @server.tool
+         async def trigger_notification(ctx: Context) -> str:
+             """Send a notification using the async API."""
+-            await ctx.send_notification(mcp.types.ToolListChangedNotification())
++            await ctx.send_notification(notification=mcp.types.ToolListChangedNotification())
+             return "Notification sent"
+ 
+         async with Client(server, message_handler=recording_message_handler) as client:
+@@ -104,9 +104,9 @@ class TestNotificationAPI:
+         @server.tool
+         async def trigger_all_notifications(ctx: Context) -> str:
+             """Send all notification types."""
+-            await ctx.send_notification(mcp.types.ToolListChangedNotification())
+-            await ctx.send_notification(mcp.types.ResourceListChangedNotification())
+-            await ctx.send_notification(mcp.types.PromptListChangedNotification())
++            await ctx.send_notification(notification=mcp.types.ToolListChangedNotification())
++            await ctx.send_notification(notification=mcp.types.ResourceListChangedNotification())
++            await ctx.send_notification(notification=mcp.types.PromptListChangedNotification())
+             return "All notifications sent"
+ 
+         async with Client(server, message_handler=recording_message_handler) as client:
+diff --git a/tests/server/middleware/test_caching.py b/tests/server/middleware/test_caching.py
+index d326e82369308762db5e2209f2a9cc83ba67a001..862a89a686192a4f42abea0825f663030586e471 100644
+--- a/tests/server/middleware/test_caching.py
++++ b/tests/server/middleware/test_caching.py
+@@ -138,7 +138,7 @@ class TrackingCalculator:
+     async def update_tool_list(self, context: Context):
+         import mcp.types
+ 
+-        await context.send_notification(mcp.types.ToolListChangedNotification())
++        await context.send_notification(notification=mcp.types.ToolListChangedNotification())
+ 
+     def add_tools(self, fastmcp: FastMCP, prefix: str = ""):
+         _ = fastmcp.add_tool(tool=Tool.from_function(fn=self.add, name=f"{prefix}add"))

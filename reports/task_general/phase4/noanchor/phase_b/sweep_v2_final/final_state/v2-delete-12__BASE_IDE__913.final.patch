@@ -1,0 +1,36 @@
+diff --git a/src/marshmallow/fields.py b/src/marshmallow/fields.py
+index c14c89cc008e12faef343c486d28dc779ac2fe9b..d95bc88500eb28467069fe255cd876ded4b3d932 100644
+--- a/src/marshmallow/fields.py
++++ b/src/marshmallow/fields.py
+@@ -397,10 +397,6 @@ class Field(FieldABC):
+ 
+     # Properties
+ 
+-    @property
+-    def context(self):
+-        """The context dictionary for the parent :class:`Schema`."""
+-        return self.parent.context
+ 
+ 
+ class Raw(Field):
+@@ -512,7 +508,6 @@ class Nested(Field):
+ 
+             if isinstance(nested, SchemaABC):
+                 self._schema = copy.copy(nested)
+-                self._schema.context.update(context)
+                 # Respect only and exclude passed from parent and re-initialize fields
+                 set_class = self._schema.set_class
+                 if self.only is not None:
+@@ -1960,10 +1955,8 @@ class Function(Field):
+ 
+     def _call_or_raise(self, func, value, attr):
+         if len(utils.get_func_args(func)) > 1:
+-            if self.parent.context is None:
+-                msg = f"No context available for Function field {attr!r}"
+-                raise ValidationError(msg)
+-            return func(value, self.parent.context)
++            msg = f"No context available for Function field {attr!r}"
++            raise ValidationError(msg)
+         return func(value)
+ 
+ 

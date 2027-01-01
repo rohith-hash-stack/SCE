@@ -1,0 +1,153 @@
+diff --git a/instructor/v2/providers/anthropic/handlers.py b/instructor/v2/providers/anthropic/handlers.py
+index 798c4ff331c27b27d01c2892256a938cb3d8d8d0..88d85773b5c8a7458ef223e71f3cba8ae12bd67c 100644
+--- a/instructor/v2/providers/anthropic/handlers.py
++++ b/instructor/v2/providers/anthropic/handlers.py
+@@ -190,37 +190,7 @@ class AnthropicHandlerBase(ModeHandler):
+     def __init__(self) -> None:
+         self._streaming_models: WeakKeyDictionary[type[Any], None] = WeakKeyDictionary()
+ 
+-    def _register_streaming_from_kwargs(
+-        self, response_model: type[BaseModel] | None, kwargs: dict[str, Any]
+-    ) -> None:
+-        if response_model is None:
+-            return
+-        if kwargs.get("stream"):
+-            self.mark_streaming_model(response_model, True)
+-
+-    def mark_streaming_model(
+-        self, response_model: type[BaseModel] | None, stream: bool
+-    ) -> None:
+-        """Record that the response model expects streaming output."""
+ 
+-        if not stream or response_model is None:
+-            return
+-        if inspect.isclass(response_model) and issubclass(
+-            response_model, (IterableBase, PartialBase)
+-        ):
+-            self._streaming_models[response_model] = None
+-
+-    def _consume_streaming_flag(
+-        self, response_model: type[BaseModel] | ParallelBase | None
+-    ) -> bool:
+-        if response_model is None:
+-            return False
+-        if not inspect.isclass(response_model):
+-            return False
+-        if response_model in self._streaming_models:
+-            del self._streaming_models[response_model]
+-            return True
+-        return False
+ 
+     def extract_streaming_json(
+         self, completion: TypingIterable[Any]
+@@ -319,13 +289,7 @@ class AnthropicHandlerBase(ModeHandler):
+             Any,
+         ],
+     ) -> Any:
+-        if self._consume_streaming_flag(response_model):
+-            return self._parse_streaming_response(
+-                response_model,
+-                response,
+-                validation_context,
+-                strict,
+-            )
++
+ 
+         parsed = parser(response, response_model, validation_context, strict)
+         return self._finalize_parsed_result(response_model, response, parsed)
+@@ -371,7 +335,7 @@ class AnthropicToolsHandler(AnthropicHandlerBase):
+                 type[BaseModel], prepare_response_model(response_model)
+             )
+ 
+-        self._register_streaming_from_kwargs(response_model, new_kwargs)
++
+ 
+         if is_parallel:
+             tool_schemas = handle_anthropic_parallel_model(response_model)
+@@ -554,7 +518,6 @@ class AnthropicParallelToolsHandler(AnthropicHandlerBase):
+         response_model: type[BaseModel] | None,
+         kwargs: dict[str, Any],
+     ) -> tuple[type[BaseModel] | None, dict[str, Any]]:
+-        self._register_streaming_from_kwargs(response_model, kwargs)
+ 
+         new_kwargs = kwargs.copy()
+         if new_kwargs.get("stream"):
+@@ -648,7 +611,6 @@ class AnthropicJSONHandler(AnthropicHandlerBase):
+         response_model: type[BaseModel] | None,
+         kwargs: dict[str, Any],
+     ) -> tuple[type[BaseModel] | None, dict[str, Any]]:
+-        self._register_streaming_from_kwargs(response_model, kwargs)
+ 
+         new_kwargs = kwargs.copy()
+         system_messages = extract_system_messages(new_kwargs.get("messages", []))
+@@ -783,8 +745,6 @@ class AnthropicStructuredOutputsHandler(AnthropicHandlerBase):
+         response_model: type[BaseModel] | None,
+         kwargs: dict[str, Any],
+     ) -> tuple[type[BaseModel] | None, dict[str, Any]]:
+-        self._register_streaming_from_kwargs(response_model, kwargs)
+-
+         if response_model is None:
+             from instructor.v2.core.errors import ConfigurationError
+ 
+diff --git a/instructor/v2/providers/openai/handlers.py b/instructor/v2/providers/openai/handlers.py
+index 41b0931b6b6c861491705f1da651b3d4f34cba90..febd204b77248e6a2be23feefe24f7616cd26cc9 100644
+--- a/instructor/v2/providers/openai/handlers.py
++++ b/instructor/v2/providers/openai/handlers.py
+@@ -420,11 +420,10 @@ class OpenAIHandlerBase(ModeHandler):
+         stream: bool,
+     ) -> bool:
+         """Return whether a response needs DSL streaming parsing."""
+-        registered = self._consume_streaming_flag(response_model)
+         return bool(
+             inspect.isclass(response_model)
+             and issubclass(response_model, (IterableBase, PartialBase))
+-            and (stream or registered)
++            and stream
+         )
+ 
+     def extract_streaming_json(
+diff --git a/tests/coverage/test_anthropic_handlers_coverage.py b/tests/coverage/test_anthropic_handlers_coverage.py
+index dd51240d67d0391251a17854222dd3fe10d3f693..cd2c1f4e26b048ccb00a202476be86afcbe89c91 100644
+--- a/tests/coverage/test_anthropic_handlers_coverage.py
++++ b/tests/coverage/test_anthropic_handlers_coverage.py
+@@ -299,7 +299,6 @@ def test_convert_messages_uses_the_correct_anthropic_mode(
+ def test_streaming_flag_is_consumed_once_and_sync_models_parse_real_chunks() -> None:
+     tools = AnthropicToolsHandler()
+     iterable_model = IterableModel(User)
+-    tools.mark_streaming_model(iterable_model, True)
+     parsed_iterable = tools.parse_response(
+         [chunk(partial_json='{"tasks":[{"name":"Ada"},{"name":"Grace"}]}')],
+         iterable_model,
+@@ -309,29 +308,23 @@ def test_streaming_flag_is_consumed_once_and_sync_models_parse_real_chunks() ->
+ 
+     assert inspect.isgenerator(parsed_iterable)
+     assert list(parsed_iterable) == [User(name="Ada"), User(name="Grace")]
+-    assert tools._consume_streaming_flag(iterable_model) is False
+-    assert tools._consume_streaming_flag(None) is False
+-    assert tools._consume_streaming_flag(ParallelBase(User)) is False
+ 
+     json_handler = AnthropicJSONHandler()
+     partial_model = Partial[User]
+-    json_handler._register_streaming_from_kwargs(partial_model, {"stream": True})
+     parsed_partial = json_handler.parse_response(
+         [chunk(text='{"name":"Ad'), chunk(text='a"}')], partial_model
+     )
+ 
+     assert [item.name for item in parsed_partial] == ["Ad", "Ada"]
+-    json_handler.mark_streaming_model(User, True)
+-    json_handler.mark_streaming_model(partial_model, False)
+-    json_handler._register_streaming_from_kwargs(None, {"stream": True})
+-    assert json_handler._consume_streaming_flag(User) is False
++
++
+ 
+ 
+ @pytest.mark.asyncio
+ async def test_async_streaming_parse_returns_the_model_async_generator() -> None:
+     iterable_model = IterableModel(User)
+     handler = AnthropicToolsHandler()
+-    handler.mark_streaming_model(iterable_model, True)
++
+ 
+     result = handler.parse_response(
+         async_items([chunk(partial_json='{"tasks":[{"name":"Ada"}]}')]),

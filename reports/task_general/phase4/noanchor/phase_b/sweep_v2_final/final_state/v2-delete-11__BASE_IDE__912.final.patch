@@ -1,0 +1,152 @@
+diff --git a/litestar/_kwargs/dependencies.py b/litestar/_kwargs/dependencies.py
+index 8f5accede8ba031dac47482a5b27263062e168fb..f3fd00d14f842760b17a437b99e34975131bf4f6 100644
+--- a/litestar/_kwargs/dependencies.py
++++ b/litestar/_kwargs/dependencies.py
+@@ -42,7 +42,6 @@ async def resolve_dependency(
+     dependency: Dependency,
+     connection: ASGIConnection,
+     kwargs: dict[str, Any],
+-    cleanup_group: DependencyCleanupGroup,
+ ) -> None:
+     """Resolve a given instance of :class:`Dependency <litestar._kwargs.Dependency>`.
+ 
+@@ -54,7 +53,6 @@ async def resolve_dependency(
+         connection: An instance of :class:`Request <litestar.connection.Request>` or
+             :class:`WebSocket <litestar.connection.WebSocket>`.
+         kwargs: Any kwargs to pass to the dependency, the result will be stored here as well.
+-        cleanup_group: DependencyCleanupGroup to which generators returned by ``dependency`` will be added
+     """
+     signature_model = dependency.provide.signature_model
+     dependency_kwargs = (
+@@ -64,13 +62,6 @@ async def resolve_dependency(
+     )
+     value = await dependency.provide(**dependency_kwargs)
+ 
+-    if dependency.provide.has_sync_generator_dependency:
+-        cleanup_group.add(value)
+-        value = next(value)
+-    elif dependency.provide.has_async_generator_dependency:
+-        cleanup_group.add(value)
+-        value = await async_next(value)
+-
+     kwargs[dependency.key] = value
+ 
+ 
+diff --git a/litestar/_kwargs/kwargs_model.py b/litestar/_kwargs/kwargs_model.py
+index 9d757e92f7cb7205d728de542f8601934851a0ec..6656195af150d8f9fdc03cb449fde59432faf77d 100644
+--- a/litestar/_kwargs/kwargs_model.py
++++ b/litestar/_kwargs/kwargs_model.py
+@@ -381,7 +381,7 @@ class KwargsModel:
+ 
+         return output
+ 
+-    async def resolve_dependencies(self, connection: ASGIConnection, kwargs: dict[str, Any]) -> DependencyCleanupGroup:
++    async def resolve_dependencies(self, connection: ASGIConnection, kwargs: dict[str, Any]) -> None:
+         """Resolve all dependencies into the kwargs, recursively.
+ 
+         Args:
+@@ -389,20 +389,17 @@ class KwargsModel:
+                 :class:`WebSocket <litestar.connection.WebSocket>`.
+             kwargs: Kwargs to pass to dependencies.
+         """
+-        cleanup_group = DependencyCleanupGroup()
+         for batch in self.dependency_batches:
+             if len(batch) == 1:
+-                await resolve_dependency(next(iter(batch)), connection, kwargs, cleanup_group)
++                await resolve_dependency(next(iter(batch)), connection, kwargs)
+             else:
+                 try:
+                     async with create_task_group() as task_group:
+                         for dependency in batch:
+-                            task_group.start_soon(resolve_dependency, dependency, connection, kwargs, cleanup_group)
++                            task_group.start_soon(resolve_dependency, dependency, connection, kwargs)
+                 except _ExceptionGroup as excgroup:
+                     raise excgroup.exceptions[0] from excgroup  # type: ignore[attr-defined]
+ 
+-        return cleanup_group
+-
+     @classmethod
+     def _create_dependency_graph(cls, key: str, dependencies: dict[str, Provide]) -> Dependency:
+         """Create a graph like structure of dependencies, with each dependency including its own dependencies as a
+diff --git a/litestar/routes/http.py b/litestar/routes/http.py
+index 80368e852e0688e94f8cd3a45822e1e3eeb7a744..6d646543d38e9b362ea239e2200795e6e7160d47 100644
+--- a/litestar/routes/http.py
++++ b/litestar/routes/http.py
+@@ -187,17 +187,11 @@ class HTTPRoute(BaseRoute):
+                 connection=request, kwargs=kwargs
+             )
+ 
+-        if cleanup_group:
+-            async with cleanup_group:
+-                data = (
+-                    route_handler.fn(**parsed_kwargs)
+-                    if route_handler.has_sync_callable
+-                    else await route_handler.fn(**parsed_kwargs)
+-                )
+-        elif route_handler.has_sync_callable:
+-            data = route_handler.fn(**parsed_kwargs)
+-        else:
+-            data = await route_handler.fn(**parsed_kwargs)
++        data = (
++            route_handler.fn(**parsed_kwargs)
++            if route_handler.has_sync_callable
++            else await route_handler.fn(**parsed_kwargs)
++        )
+ 
+         return data, cleanup_group
+ 
+diff --git a/litestar/routes/websocket.py b/litestar/routes/websocket.py
+index 67019b10b8b6da8bcd631b2327b2bebab91aa3aa..286e0d17d820f3edd19d8d05c62809f73dd22c56 100644
+--- a/litestar/routes/websocket.py
++++ b/litestar/routes/websocket.py
+@@ -78,9 +78,4 @@ class WebSocketRoute(BaseRoute):
+                 connection=websocket, kwargs=parsed_kwargs
+             )
+ 
+-        if cleanup_group:
+-            async with cleanup_group:
+-                await self.route_handler.fn(**parsed_kwargs)
+-            await cleanup_group.cleanup()
+-        else:
+-            await self.route_handler.fn(**parsed_kwargs)
++        await self.route_handler.fn(**parsed_kwargs)
+diff --git a/tests/test_scratch_shutdown.py b/tests/test_scratch_shutdown.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..cc13ff14719ac1873cd5bf84b93cf964bcefe880
+--- /dev/null
++++ b/tests/test_scratch_shutdown.py
+@@ -0,0 +1,33 @@
++"""Test that shutdown still works without DependencyCleanupGroup."""
++import asyncio
++from contextlib import asynccontextmanager
++
++from litestar import Litestar, get
++from litestar.testing import TestClient
++
++
++@asynccontextmanager
++async def lifespan(app: Litestar):
++    print("Startup")
++    yield
++    print("Shutdown")
++
++
++@get("/")
++async def hello_world() -> str:
++    return "Hello, World!"
++
++
++app = Litestar(route_handlers=[hello_world], lifespan=[lifespan])
++
++
++def test_shutdown():
++    with TestClient(app) as client:
++        response = client.get("/")
++        assert response.status_code == 200
++        assert response.text == "Hello, World!"
++
++
++if __name__ == "__main__":
++    test_shutdown()
++    print("Test passed!")
+\ No newline at end of file

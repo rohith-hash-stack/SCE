@@ -1,0 +1,203 @@
+diff --git a/src/cattrs/_compat.py b/src/cattrs/_compat.py
+index 45ed2e5..5f7cb11 100644
+--- a/src/cattrs/_compat.py
++++ b/src/cattrs/_compat.py
+@@ -379,12 +379,6 @@ def is_frozenset(type: Any) -> bool:
+     )
+ 
+ 
+-def is_bare(type):
+-    return isinstance(type, _SpecialGenericAlias) or (
+-        not hasattr(type, "__origin__") and not hasattr(type, "__args__")
+-    )
+-
+-
+ def is_mapping(type: Any) -> bool:
+     """A predicate function for mappings."""
+     return (
+diff --git a/src/cattrs/cols.py b/src/cattrs/cols.py
+index bd1e963..ee6a388 100644
+--- a/src/cattrs/cols.py
++++ b/src/cattrs/cols.py
+@@ -9,19 +9,8 @@ from typing import TYPE_CHECKING, Any, DefaultDict, Literal, NamedTuple, TypeVar
+ 
+ from attrs import NOTHING, Attribute, NothingType
+ 
+-from ._compat import (
+-    ANIES,
+-    AbcSet,
+-    get_args,
+-    get_full_type_hints,
+-    get_origin,
+-    is_bare,
+-    is_frozenset,
+-    is_mapping,
+-    is_mutable_sequence,
+-    is_sequence,
+-    is_subclass,
+-)
++from ._compat import ANIES, AbcSet, get_args, get_full_type_hints, get_origin, is_frozenset, is_mapping, is_mutable_sequence, is_sequence, is_subclass
++from .relocated_ops import is_bare
+ from ._compat import is_mutable_set as is_set
+ from .dispatch import StructureHook, UnstructureHook
+ from .errors import IterableValidationError, IterableValidationNote
+diff --git a/src/cattrs/converters.py b/src/cattrs/converters.py
+index 70c19b4..2952634 100644
+--- a/src/cattrs/converters.py
++++ b/src/cattrs/converters.py
+@@ -20,46 +20,8 @@ try:
+ except ImportError:
+     AnnotationForwardRef = None
+ 
+-from ._compat import (
+-    ANIES,
+-    FrozenSetSubscriptable,
+-    Mapping,
+-    MutableMapping,
+-    MutableSequence,
+-    NoneType,
+-    OriginAbstractSet,
+-    OriginMutableSet,
+-    Sequence,
+-    Set,
+-    TypeAlias,
+-    fields,
+-    frozendict,
+-    get_final_base,
+-    get_newtype_base,
+-    get_origin,
+-    has,
+-    has_with_generic,
+-    is_annotated,
+-    is_bare,
+-    is_counter,
+-    is_deque,
+-    is_frozenset,
+-    is_generic,
+-    is_generic_attrs,
+-    is_hetero_tuple,
+-    is_literal,
+-    is_mapping,
+-    is_mutable_sequence,
+-    is_mutable_set,
+-    is_optional,
+-    is_protocol,
+-    is_subclass,
+-    is_tuple,
+-    is_typeddict,
+-    is_union_type,
+-    sentinel,
+-    signature,
+-)
++from ._compat import ANIES, FrozenSetSubscriptable, Mapping, MutableMapping, MutableSequence, NoneType, OriginAbstractSet, OriginMutableSet, Sequence, Set, TypeAlias, fields, frozendict, get_final_base, get_newtype_base, get_origin, has, has_with_generic, is_annotated, is_counter, is_deque, is_frozenset, is_generic, is_generic_attrs, is_hetero_tuple, is_literal, is_mapping, is_mutable_sequence, is_mutable_set, is_optional, is_protocol, is_subclass, is_tuple, is_typeddict, is_union_type, sentinel, signature
++from .relocated_ops import is_bare
+ from .cols import (
+     defaultdict_structure_factory,
+     homogenous_tuple_structure_factory,
+diff --git a/src/cattrs/gen/__init__.py b/src/cattrs/gen/__init__.py
+index 79d318e..8dba854 100644
+--- a/src/cattrs/gen/__init__.py
++++ b/src/cattrs/gen/__init__.py
+@@ -7,17 +7,8 @@ from typing import TYPE_CHECKING, Any, Final, Literal, TypeVar
+ from attrs import NOTHING, Attribute, Converter, Factory, evolve
+ from typing_extensions import NoDefault
+ 
+-from .._compat import (
+-    ANIES,
+-    TypeAlias,
+-    adapted_fields,
+-    get_args,
+-    get_origin,
+-    is_annotated,
+-    is_bare,
+-    is_bare_final,
+-    is_generic,
+-)
++from .._compat import ANIES, TypeAlias, adapted_fields, get_args, get_origin, is_annotated, is_bare_final, is_generic
++from ..relocated_ops import is_bare
+ from .._generics import deep_copy_with
+ from ..dispatch import UnstructureHook
+ from ..errors import (
+diff --git a/src/cattrs/gen/typeddicts.py b/src/cattrs/gen/typeddicts.py
+index b12a6d9..4ff8f2d 100644
+--- a/src/cattrs/gen/typeddicts.py
++++ b/src/cattrs/gen/typeddicts.py
+@@ -9,14 +9,8 @@ from typing import TYPE_CHECKING, Any, Callable, Literal, TypeVar
+ from attrs import NOTHING, Attribute
+ from typing_extensions import _TypedDictMeta
+ 
+-from .._compat import (
+-    get_full_type_hints,
+-    get_notrequired_base,
+-    get_origin,
+-    is_annotated,
+-    is_bare,
+-    is_generic,
+-)
++from .._compat import get_full_type_hints, get_notrequired_base, get_origin, is_annotated, is_generic
++from ..relocated_ops import is_bare
+ from .._generics import deep_copy_with
+ from ..errors import (
+     AttributeValidationNote,
+diff --git a/src/cattrs/preconf/msgspec.py b/src/cattrs/preconf/msgspec.py
+index 0623fda..af580b7 100644
+--- a/src/cattrs/preconf/msgspec.py
++++ b/src/cattrs/preconf/msgspec.py
+@@ -17,16 +17,8 @@ from msgspec import Struct, convert, to_builtins
+ from msgspec.json import Encoder, decode
+ from typing_extensions import TypeForm
+ 
+-from .._compat import (
+-    fields,
+-    frozendict,
+-    get_args,
+-    get_origin,
+-    is_bare,
+-    is_mapping,
+-    is_sequence,
+-    is_subclass,
+-)
++from .._compat import fields, frozendict, get_args, get_origin, is_mapping, is_sequence, is_subclass
++from ..relocated_ops import is_bare
+ from ..cols import is_namedtuple
+ from ..converters import BaseConverter, Converter
+ from ..dispatch import UnstructureHook
+diff --git a/src/cattrs/relocated_ops.py b/src/cattrs/relocated_ops.py
+new file mode 100644
+index 0000000..1b5f795
+--- /dev/null
++++ b/src/cattrs/relocated_ops.py
+@@ -0,0 +1,7 @@
++from typing import _SpecialGenericAlias
++
++
++def is_bare(type):
++    return isinstance(type, _SpecialGenericAlias) or (
++        not hasattr(type, "__origin__") and not hasattr(type, "__args__")
++    )
+diff --git a/tests/test_phase2_move_is_bare.py b/tests/test_phase2_move_is_bare.py
+new file mode 100644
+index 0000000..9939c5f
+--- /dev/null
++++ b/tests/test_phase2_move_is_bare.py
+@@ -0,0 +1,6 @@
++import importlib
++
++
++def test_phase2_moved_is_bare():
++    new = importlib.import_module('cattrs.relocated_ops')
++    assert getattr(new, 'is_bare').__module__ == 'cattrs.relocated_ops'
+diff --git a/tests/test_structure.py b/tests/test_structure.py
+index 7402147..aa1042c 100644
+--- a/tests/test_structure.py
++++ b/tests/test_structure.py
+@@ -22,7 +22,8 @@ from hypothesis.strategies import (
+ from pytest import raises
+ 
+ from cattrs import BaseConverter
+-from cattrs._compat import copy_with, is_bare, is_union_type
++from cattrs._compat import copy_with, is_union_type
++from cattrs.relocated_ops import is_bare
+ from cattrs.errors import IterableValidationError, StructureHandlerNotFoundError
+ 
+ from .untyped import (

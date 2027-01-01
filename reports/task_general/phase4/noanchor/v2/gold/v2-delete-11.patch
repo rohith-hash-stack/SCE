@@ -1,0 +1,457 @@
+diff --git a/litestar/_kwargs/cleanup.py b/litestar/_kwargs/cleanup.py
+index 12e5f31af..666f48921 100644
+--- a/litestar/_kwargs/cleanup.py
++++ b/litestar/_kwargs/cleanup.py
+@@ -1,8 +1,13 @@
+ from __future__ import annotations
+ 
+-from inspect import Traceback, isasyncgen
++import sys
++from contextlib import AbstractAsyncContextManager
++from inspect import isasyncgen
+ from typing import TYPE_CHECKING, Any, AsyncGenerator, Awaitable, Callable, Generator
+ 
++if sys.version_info < (3, 11):
++    from exceptiongroup import ExceptionGroup
++
+ from anyio import create_task_group
+ 
+ from litestar.utils import ensure_async_callable
+@@ -12,10 +17,12 @@ __all__ = ("DependencyCleanupGroup",)
+ 
+ 
+ if TYPE_CHECKING:
++    from types import TracebackType
++
+     from litestar.types import AnyGenerator
+ 
+ 
+-class DependencyCleanupGroup:
++class DependencyCleanupGroup(AbstractAsyncContextManager):
+     """Wrapper for generator based dependencies.
+ 
+     Simplify cleanup by wrapping :func:`next` / :func:`anext` calls and providing facilities to
+@@ -24,8 +31,6 @@ class DependencyCleanupGroup:
+     exceptions caught in this manner will be re-raised after they have been thrown in the generators.
+     """
+ 
+-    __slots__ = ("_closed", "_generators")
+-
+     def __init__(self, generators: list[AnyGenerator] | None = None) -> None:
+         """Initialize ``DependencyCleanupGroup``.
+ 
+@@ -45,7 +50,7 @@ class DependencyCleanupGroup:
+             None
+         """
+         if self._closed:
+-            raise RuntimeError("Cannot call cleanup on a closed DependencyCleanupGroup")
++            raise RuntimeError("Cannot call .add on a closed DependencyCleanupGroup")
+         self._generators.append(generator)
+ 
+     @staticmethod
+@@ -62,7 +67,18 @@ class DependencyCleanupGroup:
+ 
+         return ensure_async_callable(wrapped)
+ 
+-    async def cleanup(self) -> None:
++    async def close(self, exc: BaseException | None = None) -> None:
++        if self._closed:
++            raise RuntimeError("Cannot call cleanup on a closed DependencyCleanupGroup")
++
++        self._closed = True
++
++        if exc is None:
++            await self._cleanup()
++        else:
++            await self._throw(exc)
++
++    async def _cleanup(self) -> None:
+         """Execute cleanup by calling :func:`next` / :func:`anext` on all generators.
+ 
+         If there are multiple generators to be called, they will be executed in a :class:`anyio.TaskGroup`.
+@@ -70,10 +86,6 @@ class DependencyCleanupGroup:
+         Returns:
+             None
+         """
+-        if self._closed:
+-            raise RuntimeError("Cannot call cleanup on a closed DependencyCleanupGroup")
+-
+-        self._closed = True
+ 
+         if not self._generators:
+             return
+@@ -95,18 +107,18 @@ class DependencyCleanupGroup:
+         self,
+         exc_type: type[BaseException] | None,
+         exc_val: BaseException | None,
+-        exc_tb: Traceback | None,
++        exc_tb: TracebackType | None,
+     ) -> None:
+         """If an exception was raised within the contextmanager block, throw it into all generators."""
+-        if exc_val:
+-            await self.throw(exc_val)
++        await self.close(exc_val)
+ 
+-    async def throw(self, exc: BaseException) -> None:
++    async def _throw(self, exc: BaseException) -> None:
+         """Throw an exception in all generators sequentially.
+ 
+         Args:
+             exc: Exception to throw
+         """
++        exceptions = []
+         for gen in self._generators:
+             try:
+                 if isasyncgen(gen):
+@@ -115,3 +127,12 @@ class DependencyCleanupGroup:
+                     gen.throw(exc)  # type: ignore[union-attr]
+             except (StopIteration, StopAsyncIteration):
+                 continue
++            except Exception as cleanup_exc:  # noqa: BLE001
++                if cleanup_exc is not exc:
++                    exceptions.append(cleanup_exc)
++
++        if exceptions:
++            raise ExceptionGroup(
++                "Exceptions occurred during cleanup of dependencies",
++                exceptions,
++            ) from exc
+diff --git a/litestar/routes/http.py b/litestar/routes/http.py
+index 80368e852..2b6a4f79c 100644
+--- a/litestar/routes/http.py
++++ b/litestar/routes/http.py
+@@ -1,5 +1,6 @@
+ from __future__ import annotations
+ 
++import contextlib
+ from itertools import chain
+ from typing import TYPE_CHECKING, Any
+ 
+@@ -17,7 +18,6 @@ from litestar.utils.scope.state import ScopeState
+ 
+ if TYPE_CHECKING:
+     from litestar._kwargs import KwargsModel
+-    from litestar._kwargs.cleanup import DependencyCleanupGroup
+     from litestar.connection import Request
+     from litestar.types import ASGIApp, HTTPScope, Method, Receive, Scope, Send
+ 
+@@ -134,9 +134,9 @@ class HTTPRoute(BaseRoute):
+             scope=scope, request=request, parameter_model=parameter_model, route_handler=route_handler
+         )
+ 
+-    async def _call_handler_function(
++    async def _call_handler_function(  # type: ignore[return]
+         self, scope: Scope, request: Request, parameter_model: KwargsModel, route_handler: HTTPRouteHandler
+-    ) -> ASGIApp:
++    ) -> ASGIApp:  # pyright: ignore[reportGeneralTypeIssues]
+         """Call the before request handlers, retrieve any data required for the route handler, and call the route
+         handler's ``to_response`` method.
+ 
+@@ -144,62 +144,44 @@ class HTTPRoute(BaseRoute):
+         it tries to pass it to an appropriate exception handler - if defined.
+         """
+         response_data: Any = None
+-        cleanup_group: DependencyCleanupGroup | None = None
+ 
+         if before_request_handler := route_handler.resolve_before_request():
+             response_data = await before_request_handler(request)
+ 
+-        if not response_data:
+-            response_data, cleanup_group = await self._get_response_data(
+-                route_handler=route_handler, parameter_model=parameter_model, request=request
+-            )
++        # create and enter an AsyncExit stack as we may or may not have a
++        # 'DependencyCleanupGroup' to enter and exit
++        stack = contextlib.AsyncExitStack()
+ 
+-        response: ASGIApp = await route_handler.to_response(
+-            app=scope["litestar_app"], data=response_data, request=request
+-        )
++        # mypy cannot infer that 'stack' never swallows exceptions, therefore it thinks
++        # this method is potentially missing a 'return' statement
++        async with stack:
++            if not response_data:
++                parsed_kwargs: dict[str, Any] = {}
+ 
+-        if cleanup_group:
+-            await cleanup_group.cleanup()
++                if parameter_model.has_kwargs and route_handler.signature_model:
++                    try:
++                        kwargs = await parameter_model.to_kwargs(connection=request)
++                    except SerializationException as e:
++                        raise ClientException(str(e)) from e
+ 
+-        return response
++                    if kwargs.get("data") is Empty:
++                        del kwargs["data"]
+ 
+-    @staticmethod
+-    async def _get_response_data(
+-        route_handler: HTTPRouteHandler, parameter_model: KwargsModel, request: Request
+-    ) -> tuple[Any, DependencyCleanupGroup | None]:
+-        """Determine what kwargs are required for the given route handler's ``fn`` and calls it."""
+-        parsed_kwargs: dict[str, Any] = {}
+-        cleanup_group: DependencyCleanupGroup | None = None
+-
+-        if parameter_model.has_kwargs and route_handler.signature_model:
+-            try:
+-                kwargs = await parameter_model.to_kwargs(connection=request)
+-            except SerializationException as e:
+-                raise ClientException(str(e)) from e
+-
+-            if kwargs.get("data") is Empty:
+-                del kwargs["data"]
+-
+-            if parameter_model.dependency_batches:
+-                cleanup_group = await parameter_model.resolve_dependencies(request, kwargs)
+-
+-            parsed_kwargs = route_handler.signature_model.parse_values_from_connection_kwargs(
+-                connection=request, kwargs=kwargs
+-            )
++                    if parameter_model.dependency_batches:
++                        cleanup_group = await parameter_model.resolve_dependencies(request, kwargs)
++                        await stack.enter_async_context(cleanup_group)
++
++                    parsed_kwargs = route_handler.signature_model.parse_values_from_connection_kwargs(
++                        connection=request, kwargs=kwargs
++                    )
+ 
+-        if cleanup_group:
+-            async with cleanup_group:
+-                data = (
++                response_data = (
+                     route_handler.fn(**parsed_kwargs)
+                     if route_handler.has_sync_callable
+                     else await route_handler.fn(**parsed_kwargs)
+                 )
+-        elif route_handler.has_sync_callable:
+-            data = route_handler.fn(**parsed_kwargs)
+-        else:
+-            data = await route_handler.fn(**parsed_kwargs)
+ 
+-        return data, cleanup_group
++            return await route_handler.to_response(app=scope["litestar_app"], data=response_data, request=request)
+ 
+     @staticmethod
+     async def _get_cached_response(request: Request, route_handler: HTTPRouteHandler) -> ASGIApp | None:
+diff --git a/litestar/routes/websocket.py b/litestar/routes/websocket.py
+index 67019b10b..894602ea2 100644
+--- a/litestar/routes/websocket.py
++++ b/litestar/routes/websocket.py
+@@ -81,6 +81,5 @@ class WebSocketRoute(BaseRoute):
+         if cleanup_group:
+             async with cleanup_group:
+                 await self.route_handler.fn(**parsed_kwargs)
+-            await cleanup_group.cleanup()
+         else:
+             await self.route_handler.fn(**parsed_kwargs)
+diff --git a/tests/unit/test_kwargs/test_cleanup_group.py b/tests/unit/test_kwargs/test_cleanup_group.py
+index 8794f9d53..e5b255f63 100644
+--- a/tests/unit/test_kwargs/test_cleanup_group.py
++++ b/tests/unit/test_kwargs/test_cleanup_group.py
+@@ -1,6 +1,12 @@
++from __future__ import annotations
++
++import sys
+ from typing import AsyncGenerator, Generator
+ from unittest.mock import MagicMock
+ 
++if sys.version_info < (3, 11):
++    from exceptiongroup import ExceptionGroup
++
+ import pytest
+ 
+ from litestar._kwargs.cleanup import DependencyCleanupGroup
+@@ -20,8 +26,10 @@ def async_cleanup_mock() -> MagicMock:
+ @pytest.fixture
+ def generator(cleanup_mock: MagicMock) -> Generator[str, None, None]:
+     def func() -> Generator[str, None, None]:
+-        yield "hello"
+-        cleanup_mock()
++        try:
++            yield "hello"
++        finally:
++            cleanup_mock()
+ 
+     return func()
+ 
+@@ -29,8 +37,10 @@ def generator(cleanup_mock: MagicMock) -> Generator[str, None, None]:
+ @pytest.fixture
+ def async_generator(async_cleanup_mock: MagicMock) -> AsyncGenerator[str, None]:
+     async def func() -> AsyncGenerator[str, None]:
+-        yield "world"
+-        async_cleanup_mock()
++        try:
++            yield "world"
++        finally:
++            async_cleanup_mock()
+ 
+     return func()
+ 
+@@ -47,13 +57,13 @@ async def test_cleanup(generator: Generator[str, None, None], cleanup_mock: Magi
+     next(generator)
+     group = DependencyCleanupGroup([generator])
+ 
+-    await group.cleanup()
++    await group.close()
+ 
+     cleanup_mock.assert_called_once()
+     assert group._closed
+ 
+ 
+-async def test_cleanup_multiple(
++async def test_cleanup_throw_multiple_exceptions(
+     generator: Generator[str, None, None],
+     async_generator: AsyncGenerator[str, None],
+     cleanup_mock: MagicMock,
+@@ -61,9 +71,47 @@ async def test_cleanup_multiple(
+ ) -> None:
+     next(generator)
+     await async_next(async_generator)
++
+     group = DependencyCleanupGroup([generator, async_generator])
+ 
+-    await group.cleanup()
++    await group.close(ValueError())
++
++    cleanup_mock.assert_called_once()
++    async_cleanup_mock.assert_called_once()
++    assert group._closed
++
++
++@pytest.mark.parametrize("exit_exception", (None, ValueError()))
++async def test_exception_during_close(
++    cleanup_mock: MagicMock,
++    async_cleanup_mock: MagicMock,
++    exit_exception: Exception | None,
++) -> None:
++    gen_exc = ValueError()
++
++    def gen_fn() -> Generator[None, None, None]:
++        try:
++            yield
++        finally:
++            cleanup_mock()
++            raise gen_exc  # raise an exception here
++
++    async def async_gen_fn() -> AsyncGenerator[None, None]:
++        try:
++            yield
++        finally:
++            async_cleanup_mock()  # we expect this to be called still
++
++    gen_1 = gen_fn()
++    gen_2 = async_gen_fn()
++    next(gen_1)
++    await async_next(gen_2)
++    group = DependencyCleanupGroup([gen_1, gen_2])
++
++    with pytest.raises(ExceptionGroup) as exc:
++        await group.close(exit_exception)
++
++    assert exc.value.exceptions == (gen_exc,)
+ 
+     cleanup_mock.assert_called_once()
+     async_cleanup_mock.assert_called_once()
+@@ -74,9 +122,9 @@ async def test_cleanup_on_closed_raises(generator: Generator[str, None, None]) -
+     next(generator)
+     group = DependencyCleanupGroup([generator])
+ 
+-    await group.cleanup()
++    await group.close()
+     with pytest.raises(RuntimeError):
+-        await group.cleanup()
++        await group.close()
+ 
+ 
+ async def test_add_on_closed_raises(
+@@ -85,7 +133,7 @@ async def test_add_on_closed_raises(
+     next(generator)
+     group = DependencyCleanupGroup([generator])
+ 
+-    await group.cleanup()
++    await group.close()
+ 
+     with pytest.raises(RuntimeError):
+         group.add(async_generator)
+diff --git a/tests/unit/test_kwargs/test_generator_dependencies.py b/tests/unit/test_kwargs/test_generator_dependencies.py
+index 13c62521c..fb093df78 100644
+--- a/tests/unit/test_kwargs/test_generator_dependencies.py
++++ b/tests/unit/test_kwargs/test_generator_dependencies.py
+@@ -1,10 +1,11 @@
+-from typing import AsyncGenerator, Callable, Dict, Generator
++from typing import Any, AsyncGenerator, Callable, Dict, Generator
+ from unittest.mock import MagicMock
+ 
+ import pytest
+ from pytest import FixtureRequest
+ 
+-from litestar import WebSocket, get, websocket
++from litestar import Response, WebSocket, get, websocket
++from litestar.response.base import ASGIResponse
+ from litestar.testing import create_test_client
+ 
+ 
+@@ -219,3 +220,62 @@ def test_generator_dependency_nested_error_during_cleanup(
+         finally_mock.assert_called_once()
+         exception_mock.assert_called_once()
+         cleanup_mock_no_raise.assert_called_once()
++
++
++def test_exception_on_response_thrown_into_generators() -> None:
++    counter = 0
++
++    async def dependency() -> AsyncGenerator[int, None]:
++        nonlocal counter
++        counter += 1
++        try:
++            yield counter
++        finally:
++            counter -= 1
++
++    class CustomResponse(Response[str]):
++        def to_asgi_response(
++            self,
++            *args: Any,
++            **kwargs: Any,
++        ) -> ASGIResponse:
++            raise Exception("foo")
++
++    @get("/", dependencies={"dep": dependency})
++    def handler(dep: int) -> CustomResponse:
++        return CustomResponse("")
++
++    with create_test_client(route_handlers=[handler]) as client:
++        res = client.get("/")
++        assert res.status_code == 500
++        assert counter == 0
++
++
++def test_exception_thrown_during_cleanup_of_exception() -> None:
++    counter = 0
++
++    async def dependency() -> AsyncGenerator[int, None]:
++        nonlocal counter
++        counter += 1
++        try:
++            yield counter
++        finally:
++            counter -= 1
++            raise ValueError()
++
++    class CustomResponse(Response[str]):
++        def to_asgi_response(
++            self,
++            *args: Any,
++            **kwargs: Any,
++        ) -> ASGIResponse:
++            raise Exception("foo")
++
++    @get("/", dependencies={"dep": dependency})
++    def handler(dep: int) -> CustomResponse:
++        return CustomResponse("")
++
++    with create_test_client(route_handlers=[handler]) as client:
++        res = client.get("/")
++        assert res.status_code == 500
++        assert counter == 0

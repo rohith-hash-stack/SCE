@@ -1,0 +1,129 @@
+diff --git a/src/cattr/preconf/__init__.py b/src/cattr/preconf/__init__.py
+index fa6ad352b659f5c2064da59af74bf9ed83db63ab..69b52d906737a09db38696b393fe724278b008bf 100644
+--- a/src/cattr/preconf/__init__.py
++++ b/src/cattr/preconf/__init__.py
+@@ -1,3 +1,3 @@
+-from cattrs.preconf import validate_datetime
++from cattrs.moved import validate_datetime
+ 
+ __all__ = ["validate_datetime"]
+diff --git a/src/cattrs/moved.py b/src/cattrs/moved.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..3d5efe7ac288a7de2439ccdbd8713223c9a1eabb
+--- /dev/null
++++ b/src/cattrs/moved.py
+@@ -0,0 +1,33 @@
++"""Functions that have been moved from other parts of the library."""
++
++from collections.abc import Callable
++from datetime import datetime
++from typing import Any, ParamSpec, TypeVar
++
++from ._compat import is_subclass
++from .converters import Converter, UnstructureHook
++from .errors import CattrsError
++from .fns import identity
++
++
++__all__ = ["validate_datetime"]
++
++
++def validate_datetime(v, _):
++    """Validate that a value is a datetime object.
++    
++    This function is used as a structure hook for datetime objects.
++    
++    Args:
++        v: The value to validate.
++        _: Unused, kept for compatibility with hook signatures.
++        
++    Returns:
++        The validated datetime object.
++        
++    Raises:
++        CattrsError: If the value is not a datetime object.
++    """
++    if not isinstance(v, datetime):
++        raise CattrsError(f"Expected datetime, got {v}")
++    return v
+\ No newline at end of file
+diff --git a/src/cattrs/preconf/__init__.py b/src/cattrs/preconf/__init__.py
+index 493a8f5f189fdcd6eaf8ef132f6c2e357a0d1b33..0d90744e28c0b15377f165ed5452b306e29794c0 100644
+--- a/src/cattrs/preconf/__init__.py
++++ b/src/cattrs/preconf/__init__.py
+@@ -7,12 +7,7 @@ from .._compat import is_subclass
+ from ..converters import Converter, UnstructureHook
+ from ..errors import CattrsError
+ from ..fns import identity
+-
+-
+-def validate_datetime(v, _):
+-    if not isinstance(v, datetime):
+-        raise CattrsError(f"Expected datetime, got {v}")
+-    return v
++from ..moved import validate_datetime
+ 
+ 
+ def unstructure_datetime_as_timestamp(v: datetime) -> float:
+diff --git a/src/cattrs/preconf/bson.py b/src/cattrs/preconf/bson.py
+index f4b1ab92bb5f3b681ef111ba9e04613a9c44567f..fe07e1a9a4c2197ab8086355cea2f84638c52143 100644
+--- a/src/cattrs/preconf/bson.py
++++ b/src/cattrs/preconf/bson.py
+@@ -14,11 +14,11 @@ from ..converters import BaseConverter, Converter
+ from ..dispatch import StructureHook
+ from ..fns import identity
+ from ..literals import is_literal_containing_enums
++from ..moved import validate_datetime
+ from ..strategies import configure_union_passthrough
+ from . import (
+     is_primitive_enum,
+     literals_with_enums_unstructure_factory,
+-    validate_datetime,
+     wrap,
+ )
+ 
+diff --git a/src/cattrs/preconf/pyyaml.py b/src/cattrs/preconf/pyyaml.py
+index 9d8f76ec8ff67ef2946e6f2452cab26ac3c67bf8..60014f9843318bfd470e8b123d9190fbdd2b5cf3 100644
+--- a/src/cattrs/preconf/pyyaml.py
++++ b/src/cattrs/preconf/pyyaml.py
+@@ -10,8 +10,9 @@ from yaml import safe_dump, safe_load
+ from .._compat import FrozenSetSubscriptable
+ from ..cols import is_namedtuple, namedtuple_unstructure_factory
+ from ..converters import BaseConverter, Converter
++from ..moved import validate_datetime
+ from ..strategies import configure_union_passthrough
+-from . import validate_datetime, wrap
++from . import wrap
+ 
+ __all__ = ["PyyamlConverter", "configure_converter", "make_converter"]
+ 
+diff --git a/src/cattrs/preconf/tomlkit.py b/src/cattrs/preconf/tomlkit.py
+index a573511741deeb425600fbb9f256ca7a7644a268..945db819f2cc5b2c608a5dfe5ce29deb93625595 100644
+--- a/src/cattrs/preconf/tomlkit.py
++++ b/src/cattrs/preconf/tomlkit.py
+@@ -14,8 +14,9 @@ from typing_extensions import TypeForm
+ from .._compat import is_mapping, is_subclass
+ from ..converters import BaseConverter, Converter
+ from ..fns import identity
++from ..moved import validate_datetime
+ from ..strategies import configure_union_passthrough
+-from . import validate_datetime, wrap
++from . import wrap
+ 
+ __all__ = ["TomlkitConverter", "configure_converter", "make_converter"]
+ 
+diff --git a/src/cattrs/preconf/tomllib.py b/src/cattrs/preconf/tomllib.py
+index 4fc1ce5ba15e761939d1ac8ffb5c7c1ba13902d1..40f07ad4010d708fc2ff60e635cd501f63127f74 100644
+--- a/src/cattrs/preconf/tomllib.py
++++ b/src/cattrs/preconf/tomllib.py
+@@ -22,8 +22,9 @@ except ImportError:  # pragma: nocover
+ from .._compat import is_mapping, is_subclass
+ from ..converters import BaseConverter, Converter
+ from ..fns import identity
++from ..moved import validate_datetime
+ from ..strategies import configure_union_passthrough
+-from . import validate_datetime, wrap
++from . import wrap
+ 
+ __all__ = ["TomllibConverter", "configure_converter", "make_converter"]
+ 

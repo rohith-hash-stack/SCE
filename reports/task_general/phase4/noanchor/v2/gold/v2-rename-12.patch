@@ -1,0 +1,232 @@
+diff --git a/examples/flask_example.py b/examples/flask_example.py
+index 597c86dc..3a0e2832 100644
+--- a/examples/flask_example.py
++++ b/examples/flask_example.py
+@@ -16,7 +16,7 @@ from flask_sqlalchemy import SQLAlchemy
+ from sqlalchemy.exc import NoResultFound
+ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+ 
+-from marshmallow import Schema, ValidationError, fields, pre_load
++from marshmallow import Schema, ValidationError, fields, perform_step
+ 
+ app = Flask(__name__)
+ app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:////tmp/quotes.db"
+@@ -72,7 +72,7 @@ class QuoteSchema(Schema):
+ 
+     # Allow client to pass author's full name in request body
+     # e.g. {"author': 'Tim Peters"} rather than {"first": "Tim", "last": "Peters"}
+-    @pre_load
++    @perform_step
+     def process_author(self, data, **kwargs):
+         author_name = data.get("author")
+         if author_name:
+diff --git a/src/marshmallow/__init__.py b/src/marshmallow/__init__.py
+index 60825ab5..1a138cfe 100644
+--- a/src/marshmallow/__init__.py
++++ b/src/marshmallow/__init__.py
+@@ -3,7 +3,7 @@ from marshmallow.decorators import (
+     post_dump,
+     post_load,
+     pre_dump,
+-    pre_load,
++    perform_step,
+     validates,
+     validates_schema,
+ )
+@@ -24,7 +24,7 @@ __all__ = [
+     "post_dump",
+     "post_load",
+     "pre_dump",
+-    "pre_load",
++    "perform_step",
+     "validates",
+     "validates_schema",
+ ]
+diff --git a/src/marshmallow/decorators.py b/src/marshmallow/decorators.py
+index d98d2efd..784bc4e0 100644
+--- a/src/marshmallow/decorators.py
++++ b/src/marshmallow/decorators.py
+@@ -73,7 +73,7 @@ from collections import defaultdict
+ 
+ PRE_DUMP = "pre_dump"
+ POST_DUMP = "post_dump"
+-PRE_LOAD = "pre_load"
++PRE_LOAD = "perform_step"
+ POST_LOAD = "post_load"
+ VALIDATES = "validates"
+ VALIDATES_SCHEMA = "validates_schema"
+@@ -172,7 +172,7 @@ def post_dump(
+     return set_hook(fn, POST_DUMP, many=pass_collection, pass_original=pass_original)
+ 
+ 
+-def pre_load(
++def perform_step(
+     fn: typing.Callable[..., typing.Any] | None = None,
+     *,
+     pass_collection: bool = False,
+diff --git a/src/marshmallow/fields.py b/src/marshmallow/fields.py
+index c375e74c..4d2f7ba3 100644
+--- a/src/marshmallow/fields.py
++++ b/src/marshmallow/fields.py
+@@ -82,7 +82,7 @@ class _BaseFieldKwargs(typing.TypedDict, total=False):
+     data_key: str | None
+     attribute: str | None
+     validate: types.Validator | typing.Iterable[types.Validator] | None
+-    pre_load: types.PreLoadCallable | typing.Iterable[types.PreLoadCallable] | None
++    perform_step: types.PreLoadCallable | typing.Iterable[types.PreLoadCallable] | None
+     post_load: types.PostLoadCallable | typing.Iterable[types.PostLoadCallable] | None
+     required: bool
+     allow_none: bool | None
+@@ -185,7 +185,7 @@ class Field(typing.Generic[_InternalT]):
+         data_key: str | None = None,
+         attribute: str | None = None,
+         validate: types.Validator | typing.Iterable[types.Validator] | None = None,
+-        pre_load: (
++        perform_step: (
+             types.PreLoadCallable | typing.Iterable[types.PreLoadCallable] | None
+         ) = None,
+         post_load: (
+@@ -205,7 +205,7 @@ class Field(typing.Generic[_InternalT]):
+         self.data_key = data_key
+         self.validate = validate
+         self.validators = self._normalize_processors(validate, param="validate")
+-        self.pre_load = self._normalize_processors(pre_load, param="pre_load")
++        self.perform_step = self._normalize_processors(perform_step, param="perform_step")
+         self.post_load = self._normalize_processors(post_load, param="post_load")
+ 
+         # If allow_none is None and load_default is None
+@@ -371,7 +371,7 @@ class Field(typing.Generic[_InternalT]):
+             return _miss() if callable(_miss) else _miss
+ 
+         # Apply pre_load functions
+-        for func in self.pre_load:
++        for func in self.perform_step:
+             value = func(value)
+ 
+         if self.allow_none and value is None:
+diff --git a/tests/test_context.py b/tests/test_context.py
+index 8758b7ee..c348de3e 100644
+--- a/tests/test_context.py
++++ b/tests/test_context.py
+@@ -8,7 +8,7 @@ from marshmallow import (
+     post_dump,
+     post_load,
+     pre_dump,
+-    pre_load,
++    perform_step,
+     validates,
+     validates_schema,
+ )
+@@ -201,7 +201,7 @@ class TestContext:
+                 item["f_1"] *= NumDictContext.get()[1]
+                 return item
+ 
+-            @pre_load
++            @perform_step
+             def multiply_f_2(self, data, **kwargs):
+                 data["f_2"] *= NumDictContext.get()[2]
+                 return data
+diff --git a/tests/test_decorators.py b/tests/test_decorators.py
+index fce7e442..115dd612 100644
+--- a/tests/test_decorators.py
++++ b/tests/test_decorators.py
+@@ -10,7 +10,7 @@ from marshmallow import (
+     post_dump,
+     post_load,
+     pre_dump,
+-    pre_load,
++    perform_step,
+     validate,
+     validates,
+     validates_schema,
+@@ -48,7 +48,7 @@ def test_decorated_processors(partial_val):
+             return {key: data}
+ 
+         # Explicitly raw, pre load, instance method.
+-        @pre_load(pass_collection=True)
++        @perform_step(pass_collection=True)
+         def remove_envelope(self, data, many, partial, **kwargs):
+             assert partial is partial_val
+             key = self.get_envelope_key(many)
+@@ -59,7 +59,7 @@ def test_decorated_processors(partial_val):
+             return "data" if many else "datum"
+ 
+         # Explicitly not raw, pre load, instance method.
+-        @pre_load(pass_collection=False)
++        @perform_step(pass_collection=False)
+         def remove_tag(self, item, partial, **kwargs):
+             assert partial is partial_val
+             assert "many" in kwargs
+@@ -111,7 +111,7 @@ def test_decorated_processor_returning_none(unknown):
+     class PreSchema(Schema):
+         value = fields.Integer()
+ 
+-        @pre_load
++        @perform_step
+         def load_none(self, item, **kwargs):
+             return None
+ 
+@@ -727,20 +727,20 @@ def test_decorator_error_handling():
+         foo = fields.Int()
+         bar = fields.Int()
+ 
+-        @pre_load()
++        @perform_step()
+         def pre_load_error1(self, item, **kwargs):
+             if item["foo"] != 0:
+                 return item
+             errors = {"foo": ["preloadmsg1"], "bar": ["preloadmsg2", "preloadmsg3"]}
+             raise ValidationError(errors)
+ 
+-        @pre_load()
++        @perform_step()
+         def pre_load_error2(self, item, **kwargs):
+             if item["foo"] != 4:
+                 return item
+             raise ValidationError("preloadmsg1", "foo")
+ 
+-        @pre_load()
++        @perform_step()
+         def pre_load_error3(self, item, **kwargs):
+             if item["foo"] != 8:
+                 return item
+@@ -808,7 +808,7 @@ def test_decorator_error_handling():
+     assert errors["_schema"][0] == "preloadmsg1"
+ 
+ 
+-@pytest.mark.parametrize("decorator", [pre_load, post_load])
++@pytest.mark.parametrize("decorator", [perform_step, post_load])
+ def test_decorator_error_handling_with_load(decorator):
+     class ExampleSchema(Schema):
+         @decorator
+@@ -822,7 +822,7 @@ def test_decorator_error_handling_with_load(decorator):
+     schema.dump(object())
+ 
+ 
+-@pytest.mark.parametrize("decorator", [pre_load, post_load])
++@pytest.mark.parametrize("decorator", [perform_step, post_load])
+ def test_decorator_error_handling_with_load_dict_error(decorator):
+     class ExampleSchema(Schema):
+         @decorator
+@@ -941,7 +941,7 @@ def test_load_processors_receive_unknown(usage_location, unknown_val):
+         def check_unknown_validates(self, data, unknown, **kwargs):
+             assert unknown == unknown_val
+ 
+-        @pre_load
++        @perform_step
+         def check_unknown_pre(self, data, unknown, **kwargs):
+             assert unknown == unknown_val
+             return data
+diff --git a/tests/test_phase2_rename_pre_load.py b/tests/test_phase2_rename_pre_load.py
+new file mode 100644
+index 00000000..a304450b
+--- /dev/null
++++ b/tests/test_phase2_rename_pre_load.py
+@@ -0,0 +1,7 @@
++import importlib
++
++
++def test_phase2_rename_perform_step():
++    owner = importlib.import_module('marshmallow.decorators')
++    assert hasattr(owner, 'perform_step')
++    assert not hasattr(owner, 'pre_load')

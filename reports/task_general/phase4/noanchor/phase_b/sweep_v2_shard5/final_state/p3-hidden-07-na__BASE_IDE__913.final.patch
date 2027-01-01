@@ -1,0 +1,261 @@
+diff --git a/docs/intro/tutorial.rst b/docs/intro/tutorial.rst
+index efade47e65b8e757b9d83b225e22ef74777ed247..02ca94b0db981d0fc7d4a879908fcc96391a8630 100644
+--- a/docs/intro/tutorial.rst
++++ b/docs/intro/tutorial.rst
+@@ -768,7 +768,7 @@ Hopefully by now you have a good understanding of how to use the mechanism
+ of following links and callbacks with Scrapy.
+ 
+ As yet another example spider that leverages the mechanism of following links,
+-check out the :class:`~scrapy.spiders.CrawlSpider` class for a generic
++check out the :class:`~scrapy.spiders.Conduit` class for a generic
+ spider that implements a small rules engine that you can use to write your
+ crawlers on top of it.
+ 
+diff --git a/docs/news.rst b/docs/news.rst
+index 38624948d2c59dd0a7f70e120b0d64c8bdd6e09a..8ed43b37b523c3631197ff385881e63c9616aa93 100644
+--- a/docs/news.rst
++++ b/docs/news.rst
+@@ -1535,8 +1535,8 @@ Deprecations
+     this decorator in your code.
+     (:gh:`7164`)
+ 
+--   ``scrapy.spiders.CrawlSpider._parse_response()`` is deprecated, use
+-    :meth:`scrapy.spiders.CrawlSpider.parse_with_rules` instead.
++-   ``scrapy.spiders.Conduit._parse_response()`` is deprecated, use
++    :meth:`scrapy.spiders.Conduit.parse_with_rules` instead.
+     (:gh:`4463`, :gh:`6804`)
+ 
+ -   The functions that add a delay to a Deferred are deprecated, their
+@@ -1647,7 +1647,7 @@ New features
+     this code was in :class:`scrapy.crawler.Crawler` and couldn't be disabled.
+     (:gh:`7046`)
+ 
+--   Added :meth:`scrapy.spiders.CrawlSpider.parse_with_rules` as a public
++-   Added :meth:`scrapy.spiders.Conduit.parse_with_rules` as a public
+     replacement for ``_parse_response()``.
+     (:gh:`4463`, :gh:`6804`)
+ 
+@@ -3829,7 +3829,7 @@ Bug fixes
+     (:gh:`5740`, :gh:`5742`, :gh:`5748`, :gh:`5759`, :gh:`5760`,
+     :gh:`5771`)
+ 
+--   When using :class:`~scrapy.spiders.CrawlSpider`, callback keyword arguments
++-   When using :class:`~scrapy.spiders.Conduit`, callback keyword arguments
+     (``cb_kwargs``) added to a request in the ``process_request`` callback of a
+     :class:`~scrapy.spiders.Rule` will no longer be ignored.
+     (:gh:`5699`)
+@@ -5285,7 +5285,7 @@ New features
+     ``--data-raw`` (:gh:`4612`)
+ 
+ *   A ``parse`` callback may now be used in built-in spider subclasses, such
+-    as :class:`~scrapy.spiders.CrawlSpider` (:gh:`712`, :gh:`732`,
++    as :class:`~scrapy.spiders.Conduit` (:gh:`712`, :gh:`732`,
+     :gh:`781`, :gh:`4254` )
+ 
+ 
+@@ -6728,7 +6728,7 @@ Documentation
+     (:gh:`1264`, :gh:`3866`)
+ 
+ *   The documentation of :class:`~scrapy.spiders.Rule` now covers how to access
+-    the text of a link when using :class:`~scrapy.spiders.CrawlSpider`
++    the text of a link when using :class:`~scrapy.spiders.Conduit`
+     (:gh:`3711`, :gh:`3712`)
+ 
+ *   A new section, :ref:`httpcache-storage-custom`, covers writing a custom
+diff --git a/docs/topics/commands.rst b/docs/topics/commands.rst
+index 50da4593a635f68f931990ee08e9cd4cb36eb489..75a7fa049ea7d5213e9246b7c528d96a4000c39b 100644
+--- a/docs/topics/commands.rst
++++ b/docs/topics/commands.rst
+@@ -509,7 +509,7 @@ Supported options:
+ 
+ * ``--pipelines``: :ref:`process items through pipelines <test-item-pipeline>`
+ 
+-* ``--rules`` or ``-r``: use :class:`~scrapy.spiders.CrawlSpider`
++* ``--rules`` or ``-r``: use :class:`~scrapy.spiders.Conduit`
+   rules to discover the callback (i.e. spider method) to use for parsing the
+   response
+ 
+diff --git a/docs/topics/downloader-middleware.rst b/docs/topics/downloader-middleware.rst
+index dec9904d267b36c65d8d5845a308898a645a7c0e..3ae86cde3d3f73d77064a50c70c55a543b0d0070 100644
+--- a/docs/topics/downloader-middleware.rst
++++ b/docs/topics/downloader-middleware.rst
+@@ -278,10 +278,10 @@ HttpAuthMiddleware
+ 
+     .. code-block:: python
+ 
+-        from scrapy.spiders import CrawlSpider
++        from scrapy.spiders import Conduit
+ 
+ 
+-        class SomeIntranetSiteSpider(CrawlSpider):
++        class SomeIntranetSiteSpider(Conduit):
+             name = "intranet.example.com"
+             custom_settings = {
+                 "HTTPAUTH_USER": "someuser",
+@@ -848,7 +848,7 @@ responses (and pass them through to your spider) you can do this:
+ 
+ .. code-block:: python
+ 
+-    class MySpider(CrawlSpider):
++    class MySpider(Conduit):
+         handle_httpstatus_list = [301, 302]
+ 
+ The ``handle_httpstatus_list`` key of :attr:`Request.meta
+diff --git a/docs/topics/link-extractors.rst b/docs/topics/link-extractors.rst
+index c1d872dd0912067ffe1d10f4dddcf834227364d3..6df4f7c3c8d94a96ba06c423032ee9b9f3369fcf 100644
+--- a/docs/topics/link-extractors.rst
++++ b/docs/topics/link-extractors.rst
+@@ -13,7 +13,7 @@ determine which links may be extracted. :class:`LxmlLinkExtractor.extract_links
+ list of matching :class:`~scrapy.link.Link` objects from a
+ :class:`~scrapy.http.Response` object.
+ 
+-Link extractors are used in :class:`~scrapy.spiders.CrawlSpider` spiders
++Link extractors are used in :class:`~scrapy.spiders.Conduit` spiders
+ through a set of :class:`~scrapy.spiders.Rule` objects.
+ 
+ You can also use link extractors in regular spiders. For example, you can instantiate
+diff --git a/docs/topics/request-response.rst b/docs/topics/request-response.rst
+index 7344292a254590fc491ac170a7c93af94dd8065d..954074dec53ce78960a61acb68c1b07133b8bcdd 100644
+--- a/docs/topics/request-response.rst
++++ b/docs/topics/request-response.rst
+@@ -563,8 +563,8 @@ instead, so that :ref:`downloader middlewares <topics-downloader-middleware>`
+ can tell such requests apart.
+ 
+ While :attr:`~scrapy.Request.callback` only accepts callables, some spider
+-classes let you also define a callback by name: both :attr:`CrawlSpider.rules
+-<scrapy.spiders.CrawlSpider.rules>` and :attr:`SitemapSpider.sitemap_rules
++classes let you also define a callback by name: both :attr:`Conduit.rules
++<scrapy.spiders.Conduit.rules>` and :attr:`SitemapSpider.sitemap_rules
+ <scrapy.spiders.SitemapSpider.sitemap_rules>` accept the name of a spider
+ method as a string.
+ 
+diff --git a/docs/topics/spider-middleware.rst b/docs/topics/spider-middleware.rst
+index 1c9ee0c779c6ea07150fe75d291d3c0fbf09f503..2f7e41aba16d3db4d7d02ff4e234358d6f834c0c 100644
+--- a/docs/topics/spider-middleware.rst
++++ b/docs/topics/spider-middleware.rst
+@@ -257,10 +257,10 @@ this:
+ 
+ .. code-block:: python
+ 
+-    from scrapy.spiders import CrawlSpider
++    from scrapy.spiders import Conduit
+ 
+ 
+-    class MySpider(CrawlSpider):
++    class MySpider(Conduit):
+         handle_httpstatus_list = [404]
+ 
+ .. reqmeta:: handle_httpstatus_list
+diff --git a/docs/topics/spiders.rst b/docs/topics/spiders.rst
+index 95c80d5dcc2d9a963aee635475f6315db7dc94e6..8f240cf6c0429dc806a967d7d2a4773481584ec3 100644
+--- a/docs/topics/spiders.rst
++++ b/docs/topics/spiders.rst
+@@ -36,7 +36,10 @@ scrapy.Spider
+ =============
+ 
+ .. class:: scrapy.spiders.Spider
+-.. autoclass:: scrapy.Spider
++
++.. autoclass:: scrapy.spiders.Conduit
++
++.. autoclass:: scrapy.spiders.Rule
+ 
+    .. attribute:: name
+ 
+@@ -470,10 +473,10 @@ with a ``TestItem`` declared in a ``myproject.items`` module:
+ 
+ .. currentmodule:: scrapy.spiders
+ 
+-CrawlSpider
++Conduit
+ -----------
+ 
+-.. class:: CrawlSpider
++.. class:: Conduit
+ 
+    This is the most commonly used spider for crawling regular websites, as it
+    provides a convenient mechanism for following links by defining a set of rules.
+diff --git a/scrapy/spiders/__init__.py b/scrapy/spiders/__init__.py
+index 6244e32648dee7bab546ee9fd999662e8f5749ee..97805ee9d354ca81026c77456c3867a98056e124 100644
+--- a/scrapy/spiders/__init__.py
++++ b/scrapy/spiders/__init__.py
+@@ -183,13 +183,13 @@ class Spider(object_ref):
+ 
+ 
+ # Top-level imports
+-from scrapy.spiders.crawl import CrawlSpider, Rule
++from scrapy.spiders.crawl import Conduit, Rule
+ from scrapy.spiders.feed import CSVFeedSpider, XMLFeedSpider
+ from scrapy.spiders.sitemap import SitemapSpider
+ 
+ __all__ = [
+     "CSVFeedSpider",
+-    "CrawlSpider",
++    "Conduit",
+     "Rule",
+     "SitemapSpider",
+     "Spider",
+diff --git a/scrapy/spiders/crawl.py b/scrapy/spiders/crawl.py
+index 373c0b8b5e2d38e88797ed69da01ac6d42368673..69f32eb637400c2f334a7ecdcc799cae23c0b79b 100644
+--- a/scrapy/spiders/crawl.py
++++ b/scrapy/spiders/crawl.py
+@@ -1,5 +1,5 @@
+ """
+-This modules implements the CrawlSpider which is the recommended spider to use
++This modules implements the Conduit which is the recommended spider to use
+ for scraping typical websites that requires crawling pages.
+ 
+ See documentation in docs/topics/spiders.rst
+@@ -95,7 +95,7 @@ class Rule:
+         )
+ 
+ 
+-class CrawlSpider(Spider):
++class Conduit(Spider):
+     rules: Sequence[Rule] = ()
+     _rules: list[Rule]
+     _follow_links: bool
+@@ -103,12 +103,12 @@ class CrawlSpider(Spider):
+     def __init__(self, *a: Any, **kw: Any):
+         super().__init__(*a, **kw)
+         self._compile_rules()
+-        if method_is_overridden(self.__class__, CrawlSpider, "_parse_response"):
++        if method_is_overridden(self.__class__, Conduit, "_parse_response"):
+             warnings.warn(
+-                "The CrawlSpider._parse_response method, which the "
++                "The Conduit._parse_response method, which the "
+                 f"{global_object_name(self.__class__)} class overrides, is "
+                 "deprecated: it will be removed in future Scrapy releases. "
+-                "Please override the CrawlSpider.parse_with_rules method "
++                "Please override the Conduit.parse_with_rules method "
+                 "instead.",
+                 ScrapyDeprecationWarning,
+                 stacklevel=2,
+@@ -197,9 +197,9 @@ class CrawlSpider(Spider):
+         follow: bool = True,
+     ) -> AsyncIterator[Any]:
+         warnings.warn(
+-            "The CrawlSpider._parse_response method is deprecated: "
++            "The Conduit._parse_response method is deprecated: "
+             "it will be removed in future Scrapy releases. "
+-            "Please use the CrawlSpider.parse_with_rules method instead.",
++            "Please use the Conduit.parse_with_rules method instead.",
+             ScrapyDeprecationWarning,
+             stacklevel=2,
+         )
+diff --git a/scrapy/templates/spiders/crawl.tmpl b/scrapy/templates/spiders/crawl.tmpl
+index 36d05e43a210982bc59b455753444d4c8f4fcf58..2ebb4111bab7ebf3c06358ff29d9377b01a3c2e3 100644
+--- a/scrapy/templates/spiders/crawl.tmpl
++++ b/scrapy/templates/spiders/crawl.tmpl
+@@ -1,9 +1,9 @@
+ import scrapy
+ from scrapy.linkextractors import LinkExtractor
+-from scrapy.spiders import CrawlSpider, Rule
++from scrapy.spiders import Conduit, Rule
+ 
+ 
+-class $classname(CrawlSpider):
++class $classname(Conduit):
+     name = "$name"
+     allowed_domains = ["$domain"]
+     start_urls = ["$url"]

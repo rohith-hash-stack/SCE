@@ -1,0 +1,150 @@
+diff --git a/src/marshmallow/validate.py b/src/marshmallow/validate.py
+index 0f6cf3b1abb7f63431ec352a7715ed984dd3f872..405379b58cb170855db113ad114362a36fcfcd72 100644
+--- a/src/marshmallow/validate.py
++++ b/src/marshmallow/validate.py
+@@ -618,35 +618,6 @@ class OneOf(Validator):
+         return ((valuegetter(choice), label) for choice, label in pairs)
+ 
+ 
+-class ContainsOnly(OneOf):
+-    """Validator which succeeds if ``value`` is a sequence and each element
+-    in the sequence is also in the sequence passed as ``choices``. Empty input
+-    is considered valid.
+-
+-    :param choices: Same as :class:`OneOf`.
+-    :param labels: Same as :class:`OneOf`.
+-    :param error: Same as :class:`OneOf`.
+-
+-    .. versionchanged:: 3.0.0b2
+-        Duplicate values are considered valid.
+-    .. versionchanged:: 3.0.0b2
+-        Empty input is considered valid. Use `validate.Length(min=1) <marshmallow.validate.Length>`
+-        to validate against empty inputs.
+-    """
+-
+-    default_message = "One or more of the choices you made was not in: {choices}."
+-
+-    def _format_error(self, value) -> str:
+-        value_text = ", ".join(str(val) for val in value)
+-        return super()._format_error(value_text)
+-
+-    def __call__(self, value: typing.Sequence[_T]) -> typing.Sequence[_T]:
+-        # We can't use set.issubset because does not handle unhashable types
+-        for val in value:
+-            if val not in self.choices:
+-                raise ValidationError(self._format_error(value))
+-        return value
+-
+ 
+ class ContainsNoneOf(NoneOf):
+     """Validator which fails if ``value`` is a sequence and any element
+diff --git a/tests/test_validate.py b/tests/test_validate.py
+index fcda4e81639892ad4a2123c6db71f6f45a6bf764..f327d2c81fd78525ad25293e2cf14b459be8cfb9 100644
+--- a/tests/test_validate.py
++++ b/tests/test_validate.py
+@@ -727,105 +727,7 @@ def test_oneof_repr():
+     )
+ 
+ 
+-def test_containsonly_in_list():
+-    assert validate.ContainsOnly([])([]) == []
+-    assert validate.ContainsOnly([1, 2, 3])([1]) == [1]
+-    assert validate.ContainsOnly([1, 1, 2])([1, 1]) == [1, 1]
+-    assert validate.ContainsOnly([1, 2, 3])([1, 2]) == [1, 2]
+-    assert validate.ContainsOnly([1, 2, 3])([2, 1]) == [2, 1]
+-    assert validate.ContainsOnly([1, 2, 3])([1, 2, 3]) == [1, 2, 3]
+-    assert validate.ContainsOnly([1, 2, 3])([3, 1, 2]) == [3, 1, 2]
+-    assert validate.ContainsOnly([1, 2, 3])([2, 3, 1]) == [2, 3, 1]
+-    assert validate.ContainsOnly([1, 2, 3])([1, 2, 3, 1]) == [1, 2, 3, 1]
+-    assert validate.ContainsOnly([1, 2, 3])([]) == []
+ 
+-    with pytest.raises(
+-        ValidationError,
+-        match="One or more of the choices you made was not in: 1, 2, 3.",
+-    ):
+-        validate.ContainsOnly([1, 2, 3])([4])
+-    with pytest.raises(ValidationError):
+-        validate.ContainsOnly([])([1])
+-
+-
+-def test_contains_only_unhashable_types():
+-    assert validate.ContainsOnly([[1], [2], [3]])([[1]]) == [[1]]
+-    assert validate.ContainsOnly([[1], [1], [2]])([[1], [1]]) == [[1], [1]]
+-    assert validate.ContainsOnly([[1], [2], [3]])([[1], [2]]) == [[1], [2]]
+-    assert validate.ContainsOnly([[1], [2], [3]])([[2], [1]]) == [[2], [1]]
+-    assert validate.ContainsOnly([[1], [2], [3]])([[1], [2], [3]]) == [[1], [2], [3]]
+-    assert validate.ContainsOnly([[1], [2], [3]])([[3], [1], [2]]) == [[3], [1], [2]]
+-    assert validate.ContainsOnly([[1], [2], [3]])([[2], [3], [1]]) == [[2], [3], [1]]
+-    assert validate.ContainsOnly([[1], [2], [3]])([]) == []
+-
+-    with pytest.raises(ValidationError):
+-        validate.ContainsOnly([[1], [2], [3]])([[4]])
+-    with pytest.raises(ValidationError):
+-        validate.ContainsOnly([])([1])
+-
+-
+-def test_containsonly_in_tuple():
+-    assert validate.ContainsOnly(())(()) == ()
+-    assert validate.ContainsOnly((1, 2, 3))((1,)) == (1,)
+-    assert validate.ContainsOnly((1, 1, 2))((1, 1)) == (1, 1)
+-    assert validate.ContainsOnly((1, 2, 3))((1, 2)) == (1, 2)
+-    assert validate.ContainsOnly((1, 2, 3))((2, 1)) == (2, 1)
+-    assert validate.ContainsOnly((1, 2, 3))((1, 2, 3)) == (1, 2, 3)
+-    assert validate.ContainsOnly((1, 2, 3))((3, 1, 2)) == (3, 1, 2)
+-    assert validate.ContainsOnly((1, 2, 3))((2, 3, 1)) == (2, 3, 1)
+-    assert validate.ContainsOnly((1, 2, 3))(()) == tuple()
+-    with pytest.raises(ValidationError):
+-        validate.ContainsOnly((1, 2, 3))((4,))
+-    with pytest.raises(ValidationError):
+-        validate.ContainsOnly(())((1,))
+-
+-
+-def test_contains_only_in_string():
+-    assert validate.ContainsOnly("")("") == ""
+-    assert validate.ContainsOnly("abc")("a") == "a"
+-    assert validate.ContainsOnly("aab")("aa") == "aa"
+-    assert validate.ContainsOnly("abc")("ab") == "ab"
+-    assert validate.ContainsOnly("abc")("ba") == "ba"
+-    assert validate.ContainsOnly("abc")("abc") == "abc"
+-    assert validate.ContainsOnly("abc")("cab") == "cab"
+-    assert validate.ContainsOnly("abc")("bca") == "bca"
+-    assert validate.ContainsOnly("abc")("") == ""
+-
+-    with pytest.raises(ValidationError):
+-        validate.ContainsOnly("abc")("d")
+-    with pytest.raises(ValidationError):
+-        validate.ContainsOnly("")("a")
+-
+-
+-def test_containsonly_custom_message():
+-    containsonly = validate.ContainsOnly(
+-        [1, 2, 3], error="{input} is not one of {choices}"
+-    )
+-    expected = "4, 5 is not one of 1, 2, 3"
+-    with pytest.raises(ValidationError):
+-        containsonly([4, 5])
+-    assert expected in str(expected)
+-
+-    containsonly = validate.ContainsOnly(
+-        [1, 2, 3], ["one", "two", "three"], error="{input} is not one of {labels}"
+-    )
+-    expected = "4, 5 is not one of one, two, three"
+-    with pytest.raises(ValidationError):
+-        containsonly([4, 5])
+-    assert expected in str(expected)
+-
+-
+-def test_containsonly_repr():
+-    assert repr(
+-        validate.ContainsOnly(choices=[1, 2, 3], labels=None, error=None)
+-    ) == "<ContainsOnly(choices=[1, 2, 3], labels=[], error={!r})>".format(
+-        "One or more of the choices you made was not in: {choices}."
+-    )
+-    assert repr(
+-        validate.ContainsOnly(choices=[1, 2, 3], labels=["a", "b", "c"], error="foo")
+-    ) == "<ContainsOnly(choices=[1, 2, 3], labels={!r}, error={!r})>".format(
+-        ["a", "b", "c"], "foo"
+-    )
+ 
+ 
+ def test_containsnoneof_error_message():

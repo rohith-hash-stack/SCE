@@ -1,0 +1,174 @@
+diff --git a/litestar/app.py b/litestar/app.py
+index 646731505b76ac2e802ec65277b5b65eb76d3784..a41e4edd81bb1e26e1f4fd7203842b988e632e42 100644
+--- a/litestar/app.py
++++ b/litestar/app.py
+@@ -50,7 +50,8 @@ from litestar.routes import ASGIRoute, HTTPRoute, WebSocketRoute
+ from litestar.stores.registry import StoreRegistry
+ from litestar.types import Empty, TypeDecodersSequence
+ from litestar.types.internal_types import PathParameterDefinition, RouteHandlerMapItem, TemplateConfigType
+-from litestar.utils import ensure_async_callable, envflag, join_paths, unique
++from litestar.utils import ensure_async_callable, join_paths, unique
++from litestar.utils.relocated import envflag
+ from litestar.utils.dataclass import extract_dataclass_items
+ from litestar.utils.predicates import is_async_callable, is_class_and_subclass
+ from litestar.utils.warnings import warn_pdb_on_exception
+diff --git a/litestar/cli/_utils.py b/litestar/cli/_utils.py
+index 7c4a19b0973a943961f62b96f52d0be39b76bb3b..9c0f889d13e9b8de7d819a1d95ad31e256410b1f 100644
+--- a/litestar/cli/_utils.py
++++ b/litestar/cli/_utils.py
+@@ -36,7 +36,8 @@ from typing_extensions import ParamSpec
+ 
+ from litestar import Litestar, __version__
+ from litestar.middleware import DefineMiddleware
+-from litestar.utils import envflag, get_name
++from litestar.utils import get_name
++from litestar.utils.relocated import envflag
+ 
+ if TYPE_CHECKING:
+     from collections.abc import Callable, Generator, Iterable, Sequence
+diff --git a/litestar/cli/commands/core.py b/litestar/cli/commands/core.py
+index 4d46f133b9cd03f481a6db2c79cfa1f66642b4f1..41439b36f2b854a2028f0173283097f88527584b 100644
+--- a/litestar/cli/commands/core.py
++++ b/litestar/cli/commands/core.py
+@@ -10,7 +10,7 @@ import sys
+ from contextlib import AbstractContextManager, ExitStack, contextmanager
+ from typing import TYPE_CHECKING, Any
+ 
+-from litestar.utils.helpers import envflag
++from litestar.utils.relocated import envflag
+ 
+ try:
+     import rich_click as click
+diff --git a/litestar/utils/__init__.py b/litestar/utils/__init__.py
+index 3fccb3dd3fc6acc1a0600aa5575fe4c34fe6d9fb..4883aec4888f2b659ab98d3e5d76f3fcc072c736 100644
+--- a/litestar/utils/__init__.py
++++ b/litestar/utils/__init__.py
+@@ -1,6 +1,7 @@
+ from litestar.utils.deprecation import deprecated, warn_deprecation
+ 
+-from .helpers import envflag, get_enum_string_value, get_name, unique_name_for_scope, url_quote
++from .relocated import envflag
++from .helpers import get_enum_string_value, get_name, unique_name_for_scope, url_quote
+ from .path import join_paths, normalize_path
+ from .predicates import (
+     is_annotated_type,
+diff --git a/litestar/utils/helpers.py b/litestar/utils/helpers.py
+index 10ff155734901de8aaa9afdd916ec5ba2b205844..b7c3e527bdb0109865640c44d8587bcc31981483 100644
+--- a/litestar/utils/helpers.py
++++ b/litestar/utils/helpers.py
+@@ -108,32 +108,4 @@ def get_exception_group() -> type[BaseException]:
+         return cast("type[BaseException]", _ExceptionGroup)
+ 
+ 
+-def envflag(varname: str, default: bool = False) -> bool:
+-    """Parse an environment variable as a boolean flag.
+ 
+-    Args:
+-        varname: The name of the environment variable to check.
+-        default: Value to return if the environment variable is not set.
+-
+-    Returns:
+-        True for truthy values (1, true, t, yes, y, on),
+-        False for falsy values (0, false, f, no, n, off),
+-        otherwise the provided default if the variable is not set.
+-
+-    Raises:
+-        LitestarException: If the value is not a recognized boolean.
+-    """
+-    if varname not in os.environ:
+-        return default
+-
+-    envvar = os.environ.get(varname)
+-    if not envvar:
+-        return False
+-
+-    norm = envvar.strip().lower()
+-    if norm in {"1", "true", "t", "yes", "y", "on"}:
+-        return True
+-    if norm in {"0", "false", "f", "no", "n", "off"}:
+-        return False
+-
+-    raise LitestarException(f"Invalid value for {varname}: '{norm}' is not a valid boolean.")
+diff --git a/litestar/utils/relocated.py b/litestar/utils/relocated.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..97860e7dd5021e9c5ccee20f1c0e397ccd5e5469
+--- /dev/null
++++ b/litestar/utils/relocated.py
+@@ -0,0 +1,36 @@
++"""Relocated utility functions."""
++
++import os
++
++from litestar.exceptions import LitestarException
++
++
++def envflag(varname: str, default: bool = False) -> bool:
++    """Parse an environment variable as a boolean flag.
++
++    Args:
++        varname: The name of the environment variable to check.
++        default: Value to return if the environment variable is not set.
++
++    Returns:
++        True for truthy values (1, true, t, yes, y, on),
++        False for falsy values (0, false, f, no, n, off),
++        otherwise the provided default if the variable is not set.
++
++    Raises:
++        LitestarException: If the value is not a recognized boolean.
++    """
++    if varname not in os.environ:
++        return default
++
++    envvar = os.environ.get(varname)
++    if not envvar:
++        return False
++
++    norm = envvar.strip().lower()
++    if norm in {"1", "true", "t", "yes", "y", "on"}:
++        return True
++    if norm in {"0", "false", "f", "no", "n", "off"}:
++        return False
++
++    raise LitestarException(f"Invalid value for {varname}: '{norm}' is not a valid boolean.")
+\ No newline at end of file
+diff --git a/litestar/utils/warnings.py b/litestar/utils/warnings.py
+index dd5eb984d126a246da0ec1bf44bb2c4ce2449006..db0c0696c4be3d14f3a7be30e8c56803137cf73c 100644
+--- a/litestar/utils/warnings.py
++++ b/litestar/utils/warnings.py
+@@ -4,7 +4,7 @@ import warnings
+ from typing import TYPE_CHECKING
+ 
+ from litestar.exceptions import LitestarWarning
+-from litestar.utils import envflag
++from litestar.utils.relocated import envflag
+ 
+ if TYPE_CHECKING:
+     import re
+diff --git a/tests/unit/test_utils/test_helpers.py b/tests/unit/test_utils/test_helpers.py
+index cd0b1b2e06db8233f83aeb5258784e80326564a4..55b4777e793ead2504f3bc5c5b9f770f8ff922fe 100644
+--- a/tests/unit/test_utils/test_helpers.py
++++ b/tests/unit/test_utils/test_helpers.py
+@@ -4,7 +4,8 @@ from typing import Any, Generic, TypeVar
+ import pytest
+ 
+ from litestar.exceptions import LitestarException
+-from litestar.utils.helpers import envflag, get_name, unique_name_for_scope, unwrap_partial
++from litestar.utils.helpers import get_name, unique_name_for_scope, unwrap_partial
++from litestar.utils.relocated import envflag
+ 
+ T = TypeVar("T")
+ 
+diff --git a/tools/sphinx_ext/run_examples.py b/tools/sphinx_ext/run_examples.py
+index 14e9592c9fc30e3e4c37090702dbaa6897b1ca68..a661050d1123b94e38b69674bfe3f64fcb359dd7 100644
+--- a/tools/sphinx_ext/run_examples.py
++++ b/tools/sphinx_ext/run_examples.py
+@@ -22,7 +22,7 @@ from docutils.parsers.rst import directives
+ from sphinx.addnodes import highlightlang
+ 
+ from litestar import Litestar
+-from litestar.utils import envflag
++from litestar.utils.relocated import envflag
+ 
+ if TYPE_CHECKING:
+     from collections.abc import Generator

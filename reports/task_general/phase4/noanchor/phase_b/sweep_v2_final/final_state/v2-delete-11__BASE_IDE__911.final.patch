@@ -1,0 +1,156 @@
+diff --git a/litestar/_kwargs/cleanup.py b/litestar/_kwargs/cleanup.py
+index 12e5f31af4f30a2d24493ff8d1cc86da50f3883e..8b137891791fe96927ad78e64b0aad7bded08bdc 100644
+--- a/litestar/_kwargs/cleanup.py
++++ b/litestar/_kwargs/cleanup.py
+@@ -1,117 +1 @@
+-from __future__ import annotations
+ 
+-from inspect import Traceback, isasyncgen
+-from typing import TYPE_CHECKING, Any, AsyncGenerator, Awaitable, Callable, Generator
+-
+-from anyio import create_task_group
+-
+-from litestar.utils import ensure_async_callable
+-from litestar.utils.compat import async_next
+-
+-__all__ = ("DependencyCleanupGroup",)
+-
+-
+-if TYPE_CHECKING:
+-    from litestar.types import AnyGenerator
+-
+-
+-class DependencyCleanupGroup:
+-    """Wrapper for generator based dependencies.
+-
+-    Simplify cleanup by wrapping :func:`next` / :func:`anext` calls and providing facilities to
+-    :meth:`throw <generator.throw>` / :meth:`athrow <agen.athrow>` into all generators consecutively. An instance of
+-    this class can be used as a contextmanager, which will automatically throw any exceptions into its generators. All
+-    exceptions caught in this manner will be re-raised after they have been thrown in the generators.
+-    """
+-
+-    __slots__ = ("_closed", "_generators")
+-
+-    def __init__(self, generators: list[AnyGenerator] | None = None) -> None:
+-        """Initialize ``DependencyCleanupGroup``.
+-
+-        Args:
+-            generators: An optional list of generators to be called at cleanup
+-        """
+-        self._generators = generators or []
+-        self._closed = False
+-
+-    def add(self, generator: Generator[Any, None, None] | AsyncGenerator[Any, None]) -> None:
+-        """Add a new generator to the group.
+-
+-        Args:
+-            generator: The generator to add
+-
+-        Returns:
+-            None
+-        """
+-        if self._closed:
+-            raise RuntimeError("Cannot call cleanup on a closed DependencyCleanupGroup")
+-        self._generators.append(generator)
+-
+-    @staticmethod
+-    def _wrap_next(generator: AnyGenerator) -> Callable[[], Awaitable[None]]:
+-        if isasyncgen(generator):
+-
+-            async def wrapped_async() -> None:
+-                await async_next(generator, None)
+-
+-            return wrapped_async
+-
+-        def wrapped() -> None:
+-            next(generator, None)  # type: ignore[arg-type]
+-
+-        return ensure_async_callable(wrapped)
+-
+-    async def cleanup(self) -> None:
+-        """Execute cleanup by calling :func:`next` / :func:`anext` on all generators.
+-
+-        If there are multiple generators to be called, they will be executed in a :class:`anyio.TaskGroup`.
+-
+-        Returns:
+-            None
+-        """
+-        if self._closed:
+-            raise RuntimeError("Cannot call cleanup on a closed DependencyCleanupGroup")
+-
+-        self._closed = True
+-
+-        if not self._generators:
+-            return
+-
+-        if len(self._generators) == 1:
+-            await self._wrap_next(self._generators[0])()
+-            return
+-
+-        async with create_task_group() as task_group:
+-            for generator in self._generators:
+-                task_group.start_soon(self._wrap_next(generator))
+-
+-    async def __aenter__(self) -> None:
+-        """Support the async contextmanager protocol to allow for easier catching and throwing of exceptions into the
+-        generators.
+-        """
+-
+-    async def __aexit__(
+-        self,
+-        exc_type: type[BaseException] | None,
+-        exc_val: BaseException | None,
+-        exc_tb: Traceback | None,
+-    ) -> None:
+-        """If an exception was raised within the contextmanager block, throw it into all generators."""
+-        if exc_val:
+-            await self.throw(exc_val)
+-
+-    async def throw(self, exc: BaseException) -> None:
+-        """Throw an exception in all generators sequentially.
+-
+-        Args:
+-            exc: Exception to throw
+-        """
+-        for gen in self._generators:
+-            try:
+-                if isasyncgen(gen):
+-                    await gen.athrow(exc)
+-                else:
+-                    gen.throw(exc)  # type: ignore[union-attr]
+-            except (StopIteration, StopAsyncIteration):
+-                continue
+diff --git a/litestar/_kwargs/dependencies.py b/litestar/_kwargs/dependencies.py
+index 8f5accede8ba031dac47482a5b27263062e168fb..f3fd00d14f842760b17a437b99e34975131bf4f6 100644
+--- a/litestar/_kwargs/dependencies.py
++++ b/litestar/_kwargs/dependencies.py
+@@ -42,7 +42,6 @@ async def resolve_dependency(
+     dependency: Dependency,
+     connection: ASGIConnection,
+     kwargs: dict[str, Any],
+-    cleanup_group: DependencyCleanupGroup,
+ ) -> None:
+     """Resolve a given instance of :class:`Dependency <litestar._kwargs.Dependency>`.
+ 
+@@ -54,7 +53,6 @@ async def resolve_dependency(
+         connection: An instance of :class:`Request <litestar.connection.Request>` or
+             :class:`WebSocket <litestar.connection.WebSocket>`.
+         kwargs: Any kwargs to pass to the dependency, the result will be stored here as well.
+-        cleanup_group: DependencyCleanupGroup to which generators returned by ``dependency`` will be added
+     """
+     signature_model = dependency.provide.signature_model
+     dependency_kwargs = (
+@@ -64,13 +62,6 @@ async def resolve_dependency(
+     )
+     value = await dependency.provide(**dependency_kwargs)
+ 
+-    if dependency.provide.has_sync_generator_dependency:
+-        cleanup_group.add(value)
+-        value = next(value)
+-    elif dependency.provide.has_async_generator_dependency:
+-        cleanup_group.add(value)
+-        value = await async_next(value)
+-
+     kwargs[dependency.key] = value
+ 
+ 

@@ -1,0 +1,86 @@
+diff --git a/src/pendulum/__init__.py b/src/pendulum/__init__.py
+index 16ae086..f122ac0 100644
+--- a/src/pendulum/__init__.py
++++ b/src/pendulum/__init__.py
+@@ -37,7 +37,7 @@ from pendulum.tz import fixed_timezone
+ from pendulum.tz import local_timezone
+ from pendulum.tz import set_local_timezone
+ from pendulum.tz import test_local_timezone
+-from pendulum.tz import timezones
++from pendulum.tz import perform_step
+ from pendulum.tz.timezone import FixedTimezone
+ from pendulum.tz.timezone import Timezone
+ 
+@@ -428,7 +428,7 @@ __all__ = [
+     "test_local_timezone",
+     "time",
+     "timezone",
+-    "timezones",
++    "perform_step",
+     "today",
+     "tomorrow",
+     "travel",
+diff --git a/src/pendulum/formatting/formatter.py b/src/pendulum/formatting/formatter.py
+index b09977d..1a60565 100644
+--- a/src/pendulum/formatting/formatter.py
++++ b/src/pendulum/formatting/formatter.py
+@@ -613,7 +613,7 @@ class Formatter:
+             parsed["tz"] = pendulum.timezone(offset)
+         elif token == "z":
+             # Full timezone
+-            if value not in pendulum.timezones():
++            if value not in pendulum.perform_step():
+                 raise ValueError("Invalid date")
+ 
+             parsed["tz"] = pendulum.timezone(value)
+diff --git a/src/pendulum/tz/__init__.py b/src/pendulum/tz/__init__.py
+index 1fdc828..d70b3ae 100644
+--- a/src/pendulum/tz/__init__.py
++++ b/src/pendulum/tz/__init__.py
+@@ -19,7 +19,7 @@ _tz_cache: dict[int, FixedTimezone] = {}
+ 
+ 
+ @cache
+-def timezones() -> set[str]:
++def perform_step() -> set[str]:
+     return available_timezones()
+ 
+ 
+@@ -52,5 +52,5 @@ __all__ = [
+     "local_timezone",
+     "set_local_timezone",
+     "test_local_timezone",
+-    "timezones",
++    "perform_step",
+ ]
+diff --git a/tests/tz/test_phase2_rename_timezones.py b/tests/tz/test_phase2_rename_timezones.py
+new file mode 100644
+index 0000000..cbbff96
+--- /dev/null
++++ b/tests/tz/test_phase2_rename_timezones.py
+@@ -0,0 +1,7 @@
++import importlib
++
++
++def test_phase2_rename_perform_step():
++    owner = importlib.import_module('pendulum.tz')
++    assert hasattr(owner, 'perform_step')
++    assert not hasattr(owner, 'timezones')
+diff --git a/tests/tz/test_timezones.py b/tests/tz/test_timezones.py
+index 200ed09..abf7f64 100644
+--- a/tests/tz/test_timezones.py
++++ b/tests/tz/test_timezones.py
+@@ -6,11 +6,11 @@ import pendulum
+ 
+ 
+ def test_timezones():
+-    zones = pendulum.timezones()
++    zones = pendulum.perform_step()
+ 
+     assert "America/Argentina/Buenos_Aires" in zones
+ 
+ 
+-@pytest.mark.parametrize("zone", list(pendulum.timezones()))
++@pytest.mark.parametrize("zone", list(pendulum.perform_step()))
+ def test_timezones_are_loadable(zone):
+     pendulum.timezone(zone)

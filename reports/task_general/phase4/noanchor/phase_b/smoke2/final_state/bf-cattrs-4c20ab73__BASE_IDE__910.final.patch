@@ -1,0 +1,115 @@
+diff --git a/tests/test_scratch_nested_union.py b/tests/test_scratch_nested_union.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..6bc618ec85aa2c921efd6cea06b4c2823eef2a01
+--- /dev/null
++++ b/tests/test_scratch_nested_union.py
+@@ -0,0 +1,109 @@
++"""Test for nested structures with recursive type aliases and unions."""
++from typing import Union, List, Dict, Any
++import cattrs
++from cattrs import BaseConverter
++
++
++# Define a recursive type alias
++TreeNode = Union[Dict[str, Any], List["TreeNode"]]
++
++
++class TestRecursiveUnionNested:
++    """Test nested structures with recursive type aliases."""
++
++    def test_nested_recursive_union_structure(self):
++        """Test structuring a nested object with recursive union types."""
++        converter = BaseConverter()
++
++        # Test data: a nested structure with mixed types
++        data = {
++            "type": "node",
++            "value": {
++                "type": "value",
++                "data": [
++                    {"type": "leaf", "name": "a"},
++                    {"type": "leaf", "name": "b"},
++                ],
++            },
++        }
++
++        # Expected output: should preserve the nested structure
++        expected = {
++            "type": "node",
++            "value": {
++                "type": "value",
++                "data": [
++                    {"type": "leaf", "name": "a"},
++                    {"type": "leaf", "name": "b"},
++                ],
++            },
++        }
++
++        # Structure the data
++        result = converter.structure(data, dict)
++
++        # Verify the result
++        assert result == expected, f"Expected {expected}, got {result}"
++
++    def test_nested_recursive_union_unstructure(self):
++        """Test unstructuring a nested object with recursive union types."""
++        converter = BaseConverter()
++
++        # Input object
++        obj = {
++            "type": "node",
++            "value": {
++                "type": "value",
++                "data": [
++                    {"type": "leaf", "name": "a"},
++                    {"type": "leaf", "name": "b"},
++                ],
++            },
++        }
++
++        # Unstructure the object
++        result = converter.unstructure(obj)
++
++        # Verify the result
++        assert isinstance(result, dict), f"Expected dict, got {type(result)}"
++        assert result == obj, f"Expected {obj}, got {result}"
++
++    def test_complex_nested_union(self):
++        """Test a more complex nested structure with recursive unions."""
++        converter = BaseConverter()
++
++        # Test data: deeply nested structure
++        data = {
++            "root": {
++                "children": [
++                    {
++                        "type": "branch",
++                        "children": [
++                            {"type": "leaf", "value": 1},
++                            {"type": "leaf", "value": 2},
++                        ],
++                    },
++                    {"type": "leaf", "value": 3},
++                ],
++            }
++        }
++
++        # Structure the data
++        result = converter.structure(data, dict)
++
++        # Verify the result
++        expected = {
++            "root": {
++                "children": [
++                    {
++                        "type": "branch",
++                        "children": [
++                            {"type": "leaf", "value": 1},
++                            {"type": "leaf", "value": 2},
++                        ],
++                    },
++                    {"type": "leaf", "value": 3},
++                ],
++            }
++        }
++        assert result == expected, f"Expected {expected}, got {result}"

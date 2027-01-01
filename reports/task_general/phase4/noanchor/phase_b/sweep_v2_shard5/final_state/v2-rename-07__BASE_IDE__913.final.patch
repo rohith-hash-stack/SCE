@@ -1,0 +1,35 @@
+diff --git a/instructor/v2/providers/xai/client.py b/instructor/v2/providers/xai/client.py
+index 7eed6e934569b3cf7cda099d4bc150a37fddf2c1..eac37a9f5077ffedfdc3acb18366dffa74e43b58 100644
+--- a/instructor/v2/providers/xai/client.py
++++ b/instructor/v2/providers/xai/client.py
+@@ -66,7 +66,7 @@ def _finalize_parsed_response(parsed: Any, raw_response: Any) -> Any:
+ 
+ 
+ def _convert_messages(messages: list[dict[str, Any]]) -> list[Any]:
+-    return handlers._convert_messages_with_chat(messages, xchat)
++    return handlers._convert_messages_to_xai(messages, xchat)
+ 
+ 
+ def _add_md_json_instructions(
+diff --git a/instructor/v2/providers/xai/handlers.py b/instructor/v2/providers/xai/handlers.py
+index cfda02713daa3f3c310fca26c4044fc96569501a..d62f51fe1213897297dc63b380d4883d8ab66dc3 100644
+--- a/instructor/v2/providers/xai/handlers.py
++++ b/instructor/v2/providers/xai/handlers.py
+@@ -55,7 +55,7 @@ from instructor.v2.core.handler import ModeHandler
+ from instructor.v2.core.messages import copy_messages_for_mutation
+ 
+ 
+-def _convert_messages_with_chat(messages: list[dict[str, Any]], chat: Any) -> list[Any]:
++def _convert_messages_to_xai(messages: list[dict[str, Any]], chat: Any) -> list[Any]:
+     """Convert OpenAI-style messages to xAI format."""
+     if chat is None:
+         raise ImportError("xai_sdk is required for xAI provider")
+@@ -82,7 +82,7 @@ def _convert_messages_with_chat(messages: list[dict[str, Any]], chat: Any) -> li
+ 
+ 
+ def _convert_messages(messages: list[dict[str, Any]]) -> list[Any]:
+-    return _convert_messages_with_chat(messages, xchat)
++    return _convert_messages_to_xai(messages, xchat)
+ 
+ 
+ def reask_xai_json(

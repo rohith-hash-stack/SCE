@@ -1,0 +1,164 @@
+diff --git a/aiohttp/__init__.py b/aiohttp/__init__.py
+index 64bc3ced0a17915414782b369c3b8c8c52405841..f259c9ff157b90d6eead5495f7f771f4ad7526c5 100644
+--- a/aiohttp/__init__.py
++++ b/aiohttp/__init__.py
+@@ -14,7 +14,7 @@ from .client import (
+     ClientError,
+     ClientHttpProxyError,
+     ClientOSError,
+-    ClientPayloadError,
++    ClientPayloadErrorImpl,
+     ClientProxyConnectionError,
+     ClientRequest,
+     ClientResponse,
+@@ -127,7 +127,7 @@ __all__: tuple[str, ...] = (
+     "ClientError",
+     "ClientHttpProxyError",
+     "ClientOSError",
+-    "ClientPayloadError",
++    "ClientPayloadErrorImpl",
+     "ClientProxyConnectionError",
+     "ClientResponse",
+     "ClientRequest",
+diff --git a/aiohttp/client.py b/aiohttp/client.py
+index 4852b5b706bddb6db2f9870a0a75d95785d37d87..288327172f02fb4fe26df847fb1eccba1b8aa313 100644
+--- a/aiohttp/client.py
++++ b/aiohttp/client.py
+@@ -48,7 +48,7 @@ from .client_exceptions import (
+     ClientError,
+     ClientHttpProxyError,
+     ClientOSError,
+-    ClientPayloadError,
++    ClientPayloadErrorImpl,
+     ClientProxyConnectionError,
+     ClientResponseError,
+     ClientSSLError,
+@@ -124,7 +124,7 @@ __all__ = (
+     "ClientError",
+     "ClientHttpProxyError",
+     "ClientOSError",
+-    "ClientPayloadError",
++    "ClientPayloadErrorImpl",
+     "ClientProxyConnectionError",
+     "ClientResponseError",
+     "ClientSSLError",
+@@ -805,7 +805,7 @@ class ClientSession:
+                             # fail fast instead of silently sending an empty body.
+                             if req._body.consumed:
+                                 resp.close()
+-                                raise ClientPayloadError(
++                                raise ClientPayloadErrorImpl(
+                                     "Cannot follow redirect with a consumed request "
+                                     "body. Use bytes, a seekable file-like object, "
+                                     "or set allow_redirects=False."
+diff --git a/aiohttp/client_exceptions.py b/aiohttp/client_exceptions.py
+index 054613dac17f63ec8db883706acbf5dbb88323c6..ae17bdd9e62105132b8a9720681b4a1333e4c226 100644
+--- a/aiohttp/client_exceptions.py
++++ b/aiohttp/client_exceptions.py
+@@ -40,7 +40,7 @@ __all__ = (
+     "ClientHttpProxyError",
+     "WSServerHandshakeError",
+     "ContentTypeError",
+-    "ClientPayloadError",
++    "ClientPayloadErrorImpl",
+     "InvalidURL",
+     "InvalidUrlClientError",
+     "RedirectClientError",
+@@ -249,7 +249,7 @@ class ServerFingerprintMismatch(ServerConnectionError):
+         return f"<{self.__class__.__name__} expected={self.expected!r} got={self.got!r} host={self.host!r} port={self.port!r}>"
+ 
+ 
+-class ClientPayloadError(ClientError):
++class ClientPayloadErrorImpl(ClientError):
+     """Response payload error."""
+ 
+ 
+diff --git a/aiohttp/client_proto.py b/aiohttp/client_proto.py
+index fe604275959d932e622e38faaac193ce8fb01f61..8e30685bd6885d3843e135b0f126de9e99bc217e 100644
+--- a/aiohttp/client_proto.py
++++ b/aiohttp/client_proto.py
+@@ -7,7 +7,7 @@ from .base_protocol import BaseProtocol
+ from .client_exceptions import (
+     ClientConnectionError,
+     ClientOSError,
+-    ClientPayloadError,
++    ClientPayloadErrorImpl,
+     ServerDisconnectedError,
+     SocketTimeoutError,
+ )
+@@ -159,7 +159,7 @@ class ResponseHandler(BaseProtocol, DataQueue[tuple[RawResponseMessage, StreamRe
+                         )
+                     set_exception(
+                         self._payload,
+-                        ClientPayloadError(client_payload_exc_msg),
++                        ClientPayloadErrorImpl(client_payload_exc_msg),
+                         underlying_exc,
+                     )
+ 
+@@ -249,7 +249,7 @@ class ResponseHandler(BaseProtocol, DataQueue[tuple[RawResponseMessage, StreamRe
+             self._loop,
+             read_bufsize,
+             timer=timer,
+-            payload_exception=ClientPayloadError,
++            payload_exception=ClientPayloadErrorImpl,
+             response_with_body=not skip_payload,
+             read_until_eof=read_until_eof,
+             auto_decompress=auto_decompress,
+diff --git a/tests/test_client_functional.py b/tests/test_client_functional.py
+index 4be1fb2930876c848573bfb1f4a45e0f93b75bce..0b8e3130c142a042eb2e1aba6a8c587cf7e89b7c 100644
+--- a/tests/test_client_functional.py
++++ b/tests/test_client_functional.py
+@@ -2395,7 +2395,7 @@ async def test_bad_payload_compression(aiohttp_client: AiohttpClient) -> None:
+     async with client.get("/") as resp:
+         assert resp.status == 200
+ 
+-        with pytest.raises(aiohttp.ClientPayloadError):
++        with pytest.raises(aiohttp.ClientPayloadErrorImpl):
+             await resp.read()
+ 
+ 
+@@ -2513,7 +2513,7 @@ async def test_bad_payload_chunked_encoding(aiohttp_client: AiohttpClient) -> No
+     async with client.get("/") as resp:
+         assert resp.status == 200
+ 
+-        with pytest.raises(aiohttp.ClientPayloadError):
++        with pytest.raises(aiohttp.ClientPayloadErrorImpl):
+             await resp.read()
+ 
+ 
+@@ -2609,7 +2609,7 @@ async def test_bad_payload_content_length(aiohttp_client: AiohttpClient) -> None
+     async with client.get("/") as resp:
+         assert 200 == resp.status
+ 
+-        with pytest.raises(aiohttp.ClientPayloadError):
++        with pytest.raises(aiohttp.ClientPayloadErrorImpl):
+             await resp.read()
+ 
+ 
+@@ -2965,7 +2965,7 @@ async def test_broken_connection_2(aiohttp_client: AiohttpClient) -> None:
+     client = await aiohttp_client(app)
+ 
+     async with client.get("/") as resp:
+-        with pytest.raises(aiohttp.ClientPayloadError):
++        with pytest.raises(aiohttp.ClientPayloadErrorImpl):
+             await resp.read()
+ 
+ 
+@@ -4771,7 +4771,7 @@ async def test_network_error_connection_closed(
+     client = await aiohttp_client(app)
+ 
+     # POST request that will fail due to network error
+-    with pytest.raises(aiohttp.ClientPayloadError):
++    with pytest.raises(aiohttp.ClientPayloadErrorImpl):
+         resp = await client.post("/", data=b"request body")
+         async with resp:
+             await resp.read()  # This should fail
+@@ -4811,7 +4811,7 @@ async def test_client_side_network_error_connection_closed(
+     client = await aiohttp_client(app)
+ 
+     # POST request that will fail due to client-side network error
+-    with pytest.raises(aiohttp.ClientPayloadError):
++    with pytest.raises(aiohttp.ClientPayloadErrorImpl):
+         resp = await client.post("/", data=b"request body")
+         async with resp:
+             # Simulate client-side network error by closing the transport

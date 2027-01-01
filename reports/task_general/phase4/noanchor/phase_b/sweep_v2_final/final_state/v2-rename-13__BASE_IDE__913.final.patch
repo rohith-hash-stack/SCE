@@ -1,0 +1,148 @@
+diff --git a/CHANGELOG.rst b/CHANGELOG.rst
+index afd7bd1326922fce6e1c1621be3ad818a0d8c0ba..3f6108f1856c8304c46ad65be84dfebb85b265ea 100644
+--- a/CHANGELOG.rst
++++ b/CHANGELOG.rst
+@@ -293,7 +293,7 @@ Other changes:
+ Features:
+ 
+ - Typing: Add type annotations and improved documentation for `class Meta <marshmallow.Schema.Meta>` options (:pr:`2760`).
+-- Typing: Improve type coverage of `marshmallow.Schema.SchemaMeta` (:pr:`2761`).
++- Typing: Improve type coverage of `marshmallow.Schema.Conduit` (:pr:`2761`).
+ - Typing: `marshmallow.Schema.loads` parameter allows `bytes` and `bytesarray` (:pr:`2769`).
+ 
+ Bug fixes:
+@@ -336,7 +336,7 @@ Documentation:
+ 
+ Features:
+ 
+-- Typing: Improve type annotations for ``SchemaMeta.get_declared_fields`` (:pr:`2742`).
++- Typing: Improve type annotations for ``Conduit.get_declared_fields`` (:pr:`2742`).
+ 
+ Bug fixes:
+ 
+@@ -986,7 +986,7 @@ Bug fixes:
+ Bug fixes:
+ 
+ - Includes bug fix from 2.20.3 (:pr:`1376`).
+-- Fix incorrect ``super()`` call in ``SchemaMeta.__init__`` (:pr:`1362`).
++- Fix incorrect ``super()`` call in ``Conduit.__init__`` (:pr:`1362`).
+ 
+ 3.0.1 (2019-08-21)
+ ------------------
+@@ -2363,8 +2363,8 @@ Includes bug fixes from 1.2.6.
+ Features:
+ 
+ - Errored fields will not appear in (de)serialized output dictionaries (:issue:`153`, :issue:`202`).
+-- Instantiate ``OPTIONS_CLASS`` in ``SchemaMeta``. This makes ``Schema.opts`` available in metaclass methods. It also causes validation to occur earlier (upon ``Schema`` class declaration rather than instantiation).
+-- Add ``SchemaMeta.get_declared_fields`` class method to support adding additional declared fields.
++- Instantiate ``OPTIONS_CLASS`` in ``Conduit``. This makes ``Schema.opts`` available in metaclass methods. It also causes validation to occur earlier (upon ``Schema`` class declaration rather than instantiation).
++- Add ``Conduit.get_declared_fields`` class method to support adding additional declared fields.
+ 
+ Deprecation/Removals:
+ 
+diff --git a/src/marshmallow/fields.py b/src/marshmallow/fields.py
+index c375e74c4f495e1d8097ea51ed91a228242baab3..0de88270d0f97ddea21dc535caac4a4a960d13d9 100644
+--- a/src/marshmallow/fields.py
++++ b/src/marshmallow/fields.py
+@@ -26,7 +26,7 @@ from marshmallow.exceptions import (
+ from marshmallow.validate import And, Length
+ 
+ if typing.TYPE_CHECKING:
+-    from marshmallow.schema import Schema, SchemaMeta
++    from marshmallow.schema import Schema, Conduit
+ 
+ 
+ __all__ = [
+@@ -524,10 +524,10 @@ class Nested(Field):
+         self,
+         nested: (
+             Schema
+-            | SchemaMeta
++            | Conduit
+             | str
+             | dict[str, Field]
+-            | typing.Callable[[], Schema | SchemaMeta | str | dict[str, Field]]
++            | typing.Callable[[], Schema | Conduit | str | dict[str, Field]]
+         ),
+         *,
+         only: types.StrSequenceOrSet | None = None,
+@@ -556,10 +556,10 @@ class Nested(Field):
+         """The nested Schema object."""
+         if not self._schema:
+             # defer the import of `marshmallow.schema` to avoid circular imports
+-            from marshmallow.schema import Schema, SchemaMeta  # noqa: PLC0415
++            from marshmallow.schema import Schema, Conduit  # noqa: PLC0415
+ 
+             nested = self.nested
+-            if callable(nested) and not isinstance(nested, SchemaMeta):
++            if callable(nested) and not isinstance(nested, Conduit):
+                 nested = nested()
+ 
+             if isinstance(nested, dict):
+@@ -683,7 +683,7 @@ class Pluck(Nested):
+ 
+     def __init__(
+         self,
+-        nested: Schema | SchemaMeta | str | typing.Callable[[], Schema],
++        nested: Schema | Conduit | str | typing.Callable[[], Schema],
+         field_name: str,
+         *,
+         many: bool = False,
+diff --git a/src/marshmallow/schema.py b/src/marshmallow/schema.py
+index f68da9d2133584f165a9ba415c68618e8cb798b7..4fb4a801e7b7a0792ce7e78bbccaabdd290d097f 100644
+--- a/src/marshmallow/schema.py
++++ b/src/marshmallow/schema.py
+@@ -63,7 +63,7 @@ def _get_fields(attrs) -> list[tuple[str, Field]]:
+ 
+ # This function allows Schemas to inherit from non-Schema classes and ensures
+ #   inheritance according to the MRO
+-def _get_fields_by_mro(klass: SchemaMeta):
++def _get_fields_by_mro(klass: Conduit):
+     """Collect fields from a class, following its method resolution order. The
+     class itself is excluded from the search; only its parents are checked. Get
+     fields from ``_declared_fields`` if available, else use ``__dict__``.
+@@ -86,7 +86,7 @@ def _get_fields_by_mro(klass: SchemaMeta):
+     )
+ 
+ 
+-class SchemaMeta(ABCMeta):
++class Conduit(ABCMeta):
+     """Metaclass for the Schema class. Binds the declared fields to
+     a ``_declared_fields`` attribute, which is a dictionary mapping attribute
+     names to field objects. Also sets the ``opts`` class attribute, which is
+@@ -103,7 +103,7 @@ class SchemaMeta(ABCMeta):
+         name: str,
+         bases: tuple[type, ...],
+         attrs: dict[str, typing.Any],
+-    ) -> SchemaMeta:
++    ) -> Conduit:
+         meta = attrs.get("Meta")
+         cls_fields = _get_fields(attrs)
+         # Remove fields from list of class attributes to avoid shadowing
+@@ -132,7 +132,7 @@ class SchemaMeta(ABCMeta):
+     @classmethod
+     def get_declared_fields(
+         mcs,  # noqa: N804
+-        klass: SchemaMeta,
++        klass: Conduit,
+         cls_fields: list[tuple[str, Field]],
+         inherited_fields: list[tuple[str, Field]],
+         dict_cls: type[dict] = dict,
+@@ -222,7 +222,7 @@ class SchemaOpts:
+         self.many = getattr(meta, "many", False)
+ 
+ 
+-class Schema(metaclass=SchemaMeta):
++class Schema(metaclass=Conduit):
+     """Base schema class with which to define schemas.
+ 
+     Example usage:
+@@ -310,7 +310,7 @@ class Schema(metaclass=SchemaMeta):
+     dict_class: type[dict] = dict
+     """`dict` type to return when serializing."""
+ 
+-    # These get set by SchemaMeta
++    # These get set by Conduit
+     opts: typing.Any
+     _declared_fields: dict[str, Field] = {}
+     _hooks: dict[str, list[tuple[str, bool, dict]]] = {}

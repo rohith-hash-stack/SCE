@@ -1,0 +1,215 @@
+diff --git a/aiohttp/web.py b/aiohttp/web.py
+index ae2f098c554a77a63ca6efcebc9fc3081b38c63b..2d825f8698b184d7858ad30dc77939d95c7cc079 100644
+--- a/aiohttp/web.py
++++ b/aiohttp/web.py
+@@ -91,7 +91,7 @@ from .web_response import (
+ from .web_routedef import (
+     AbstractRouteDef,
+     RouteDef,
+-    RouteTableDef,
++    RouteTableDefImpl,
+     StaticDef,
+     delete,
+     get,
+@@ -220,7 +220,7 @@ __all__ = (
+     # web_routedef
+     "AbstractRouteDef",
+     "RouteDef",
+-    "RouteTableDef",
++    "RouteTableDefImpl",
+     "StaticDef",
+     "delete",
+     "get",
+diff --git a/aiohttp/web_routedef.py b/aiohttp/web_routedef.py
+index c396774fa54e98138f0b74f34b03cd1daa603f6d..30c5657b04ba9ce46f3150daa8c9e907037eb624 100644
+--- a/aiohttp/web_routedef.py
++++ b/aiohttp/web_routedef.py
+@@ -19,7 +19,7 @@ __all__ = (
+     "AbstractRouteDef",
+     "RouteDef",
+     "StaticDef",
+-    "RouteTableDef",
++    "RouteTableDefImpl",
+     "head",
+     "options",
+     "get",
+@@ -139,14 +139,14 @@ def static(prefix: str, path: PathLike, **kwargs: Any) -> StaticDef:
+ _Deco = Callable[[_HandlerType], _HandlerType]
+ 
+ 
+-class RouteTableDef(Sequence[AbstractRouteDef]):
++class RouteTableDefImpl(Sequence[AbstractRouteDef]):
+     """Route definition table"""
+ 
+     def __init__(self) -> None:
+         self._items: list[AbstractRouteDef] = []
+ 
+     def __repr__(self) -> str:
+-        return f"<RouteTableDef count={len(self._items)}>"
++        return f"<RouteTableDefImpl count={len(self._items)}>"
+ 
+     @overload
+     def __getitem__(self, index: int) -> AbstractRouteDef: ...
+diff --git a/docs/faq.rst b/docs/faq.rst
+index 3f50b8555883413fa268bdba05dd1632c45027a5..198c8c0613f4cc34d8b3a764da16dc73a012ea58 100644
+--- a/docs/faq.rst
++++ b/docs/faq.rst
+@@ -7,17 +7,17 @@ FAQ
+ Are there plans for an @app.route decorator like in Flask?
+ ----------------------------------------------------------
+ 
+-As of aiohttp 2.3, :class:`~aiohttp.web.RouteTableDef` provides an API
++As of aiohttp 2.3, :class:`~aiohttp.web.RouteTableDefImpl` provides an API
+ similar to Flask's ``@app.route``. See
+ :ref:`aiohttp-web-alternative-routes-definition`.
+ 
+-Unlike Flask's ``@app.route``, :class:`~aiohttp.web.RouteTableDef`
++Unlike Flask's ``@app.route``, :class:`~aiohttp.web.RouteTableDefImpl`
+ does not require an ``app`` in the module namespace (which often leads
+ to circular imports).
+ 
+-Instead, a :class:`~aiohttp.web.RouteTableDef` is decoupled from an application instance::
++Instead, a :class:`~aiohttp.web.RouteTableDefImpl` is decoupled from an application instance::
+ 
+-   routes = web.RouteTableDef()
++   routes = web.RouteTableDefImpl()
+ 
+    @routes.get('/get')
+    async def handle_get(request):
+diff --git a/docs/web_advanced.rst b/docs/web_advanced.rst
+index 171ab80972489f69448f18053752223065c7b82a..593fe3e09de4a72388e8074cd5f497c90e1445b1 100644
+--- a/docs/web_advanced.rst
++++ b/docs/web_advanced.rst
+@@ -262,7 +262,7 @@ But for development it's very convenient to handle static files by
+ aiohttp server itself.
+ 
+ To do it just register a new static route by
+-:meth:`RouteTableDef.static` or :func:`static` calls::
++:meth:`RouteTableDefImpl.static` or :func:`static` calls::
+ 
+    app.add_routes([web.static('/prefix', path_to_static_folder)])
+ 
+@@ -330,7 +330,7 @@ If you prefer the `Mako`_ template engine, please take a look at the
+ .. warning::
+ 
+    :func:`aiohttp_jinja2.template` should be applied **before**
+-   :meth:`RouteTableDef.get` decorator and family, e.g. it must be
++   :meth:`RouteTableDefImpl.get` decorator and family, e.g. it must be
+    the *first* (most *down* decorator in the chain)::
+ 
+ 
+diff --git a/docs/web_quickstart.rst b/docs/web_quickstart.rst
+index 5c565dfc5aed0b422390e9b979dc0d5da9532ec3..f220c6c9e54d9af6f643c8ecc4c866828d8c1f3b 100644
+--- a/docs/web_quickstart.rst
++++ b/docs/web_quickstart.rst
+@@ -35,7 +35,7 @@ That's it. Now, head over to ``http://localhost:8080/`` to see the results.
+ Alternatively if you prefer *route decorators* create a *route table*
+ and register a :term:`web-handler`::
+ 
+-   routes = web.RouteTableDef()
++   routes = web.RouteTableDefImpl()
+ 
+    @routes.get('/')
+    async def hello(request):
+@@ -117,7 +117,7 @@ Handlers are setup to handle requests by registering them with the
+ 
+ Or use *route decorators*::
+ 
+-    routes = web.RouteTableDef()
++    routes = web.RouteTableDefImpl()
+ 
+     @routes.get('/')
+     async def get_handler(request):
+@@ -135,7 +135,7 @@ Or use *route decorators*::
+ 
+ 
+ Wildcard *HTTP method* is also supported by :func:`route` or
+-:meth:`RouteTableDef.route`, allowing a handler to serve incoming
++:meth:`RouteTableDefImpl.route`, allowing a handler to serve incoming
+ requests on a *path* having **any** *HTTP method*::
+ 
+   app.add_routes([web.route('*', '/path', all_handler)])
+@@ -374,7 +374,7 @@ instances) created by :func:`aiohttp.web.get` or
+ 
+ Route decorators are closer to Flask approach::
+ 
+-   routes = web.RouteTableDef()
++   routes = web.RouteTableDefImpl()
+ 
+    @routes.get('/get')
+    async def handle_get(request):
+@@ -389,7 +389,7 @@ Route decorators are closer to Flask approach::
+ 
+ It is also possible to use decorators with class-based views::
+ 
+-   routes = web.RouteTableDef()
++   routes = web.RouteTableDefImpl()
+ 
+    @routes.view("/view")
+    class MyView(web.View):
+@@ -401,11 +401,11 @@ It is also possible to use decorators with class-based views::
+ 
+    app.router.add_routes(routes)
+ 
+-The example creates a :class:`aiohttp.web.RouteTableDef` container first.
++The example creates a :class:`aiohttp.web.RouteTableDefImpl` container first.
+ 
+ The container is a list-like object with additional decorators
+-:meth:`aiohttp.web.RouteTableDef.get`,
+-:meth:`aiohttp.web.RouteTableDef.post` etc. for registering new
++:meth:`aiohttp.web.RouteTableDefImpl.get`,
++:meth:`aiohttp.web.RouteTableDefImpl.post` etc. for registering new
+ routes.
+ 
+ After filling the container
+diff --git a/docs/web_reference.rst b/docs/web_reference.rst
+index efb1d6e160875206c87c86660cda5c28374cec11..a53d56c663923a049c9f05173a5a45a3431023a1 100644
+--- a/docs/web_reference.rst
++++ b/docs/web_reference.rst
+@@ -1644,7 +1644,7 @@ Application and Router
+       Register route definitions from *routes_table*.
+ 
+       The table is a :class:`list` of :class:`RouteDef` items or
+-      :class:`RouteTableDef`.
++      :class:`RouteTableDefImpl`.
+ 
+       :returns: :class:`list` of registered :class:`AbstractRoute` instances.
+ 
+@@ -1820,7 +1820,7 @@ Application and Router
+       Register route definitions from *routes_table*.
+ 
+       The table is a :class:`list` of :class:`RouteDef` items or
+-      :class:`RouteTableDef`.
++      :class:`RouteTableDefImpl`.
+ 
+       :returns: :class:`list` of registered :class:`AbstractRoute` instances.
+ 
+@@ -2532,7 +2532,7 @@ The definition is created by functions like :func:`get` or
+ 
+ .. _aiohttp-web-route-table-def:
+ 
+-RouteTableDef
++RouteTableDefImpl
+ ^^^^^^^^^^^^^
+ 
+ A routes table definition used for describing routes by decorators
+@@ -2540,7 +2540,7 @@ A routes table definition used for describing routes by decorators
+ 
+    from aiohttp import web
+ 
+-   routes = web.RouteTableDef()
++   routes = web.RouteTableDefImpl()
+ 
+    @routes.get('/get')
+    async def handle_get(request):
+@@ -2562,8 +2562,8 @@ A routes table definition used for describing routes by decorators
+        async def post(self):
+            ...
+ 
+-.. class:: RouteTableDef()
+-   :canonical: aiohttp.web_routedef.RouteTableDef
++.. class:: RouteTableDefImpl()
++   :canonical: aiohttp.web_routedef.RouteTableDefImpl
+ 
+    A sequence of :class:`RouteDef` instances (implements
+    :class:`collections.abc.Sequence` protocol).

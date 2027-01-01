@@ -1,0 +1,2043 @@
+diff --git a/src/fastmcp/experimental/transforms/code_mode.py b/src/fastmcp/experimental/transforms/code_mode.py
+index 8aaebee52..8d204a8de 100644
+--- a/src/fastmcp/experimental/transforms/code_mode.py
++++ b/src/fastmcp/experimental/transforms/code_mode.py
+@@ -1,8 +1,8 @@
+ import asyncio
+ import importlib
+-import logging
+-from collections.abc import Callable, Sequence
+-from typing import Annotated, Any, Protocol
++import json
++from collections.abc import Awaitable, Callable, Sequence
++from typing import Annotated, Any, Literal, Protocol
+ 
+ from mcp.types import TextContent
+ from pydantic import Field
+@@ -12,16 +12,29 @@ from fastmcp.server.context import Context
+ from fastmcp.server.transforms import GetToolNext
+ from fastmcp.server.transforms.catalog import CatalogTransform
+ from fastmcp.server.transforms.search.base import (
+-    BaseSearchTransform,
+-    SearchResultSerializer,
+-    _invoke_serializer,
+     serialize_tools_for_output_json,
+     serialize_tools_for_output_markdown,
+ )
+ from fastmcp.tools.tool import Tool, ToolResult
+ from fastmcp.utilities.versions import VersionSpec
+ 
+-logger = logging.getLogger(__name__)
++# ---------------------------------------------------------------------------
++# Type aliases
++# ---------------------------------------------------------------------------
++
++GetToolCatalog = Callable[[Context], Awaitable[Sequence[Tool]]]
++"""Async callable that returns the auth-filtered tool catalog."""
++
++SearchFn = Callable[[Sequence[Tool], str], Awaitable[Sequence[Tool]]]
++"""Async callable that searches a tool sequence by query string."""
++
++DiscoveryToolFactory = Callable[[GetToolCatalog], Tool]
++"""Factory that receives catalog access and returns a synthetic Tool."""
++
++
++# ---------------------------------------------------------------------------
++# Helpers
++# ---------------------------------------------------------------------------
+ 
+ 
+ def _ensure_async(fn: Callable[..., Any]) -> Callable[..., Any]:
+@@ -52,6 +65,11 @@ def _unwrap_tool_result(result: ToolResult) -> dict[str, Any] | str:
+     return "\n".join(parts)
+ 
+ 
++# ---------------------------------------------------------------------------
++# Sandbox providers
++# ---------------------------------------------------------------------------
++
++
+ class SandboxProvider(Protocol):
+     """Interface for executing LLM-generated Python code in a sandbox.
+ 
+@@ -122,45 +140,297 @@ class MontySandboxProvider:
+         return await pydantic_monty.run_monty_async(monty, **run_kwargs)
+ 
+ 
++# ---------------------------------------------------------------------------
++# Built-in discovery tools
++# ---------------------------------------------------------------------------
++
++
++ToolDetailLevel = Literal["brief", "detailed", "full"]
++"""Detail level for discovery tool output.
++
++- ``"brief"``: tool names and one-line descriptions
++- ``"detailed"``: compact markdown with parameter names, types, and required markers
++- ``"full"``: complete JSON schema
++"""
++
++
++def _render_tools(tools: Sequence[Tool], detail: ToolDetailLevel) -> str:
++    """Render tools at the requested detail level.
++
++    The same detail value produces the same output format regardless of
++    which discovery tool calls this, so ``detail="detailed"`` on Search
++    gives identical formatting to ``detail="detailed"`` on GetSchemas.
++    """
++    if not tools:
++        if detail == "full":
++            return json.dumps([], indent=2)
++        return "No tools matched the query."
++    if detail == "full":
++        return json.dumps(serialize_tools_for_output_json(tools), indent=2)
++    if detail == "detailed":
++        return serialize_tools_for_output_markdown(tools)
++    # brief
++    lines: list[str] = []
++    for tool in tools:
++        desc = f": {tool.description}" if tool.description else ""
++        lines.append(f"- {tool.name}{desc}")
++    return "\n".join(lines)
++
++
++class Search:
++    """Discovery tool factory that searches the catalog by query.
++
++    Args:
++        search_fn: Async callable ``(tools, query) -> matching_tools``.
++            Defaults to BM25 ranking.
++        name: Name of the synthetic tool exposed to the LLM.
++        default_detail: Default detail level for search results.
++            ``"brief"`` returns tool names and descriptions only.
++            ``"detailed"`` returns compact markdown with parameter schemas.
++            ``"full"`` returns complete JSON tool definitions.
++    """
++
++    def __init__(
++        self,
++        *,
++        search_fn: SearchFn | None = None,
++        name: str = "search",
++        default_detail: ToolDetailLevel | None = None,
++    ) -> None:
++        if search_fn is None:
++            from fastmcp.server.transforms.search.bm25 import BM25SearchTransform
++
++            _bm25 = BM25SearchTransform()
++            search_fn = _bm25._search
++        self._search_fn = search_fn
++        self._name = name
++        self._default_detail: ToolDetailLevel = default_detail or "brief"
++
++    def __call__(self, get_catalog: GetToolCatalog) -> Tool:
++        search_fn = self._search_fn
++        default_detail = self._default_detail
++
++        async def search(
++            query: Annotated[str, "Search query to find available tools"],
++            tags: Annotated[
++                list[str] | None,
++                "Filter to tools with any of these tags before searching",
++            ] = None,
++            detail: Annotated[
++                ToolDetailLevel,
++                "'brief' for names and descriptions, 'detailed' for parameter schemas as markdown, 'full' for complete JSON schemas",
++            ] = default_detail,
++            ctx: Context = None,  # type: ignore[assignment]
++        ) -> str:
++            """Search for available tools by query.
++
++            Returns matching tools ranked by relevance.
++            """
++            tools = await get_catalog(ctx)
++            if tags:
++                tag_set = set(tags)
++                has_untagged = "untagged" in tag_set
++                real_tags = tag_set - {"untagged"}
++                tools = [
++                    t
++                    for t in tools
++                    if (t.tags & real_tags) or (has_untagged and not t.tags)
++                ]
++            results = await search_fn(tools, query)
++            return _render_tools(results, detail)
++
++        return Tool.from_function(fn=search, name=self._name)
++
++
++class GetSchemas:
++    """Discovery tool factory that returns schemas for tools by name.
++
++    Args:
++        name: Name of the synthetic tool exposed to the LLM.
++        default_detail: Default detail level for schema results.
++            ``"brief"`` returns tool names and descriptions only.
++            ``"detailed"`` renders compact markdown with parameter names,
++            types, and required markers.
++            ``"full"`` returns the complete JSON schema.
++    """
++
++    def __init__(
++        self,
++        *,
++        name: str = "get_schema",
++        default_detail: ToolDetailLevel | None = None,
++    ) -> None:
++        self._name = name
++        self._default_detail: ToolDetailLevel = default_detail or "detailed"
++
++    def __call__(self, get_catalog: GetToolCatalog) -> Tool:
++        default_detail = self._default_detail
++
++        async def get_schema(
++            tools: Annotated[
++                list[str],
++                "List of tool names to get schemas for",
++            ],
++            detail: Annotated[
++                ToolDetailLevel,
++                "'brief' for names and descriptions, 'detailed' for parameter schemas as markdown, 'full' for complete JSON schemas",
++            ] = default_detail,
++            ctx: Context = None,  # type: ignore[assignment]
++        ) -> str:
++            """Get parameter schemas for specific tools.
++
++            Use after searching to get the detail needed to call a tool.
++            """
++            catalog = await get_catalog(ctx)
++            catalog_by_name = {t.name: t for t in catalog}
++            matched = [catalog_by_name[n] for n in tools if n in catalog_by_name]
++            not_found = [n for n in tools if n not in catalog_by_name]
++
++            if not matched and not_found:
++                return f"Tools not found: {', '.join(not_found)}"
++
++            if detail == "full":
++                data = serialize_tools_for_output_json(matched)
++                if not_found:
++                    data.append({"not_found": not_found})
++                return json.dumps(data, indent=2)
++
++            result = _render_tools(matched, detail)
++            if not_found:
++                result += f"\n\nTools not found: {', '.join(not_found)}"
++            return result
++
++        return Tool.from_function(fn=get_schema, name=self._name)
++
++
++class GetTags:
++    """Discovery tool factory that lists tool tags from the catalog.
++
++    Reads ``tool.tags`` from the catalog and groups tools by tag. Tools
++    without tags appear under ``"untagged"``.
++
++    Args:
++        name: Name of the synthetic tool exposed to the LLM.
++        default_detail: Default detail level.
++            ``"brief"`` returns tag names with tool counts.
++            ``"full"`` lists all tools under each tag.
++    """
++
++    def __init__(
++        self,
++        *,
++        name: str = "tags",
++        default_detail: Literal["brief", "full"] | None = None,
++    ) -> None:
++        self._name = name
++        self._default_detail: Literal["brief", "full"] = default_detail or "brief"
++
++    def __call__(self, get_catalog: GetToolCatalog) -> Tool:
++        default_detail = self._default_detail
++
++        async def tags(
++            detail: Annotated[
++                Literal["brief", "full"],
++                "Level of detail: 'brief' for tag names and counts, 'full' for tools listed under each tag",
++            ] = default_detail,
++            ctx: Context = None,  # type: ignore[assignment]
++        ) -> str:
++            """List available tool tags.
++
++            Use to browse available tools by tag before searching.
++            """
++            catalog = await get_catalog(ctx)
++            by_tag: dict[str, list[Tool]] = {}
++            for tool in catalog:
++                if tool.tags:
++                    for tag in tool.tags:
++                        by_tag.setdefault(tag, []).append(tool)
++                else:
++                    by_tag.setdefault("untagged", []).append(tool)
++
++            if not by_tag:
++                return "No tools available."
++
++            if detail == "brief":
++                lines = [
++                    f"- {tag} ({len(tools)} tool{'s' if len(tools) != 1 else ''})"
++                    for tag, tools in sorted(by_tag.items())
++                ]
++                return "\n".join(lines)
++
++            blocks: list[str] = []
++            for tag, tools in sorted(by_tag.items()):
++                lines = [f"### {tag}"]
++                for tool in tools:
++                    desc = f": {tool.description}" if tool.description else ""
++                    lines.append(f"- {tool.name}{desc}")
++                blocks.append("\n".join(lines))
++            return "\n\n".join(blocks)
++
++        return Tool.from_function(fn=tags, name=self._name)
++
++
++# ---------------------------------------------------------------------------
++# CodeMode
++# ---------------------------------------------------------------------------
++
++
++def _default_discovery_tools() -> list[DiscoveryToolFactory]:
++    return [Search(), GetSchemas()]
++
++
+ class CodeMode(CatalogTransform):
+-    """Transform that collapses all tools into `search` + `execute` meta-tools."""
++    """Transform that collapses all tools into discovery + execute meta-tools.
++
++    Discovery tools are composable via the ``discovery_tools`` parameter.
++    Each is a callable that receives catalog access and returns a ``Tool``.
++    By default, ``Search`` and ``GetSchemas`` are included for
++    progressive disclosure: search finds candidates, get_schema retrieves
++    parameter details, and execute runs code.
++
++    The ``execute`` tool is always present and provides a sandboxed Python
++    environment with ``call_tool(name, params)`` in scope.
++    """
+ 
+     def __init__(
+         self,
+         *,
+-        default_arguments: dict[str, Any] | None = None,
+         sandbox_provider: SandboxProvider | None = None,
+-        search_transform: BaseSearchTransform | None = None,
+-        search_tool_name: str = "search",
++        discovery_tools: list[DiscoveryToolFactory] | None = None,
+         execute_tool_name: str = "execute",
+         execute_description: str | None = None,
+-        search_result_serializer: SearchResultSerializer | None = None,
+     ) -> None:
+-        if search_tool_name == execute_tool_name:
+-            raise ValueError(
+-                "search_tool_name and execute_tool_name must be different."
+-            )
+-
+         super().__init__()
+-        self._default_arguments = default_arguments or {}
+-        self.search_tool_name = search_tool_name
+         self.execute_tool_name = execute_tool_name
+         self.execute_description = execute_description
+         self.sandbox_provider = sandbox_provider or MontySandboxProvider()
+-        self._cached_search_tool: Tool | None = None
+-        self._cached_execute_tool: Tool | None = None
+-        self._search_result_serializer: SearchResultSerializer | None = (
+-            search_result_serializer
+-        )
+ 
+-        if search_transform is None:
+-            from fastmcp.server.transforms.search.bm25 import BM25SearchTransform
++        self._discovery_factories = (
++            discovery_tools
++            if discovery_tools is not None
++            else _default_discovery_tools()
++        )
++        self._built_discovery_tools: list[Tool] | None = None
++        self._cached_execute_tool: Tool | None = None
+ 
+-            search_transform = BM25SearchTransform()
+-        self._search_transform = search_transform
++    def _build_discovery_tools(self) -> list[Tool]:
++        if self._built_discovery_tools is None:
++            tools = [
++                factory(self.get_tool_catalog) for factory in self._discovery_factories
++            ]
++            names = {t.name for t in tools}
++            if self.execute_tool_name in names:
++                raise ValueError(
++                    f"Discovery tool name '{self.execute_tool_name}' "
++                    f"collides with execute_tool_name."
++                )
++            if len(names) != len(tools):
++                raise ValueError("Discovery tools must have unique names.")
++            self._built_discovery_tools = tools
++        return self._built_discovery_tools
+ 
+     async def transform_tools(self, tools: Sequence[Tool]) -> Sequence[Tool]:
+-        return [self._get_search_tool(), self._get_execute_tool()]
++        return [*self._build_discovery_tools(), self._get_execute_tool()]
+ 
+     async def get_tool(
+         self,
+@@ -169,8 +439,9 @@ class CodeMode(CatalogTransform):
+         *,
+         version: VersionSpec | None = None,
+     ) -> Tool | None:
+-        if name == self.search_tool_name:
+-            return self._get_search_tool()
++        for tool in self._build_discovery_tools():
++            if tool.name == name:
++                return tool
+         if name == self.execute_tool_name:
+             return self._get_execute_tool()
+         return await call_next(name, version=version)
+@@ -193,41 +464,11 @@ class CodeMode(CatalogTransform):
+                 return tool
+         return None
+ 
+-    def _get_search_tool(self) -> Tool:
+-        if self._cached_search_tool is None:
+-            self._cached_search_tool = self._make_search_tool()
+-        return self._cached_search_tool
+-
+     def _get_execute_tool(self) -> Tool:
+         if self._cached_execute_tool is None:
+             self._cached_execute_tool = self._make_execute_tool()
+         return self._cached_execute_tool
+ 
+-    def _make_search_tool(self) -> Tool:
+-        transform = self
+-
+-        async def search(
+-            query: Annotated[
+-                str,
+-                "Search query to find available tools",
+-            ],
+-            ctx: Context = None,  # type: ignore[assignment]
+-        ) -> str | list[dict[str, Any]]:
+-            """Search for available tools by query.
+-
+-            Returns matching tool definitions ranked by relevance,
+-            in the same format as list_tools.
+-            """
+-            tools = await transform.get_tool_catalog(ctx)
+-            results = await transform._search_transform._search(tools, query)
+-            if transform._search_result_serializer is not None:
+-                return await _invoke_serializer(
+-                    transform._search_result_serializer, results
+-                )
+-            return await transform._search_transform._render_results(results)
+-
+-        return Tool.from_function(fn=search, name=self.search_tool_name)
+-
+     def _make_execute_tool(self) -> Tool:
+         transform = self
+ 
+@@ -243,9 +484,6 @@ class CodeMode(CatalogTransform):
+             ctx: Context = None,  # type: ignore[assignment]
+         ) -> Any:
+             """Execute tool calls using Python code."""
+-            defaults = transform._default_arguments
+-            # Cache the tool catalog for the duration of this execute block
+-            # so multiple call_tool() invocations don't each trigger list_tools().
+             cached_tools: Sequence[Tool] | None = None
+ 
+             async def _get_cached_tools() -> Sequence[Tool]:
+@@ -260,26 +498,7 @@ class CodeMode(CatalogTransform):
+                 if tool is None:
+                     raise NotFoundError(f"Unknown tool: {tool_name}")
+ 
+-                accepted_args = set(tool.parameters.get("properties", {}).keys())
+-                skipped = {
+-                    key
+-                    for key in defaults
+-                    if key not in params and key not in accepted_args
+-                }
+-                if skipped:
+-                    logger.debug(
+-                        "default_arguments keys %s not accepted by tool %r, skipping",
+-                        skipped,
+-                        tool.name,
+-                    )
+-                merged = {
+-                    key: value
+-                    for key, value in defaults.items()
+-                    if key not in params and key in accepted_args
+-                }
+-                merged.update(params)
+-
+-                result = await ctx.fastmcp.call_tool(tool.name, merged)
++                result = await ctx.fastmcp.call_tool(tool.name, params)
+                 return _unwrap_tool_result(result)
+ 
+             return await transform.sandbox_provider.run(
+@@ -296,9 +515,10 @@ class CodeMode(CatalogTransform):
+ 
+ __all__ = [
+     "CodeMode",
++    "GetSchemas",
++    "GetTags",
++    "GetToolCatalog",
+     "MontySandboxProvider",
+     "SandboxProvider",
+-    "SearchResultSerializer",
+-    "serialize_tools_for_output_json",
+-    "serialize_tools_for_output_markdown",
++    "Search",
+ ]
+diff --git a/tests/experimental/transforms/test_code_mode.py b/tests/experimental/transforms/test_code_mode.py
+index 24d909c0c..b9b6b9154 100644
+--- a/tests/experimental/transforms/test_code_mode.py
++++ b/tests/experimental/transforms/test_code_mode.py
+@@ -8,13 +8,15 @@ from mcp.types import ImageContent, TextContent
+ from fastmcp import FastMCP
+ from fastmcp.exceptions import ToolError
+ from fastmcp.experimental.transforms import CodeMode, MontySandboxProvider
+-from fastmcp.experimental.transforms.code_mode import _ensure_async
+-from fastmcp.server.transforms.search.base import (
+-    _schema_section,
+-    _schema_type,
+-    serialize_tools_for_output_markdown,
++from fastmcp.experimental.transforms.code_mode import (
++    GetSchemas,
++    GetTags,
++    GetToolCatalog,
++    Search,
++    _ensure_async,
+ )
+-from fastmcp.tools.tool import ToolResult
++from fastmcp.server.context import Context
++from fastmcp.tools.tool import Tool, ToolResult
+ 
+ 
+ def _unwrap_result(result: ToolResult) -> Any:
+@@ -43,18 +45,17 @@ def _unwrap_result(result: ToolResult) -> Any:
+     return values
+ 
+ 
+-def _unwrap_search_results(result: ToolResult) -> list[dict[str, Any]]:
+-    """Extract the list of tool dicts from a search ToolResult.
++def _unwrap_string_result(result: ToolResult) -> str:
++    """Extract a string result from a ToolResult.
+ 
+-    The search tool returns ``list[dict]`` which gets wrapped in
+-    ``{"result": [...]}`` by the structured-output convention.
++    String results are wrapped in ``{"result": "..."}`` by the
++    structured-output convention.
+     """
+     data = _unwrap_result(result)
+     if isinstance(data, dict) and "result" in data:
+         return data["result"]
+-    if isinstance(data, list):
+-        return data
+-    raise AssertionError(f"Unexpected search result shape: {data!r}")
++    assert isinstance(data, str)
++    return data
+ 
+ 
+ class _UnsafeTestSandboxProvider:
+@@ -91,85 +92,14 @@ async def _run_tool(
+     return await server.call_tool(name, arguments)
+ 
+ 
+-async def test_code_mode_transform_hides_backend_tools_and_supports_defaults() -> None:
+-    mcp = FastMCP("CodeMode Test")
+-
+-    @mcp.tool
+-    def add(x: int, y: int, workspace_id: str) -> str:
+-        """Add two numbers with workspace context."""
+-        return f"{workspace_id}:{x + y}"
+-
+-    @mcp.tool
+-    def status() -> str:
+-        """Get current status."""
+-        return "ok"
+-
+-    mcp.add_transform(
+-        CodeMode(
+-            default_arguments={"workspace_id": "ws-default"},
+-            sandbox_provider=_UnsafeTestSandboxProvider(),
+-        )
+-    )
+-
+-    listed_tools = await mcp.list_tools(run_middleware=False)
+-    assert {tool.name for tool in listed_tools} == {"search", "execute"}
+-
+-    search_result = await _run_tool(mcp, "search", {"query": "add numbers"})
+-    names = [t["name"] for t in _unwrap_search_results(search_result)]
+-    assert "add" in names
+-
+-    execute_result = await _run_tool(
+-        mcp,
+-        "execute",
+-        {"code": "return await call_tool('add', {'x': 2, 'y': 3})"},
+-    )
+-    assert _unwrap_result(execute_result) == {"result": "ws-default:5"}
+-
+-    status_result = await _run_tool(
+-        mcp,
+-        "execute",
+-        {"code": "return await call_tool('status', {})"},
+-    )
+-    assert _unwrap_result(status_result) == {"result": "ok"}
+-
+-
+-async def test_code_mode_transform_replaces_listed_tools() -> None:
+-    mcp = FastMCP("CodeMode Transform")
+-
+-    @mcp.tool
+-    def ping() -> str:
+-        return "pong"
+-
+-    mcp.add_transform(CodeMode(sandbox_provider=_UnsafeTestSandboxProvider()))
+-
+-    listed_tools = await mcp.list_tools(run_middleware=False)
+-    assert {tool.name for tool in listed_tools} == {"search", "execute"}
+-
+-
+-async def test_code_mode_tool_descriptions_are_configurable() -> None:
+-    mcp = FastMCP("CodeMode Descriptions")
+-
+-    @mcp.tool
+-    def ping() -> str:
+-        return "pong"
+-
+-    mcp.add_transform(
+-        CodeMode(
+-            sandbox_provider=_UnsafeTestSandboxProvider(),
+-            search_tool_name="search_meta",
+-            execute_tool_name="execute_meta",
+-            execute_description="Custom execute description",
+-        )
+-    )
+-
+-    listed_tools = await mcp.list_tools(run_middleware=False)
+-    by_name = {tool.name: tool for tool in listed_tools}
+-
+-    assert by_name["execute_meta"].description == "Custom execute description"
++# ---------------------------------------------------------------------------
++# CodeMode core tests
++# ---------------------------------------------------------------------------
+ 
+ 
+-async def test_code_mode_default_execute_description() -> None:
+-    mcp = FastMCP("CodeMode Defaults")
++async def test_code_mode_default_tools() -> None:
++    """Default CodeMode exposes search, get_schema, and execute."""
++    mcp = FastMCP("CodeMode Default")
+ 
+     @mcp.tool
+     def ping() -> str:
+@@ -178,19 +108,11 @@ async def test_code_mode_default_execute_description() -> None:
+     mcp.add_transform(CodeMode(sandbox_provider=_UnsafeTestSandboxProvider()))
+ 
+     listed_tools = await mcp.list_tools(run_middleware=False)
+-    by_name = {tool.name: tool for tool in listed_tools}
+-
+-    execute_description = by_name["execute"].description or ""
+-
+-    assert "single block" in execute_description
+-    assert "Use `return` to produce output." in execute_description
+-    assert (
+-        "Only `call_tool(tool_name: str, params: dict) -> Any` is available in scope."
+-        in execute_description
+-    )
++    assert {tool.name for tool in listed_tools} == {"search", "get_schema", "execute"}
+ 
+ 
+-async def test_code_mode_search_returns_matching_tools() -> None:
++async def test_code_mode_search_returns_lightweight_results() -> None:
++    """Default search returns tool names and descriptions, not full schemas."""
+     mcp = FastMCP("CodeMode Search")
+ 
+     @mcp.tool
+@@ -206,13 +128,16 @@ async def test_code_mode_search_returns_matching_tools() -> None:
+     mcp.add_transform(CodeMode(sandbox_provider=_UnsafeTestSandboxProvider()))
+ 
+     result = await _run_tool(mcp, "search", {"query": "square number"})
+-    tools = _unwrap_search_results(result)
+-    assert len(tools) > 0
+-    assert tools[0]["name"] == "square"
++    text = _unwrap_string_result(result)
++    assert "square" in text
++    assert "Compute the square" in text
++    # Should NOT contain full schema details
++    assert "inputSchema" not in text
+ 
+ 
+-async def test_code_mode_search_results_include_schema() -> None:
+-    mcp = FastMCP("CodeMode Output Schema")
++async def test_code_mode_get_schema_brief() -> None:
++    """get_schema with detail=brief returns names and descriptions only."""
++    mcp = FastMCP("CodeMode Schema Brief")
+ 
+     @mcp.tool
+     def square(x: int) -> int:
+@@ -221,202 +146,168 @@ async def test_code_mode_search_results_include_schema() -> None:
+ 
+     mcp.add_transform(CodeMode(sandbox_provider=_UnsafeTestSandboxProvider()))
+ 
+-    result = await _run_tool(mcp, "search", {"query": "square"})
+-    tools = _unwrap_search_results(result)
+-    assert len(tools) > 0
+-    tool_dict = tools[0]
+-    assert "inputSchema" in tool_dict
++    result = await _run_tool(
++        mcp, "get_schema", {"tools": ["square"], "detail": "brief"}
++    )
++    text = _unwrap_string_result(result)
++    assert "square" in text
++    assert "Compute the square" in text
++    # brief should NOT include parameter details
++    assert "**Parameters**" not in text
+ 
+ 
+-async def test_code_mode_execute_respects_disabled_tool_visibility() -> None:
+-    mcp = FastMCP("CodeMode Disabled")
++async def test_code_mode_get_schema_detailed() -> None:
++    """get_schema with detail=detailed returns markdown with parameter info."""
++    mcp = FastMCP("CodeMode Schema Detailed")
+ 
+     @mcp.tool
+-    def secret() -> str:
+-        return "nope"
++    def square(x: int) -> int:
++        """Compute the square of a number."""
++        return x * x
+ 
+-    mcp.disable(names={"secret"}, components={"tool"})
+     mcp.add_transform(CodeMode(sandbox_provider=_UnsafeTestSandboxProvider()))
+ 
+-    with pytest.raises(ToolError, match=r"Unknown tool"):
+-        await _run_tool(
+-            mcp,
+-            "execute",
+-            {"code": "return await call_tool('secret', {})"},
+-        )
++    result = await _run_tool(
++        mcp, "get_schema", {"tools": ["square"], "detail": "detailed"}
++    )
++    text = _unwrap_string_result(result)
++    assert "### square" in text
++    assert "Compute the square" in text
++    assert "**Parameters**" in text
++    assert "`x` (integer, required)" in text
+ 
+ 
+-async def test_code_mode_search_respects_disabled_tool_visibility() -> None:
+-    mcp = FastMCP("CodeMode Disabled Search")
++async def test_code_mode_get_schema_full() -> None:
++    """get_schema with detail=full returns JSON schema."""
++    mcp = FastMCP("CodeMode Schema Full")
+ 
+     @mcp.tool
+-    def secret() -> str:
+-        """A secret tool."""
+-        return "nope"
++    def square(x: int) -> int:
++        """Compute the square of a number."""
++        return x * x
+ 
+-    mcp.disable(names={"secret"}, components={"tool"})
+     mcp.add_transform(CodeMode(sandbox_provider=_UnsafeTestSandboxProvider()))
+ 
+-    result = await _run_tool(mcp, "search", {"query": "secret"})
+-    tools = _unwrap_search_results(result)
+-    assert tools == []
++    result = await _run_tool(mcp, "get_schema", {"tools": ["square"], "detail": "full"})
++    text = _unwrap_string_result(result)
++    parsed = json.loads(text)
++    assert isinstance(parsed, list)
++    assert parsed[0]["name"] == "square"
++    assert "inputSchema" in parsed[0]
+ 
+ 
+-async def test_code_mode_execute_respects_tool_auth() -> None:
+-    mcp = FastMCP("CodeMode Auth")
++async def test_code_mode_get_schema_default_is_detailed() -> None:
++    """get_schema defaults to detailed (markdown with parameters)."""
++    mcp = FastMCP("CodeMode Schema Default")
+ 
+-    @mcp.tool(auth=lambda _ctx: False)
+-    def protected() -> str:
+-        return "nope"
++    @mcp.tool
++    def square(x: int) -> int:
++        """Compute the square of a number."""
++        return x * x
+ 
+     mcp.add_transform(CodeMode(sandbox_provider=_UnsafeTestSandboxProvider()))
+ 
+-    with pytest.raises(ToolError, match=r"Unknown tool"):
+-        await _run_tool(
+-            mcp,
+-            "execute",
+-            {"code": "return await call_tool('protected', {})"},
+-        )
++    result = await _run_tool(mcp, "get_schema", {"tools": ["square"]})
++    text = _unwrap_string_result(result)
++    assert "### square" in text
++    assert "**Parameters**" in text
+ 
+ 
+-async def test_code_mode_search_respects_tool_auth() -> None:
+-    mcp = FastMCP("CodeMode Auth Search")
++async def test_code_mode_get_schema_not_found() -> None:
++    """get_schema reports tools that don't exist in the catalog."""
++    mcp = FastMCP("CodeMode Schema NotFound")
+ 
+-    @mcp.tool(auth=lambda _ctx: False)
+-    def protected() -> str:
+-        """A protected tool."""
+-        return "nope"
++    @mcp.tool
++    def ping() -> str:
++        return "pong"
+ 
+     mcp.add_transform(CodeMode(sandbox_provider=_UnsafeTestSandboxProvider()))
+ 
+-    result = await _run_tool(mcp, "search", {"query": "protected"})
+-    tools = _unwrap_search_results(result)
+-    assert tools == []
+-
++    result = await _run_tool(mcp, "get_schema", {"tools": ["nonexistent"]})
++    text = _unwrap_string_result(result)
++    assert "not found" in text.lower()
++    assert "nonexistent" in text
+ 
+-async def test_code_mode_shadows_colliding_tool_names() -> None:
+-    """Backend tools with the same name as meta-tools are shadowed, not rejected."""
+-    mcp = FastMCP("CodeMode Collision")
+ 
+-    @mcp.tool
+-    def search() -> str:
+-        return "real search"
++async def test_code_mode_get_schema_partial_match() -> None:
++    """get_schema returns schemas for found tools and reports missing ones."""
++    mcp = FastMCP("CodeMode Schema Partial")
+ 
+     @mcp.tool
+-    def ping() -> str:
+-        return "pong"
++    def square(x: int) -> int:
++        """Compute the square."""
++        return x * x
+ 
+     mcp.add_transform(CodeMode(sandbox_provider=_UnsafeTestSandboxProvider()))
+ 
+-    tools = await mcp.list_tools(run_middleware=False)
+-    tool_names = {t.name for t in tools}
+-    assert tool_names == {"search", "execute"}
+-
+-    result = await _run_tool(
+-        mcp, "execute", {"code": 'return await call_tool("ping", {})'}
+-    )
+-    assert _unwrap_result(result) == {"result": "pong"}
++    result = await _run_tool(mcp, "get_schema", {"tools": ["square", "nonexistent"]})
++    text = _unwrap_string_result(result)
++    assert "### square" in text
++    assert "nonexistent" in text
+ 
+ 
+-async def test_code_mode_execute_non_text_content_stringified() -> None:
+-    mcp = FastMCP("CodeMode NonText")
++async def test_code_mode_execute_works() -> None:
++    """Execute tool can call backend tools through the sandbox."""
++    mcp = FastMCP("CodeMode Execute")
+ 
+     @mcp.tool
+-    def image_tool() -> ImageContent:
+-        return ImageContent(type="image", data="base64data", mimeType="image/png")
++    def add(x: int, y: int) -> int:
++        return x + y
+ 
+     mcp.add_transform(CodeMode(sandbox_provider=_UnsafeTestSandboxProvider()))
+ 
+     result = await _run_tool(
+-        mcp,
+-        "execute",
+-        {"code": "return await call_tool('image_tool', {})"},
++        mcp, "execute", {"code": "return await call_tool('add', {'x': 2, 'y': 3})"}
+     )
+-    unwrapped = _unwrap_result(result)
+-    assert isinstance(unwrapped, str)
+-    assert "base64data" in unwrapped
+-
+-
+-async def test_monty_provider_raises_informative_error_when_missing(
+-    monkeypatch: pytest.MonkeyPatch,
+-) -> None:
+-    provider = MontySandboxProvider()
+-    real_import_module = importlib.import_module
+-
+-    def _fake_import_module(name: str, package: str | None = None):
+-        if name == "pydantic_monty":
+-            raise ModuleNotFoundError("No module named 'pydantic_monty'")
+-        return real_import_module(name, package)
+-
+-    monkeypatch.setattr(importlib, "import_module", _fake_import_module)
++    assert _unwrap_result(result) == {"result": 5}
+ 
+-    with pytest.raises(ImportError, match=r"fastmcp\[code-mode\]"):
+-        await provider.run("return 1")
+ 
++# ---------------------------------------------------------------------------
++# Tool naming and configuration
++# ---------------------------------------------------------------------------
+ 
+-async def test_code_mode_execute_multi_tool_chaining() -> None:
+-    """Execute block can chain multiple call_tool() calls."""
+-    mcp = FastMCP("CodeMode Chaining")
+ 
+-    @mcp.tool
+-    def double(x: int) -> int:
+-        return x * 2
++async def test_code_mode_custom_execute_name() -> None:
++    mcp = FastMCP("CodeMode Custom Execute")
+ 
+     @mcp.tool
+-    def add_one(x: int) -> int:
+-        return x + 1
+-
+-    mcp.add_transform(CodeMode(sandbox_provider=_UnsafeTestSandboxProvider()))
++    def ping() -> str:
++        return "pong"
+ 
+-    result = await _run_tool(
+-        mcp,
+-        "execute",
+-        {
+-            "code": (
+-                "a = await call_tool('double', {'x': 3})\n"
+-                "b = await call_tool('add_one', {'x': a['result']})\n"
+-                "return b"
+-            )
+-        },
++    mcp.add_transform(
++        CodeMode(
++            sandbox_provider=_UnsafeTestSandboxProvider(),
++            execute_tool_name="run_code",
++        )
+     )
+-    assert _unwrap_result(result) == {"result": 7}
+ 
++    listed = await mcp.list_tools(run_middleware=False)
++    names = {t.name for t in listed}
++    assert "run_code" in names
++    assert "execute" not in names
+ 
+-async def test_code_mode_execute_default_arguments_overridden_by_explicit() -> None:
+-    """Explicit params in call_tool() override default_arguments."""
+-    mcp = FastMCP("CodeMode Override")
++
++async def test_code_mode_custom_execute_description() -> None:
++    mcp = FastMCP("CodeMode Custom Desc")
+ 
+     @mcp.tool
+-    def greet(name: str, greeting: str) -> str:
+-        return f"{greeting}, {name}!"
++    def ping() -> str:
++        return "pong"
+ 
+     mcp.add_transform(
+         CodeMode(
+-            default_arguments={"greeting": "Hello"},
+             sandbox_provider=_UnsafeTestSandboxProvider(),
++            execute_description="Custom execute description",
+         )
+     )
+ 
+-    result = await _run_tool(
+-        mcp,
+-        "execute",
+-        {"code": "return await call_tool('greet', {'name': 'World'})"},
+-    )
+-    assert _unwrap_result(result) == {"result": "Hello, World!"}
+-
+-    result = await _run_tool(
+-        mcp,
+-        "execute",
+-        {
+-            "code": "return await call_tool('greet', {'name': 'World', 'greeting': 'Hi'})"
+-        },
+-    )
+-    assert _unwrap_result(result) == {"result": "Hi, World!"}
++    listed = await mcp.list_tools(run_middleware=False)
++    by_name = {t.name: t for t in listed}
++    assert by_name["execute"].description == "Custom execute description"
+ 
+ 
+-async def test_code_mode_get_tool_returns_meta_tools_and_passes_through() -> None:
+-    """get_tool returns meta-tools by name and passes through backend tools."""
+-    mcp = FastMCP("CodeMode GetTool")
++async def test_code_mode_default_execute_description() -> None:
++    mcp = FastMCP("CodeMode Defaults")
+ 
+     @mcp.tool
+     def ping() -> str:
+@@ -424,357 +315,613 @@ async def test_code_mode_get_tool_returns_meta_tools_and_passes_through() -> Non
+ 
+     mcp.add_transform(CodeMode(sandbox_provider=_UnsafeTestSandboxProvider()))
+ 
+-    search_tool = await mcp.get_tool("search")
+-    assert search_tool is not None
+-    assert search_tool.name == "search"
++    listed = await mcp.list_tools(run_middleware=False)
++    by_name = {t.name: t for t in listed}
++    desc = by_name["execute"].description or ""
+ 
+-    execute_tool = await mcp.get_tool("execute")
+-    assert execute_tool is not None
+-    assert execute_tool.name == "execute"
++    assert "single block" in desc
++    assert "Use `return` to produce output." in desc
++    assert (
++        "Only `call_tool(tool_name: str, params: dict) -> Any` is available in scope."
++        in desc
++    )
+ 
+-    ping_tool = await mcp.get_tool("ping")
+-    assert ping_tool is not None
+-    assert ping_tool.name == "ping"
+ 
++# ---------------------------------------------------------------------------
++# Discovery tool customization
++# ---------------------------------------------------------------------------
+ 
+-async def test_code_mode_sandbox_error_surfaces_as_tool_error() -> None:
+-    """Runtime errors in sandbox code surface as ToolError."""
+-    mcp = FastMCP("CodeMode Errors")
++
++async def test_code_mode_no_discovery_tools() -> None:
++    """CodeMode with empty discovery_tools exposes only execute."""
++    mcp = FastMCP("CodeMode No Discovery")
+ 
+     @mcp.tool
+     def ping() -> str:
+         return "pong"
+ 
+-    mcp.add_transform(CodeMode(sandbox_provider=_UnsafeTestSandboxProvider()))
+-
+-    with pytest.raises(ToolError):
+-        await _run_tool(mcp, "execute", {"code": "raise ValueError('boom')"})
++    mcp.add_transform(
++        CodeMode(
++            discovery_tools=[],
++            sandbox_provider=_UnsafeTestSandboxProvider(),
++        )
++    )
+ 
++    listed = await mcp.list_tools(run_middleware=False)
++    assert {t.name for t in listed} == {"execute"}
+ 
+-async def test_monty_provider_forwards_limits() -> None:
+-    """MontySandboxProvider passes limits through to pydantic-monty."""
+-    provider = MontySandboxProvider(limits={"max_duration_secs": 0.1})
+ 
+-    with pytest.raises(Exception, match="time limit exceeded"):
+-        await provider.run("x = 0\nfor _ in range(10**9):\n    x += 1")
++async def test_code_mode_custom_discovery_tool_function() -> None:
++    """A plain function can serve as a discovery tool factory."""
++    mcp = FastMCP("CodeMode Custom Discovery")
+ 
++    @mcp.tool
++    def square(x: int) -> int:
++        """Compute the square."""
++        return x * x
+ 
+-async def test_monty_provider_no_limits_by_default() -> None:
+-    """Without limits, a simple script completes normally."""
+-    provider = MontySandboxProvider()
+-    result = await provider.run("return 1 + 2")
+-    assert result == 3
++    def list_all(get_catalog: GetToolCatalog) -> Tool:
++        async def list_tools(
++            ctx: Context = None,  # type: ignore[assignment]
++        ) -> str:
++            """List all available tools."""
++            tools = await get_catalog(ctx)
++            return ", ".join(t.name for t in tools)
+ 
++        return Tool.from_function(fn=list_tools, name="list_all")
+ 
+-def test_code_mode_rejects_identical_tool_names() -> None:
+-    """CodeMode raises ValueError when search and execute names collide."""
+-    with pytest.raises(ValueError, match="must be different"):
++    mcp.add_transform(
+         CodeMode(
+-            search_tool_name="tools",
+-            execute_tool_name="tools",
++            discovery_tools=[list_all],
+             sandbox_provider=_UnsafeTestSandboxProvider(),
+         )
++    )
+ 
++    listed = await mcp.list_tools(run_middleware=False)
++    assert {t.name for t in listed} == {"list_all", "execute"}
+ 
+-# ---------------------------------------------------------------------------
+-# _schema_type unit tests
+-# ---------------------------------------------------------------------------
++    result = await _run_tool(mcp, "list_all", {})
++    text = _unwrap_string_result(result)
++    assert "square" in text
+ 
+ 
+-@pytest.mark.parametrize(
+-    "schema,expected",
+-    [
+-        ({"type": "string"}, "string"),
+-        ({"type": "integer"}, "integer"),
+-        ({"type": "boolean"}, "boolean"),
+-        ({"type": "null"}, "null"),
+-        ({"type": "array", "items": {"type": "string"}}, "string[]"),
+-        ({"type": "array", "items": {"type": "integer"}}, "integer[]"),
+-        ({"type": "array"}, "any[]"),
+-        ({"$ref": "#/$defs/Foo"}, "object"),
+-        ({"properties": {"x": {"type": "int"}}}, "object"),
+-        ({}, "any"),
+-        (None, "any"),
+-        ("not a dict", "any"),
+-    ],
+-)
+-def test_schema_type_basic(schema: Any, expected: str) -> None:
+-    assert _schema_type(schema) == expected
+-
+-
+-@pytest.mark.parametrize(
+-    "schema,expected",
+-    [
+-        # anyOf: optional field — null stripped, "?" appended
+-        ({"anyOf": [{"type": "string"}, {"type": "null"}]}, "string?"),
+-        # anyOf: non-nullable union — all branches kept
+-        ({"anyOf": [{"type": "string"}, {"type": "integer"}]}, "string | integer"),
+-        # anyOf: multiple branches including null
+-        (
+-            {"anyOf": [{"type": "string"}, {"type": "integer"}, {"type": "null"}]},
+-            "string | integer?",
+-        ),
+-        # anyOf: all-null (edge case)
+-        ({"anyOf": [{"type": "null"}]}, "null"),
+-        # anyOf: empty
+-        ({"anyOf": []}, "any"),
+-        # oneOf: treated identically to anyOf
+-        ({"oneOf": [{"type": "string"}, {"type": "null"}]}, "string?"),
+-        ({"oneOf": [{"type": "string"}, {"type": "integer"}]}, "string | integer"),
+-        # allOf: always "object" (Pydantic composite / intersection type)
+-        ({"allOf": [{"type": "object"}]}, "object"),
+-        ({"allOf": [{"$ref": "#/$defs/Foo"}, {"$ref": "#/$defs/Bar"}]}, "object"),
+-    ],
+-)
+-def test_schema_type_unions(schema: Any, expected: str) -> None:
+-    assert _schema_type(schema) == expected
++async def test_code_mode_search_detailed() -> None:
++    """Search with detail='detailed' returns markdown with parameter info."""
++    mcp = FastMCP("CodeMode Search Detailed")
+ 
++    @mcp.tool
++    def square(x: int) -> int:
++        """Compute the square."""
++        return x * x
+ 
+-# ---------------------------------------------------------------------------
+-# _schema_section unit tests
+-# ---------------------------------------------------------------------------
++    mcp.add_transform(CodeMode(sandbox_provider=_UnsafeTestSandboxProvider()))
+ 
++    result = await _run_tool(mcp, "search", {"query": "square", "detail": "detailed"})
++    text = _unwrap_string_result(result)
++    assert "### square" in text
++    assert "Compute the square" in text
++    assert "**Parameters**" in text
++    assert "`x` (integer, required)" in text
+ 
+-@pytest.mark.parametrize(
+-    "schema,expected_lines",
+-    [
+-        # None → generic fallback
+-        (None, ["**Parameters**", "- `value` (any)"]),
+-        # Non-dict → generic fallback
+-        ("string", ["**Parameters**", "- `value` (any)"]),
+-        # Scalar schema without properties → type label used
+-        ({"type": "string"}, ["**Parameters**", "- `value` (string)"]),
+-        # Empty properties dict → zero-argument tool
+-        (
+-            {"type": "object", "properties": {}},
+-            ["**Parameters**", "*(no parameters)*"],
+-        ),
+-    ],
+-)
+-def test_schema_section_fallbacks(schema: Any, expected_lines: list[str]) -> None:
+-    assert _schema_section(schema, "Parameters") == expected_lines
+ 
++async def test_code_mode_search_tool_full_detail() -> None:
++    """Search with detail='full' includes JSON schemas."""
++    mcp = FastMCP("CodeMode Search Full")
++
++    @mcp.tool
++    def square(x: int) -> int:
++        """Compute the square."""
++        return x * x
++
++    mcp.add_transform(
++        CodeMode(
++            discovery_tools=[Search(default_detail="full")],
++            sandbox_provider=_UnsafeTestSandboxProvider(),
++        )
++    )
++
++    result = await _run_tool(mcp, "search", {"query": "square"})
++    text = _unwrap_string_result(result)
++    parsed = json.loads(text)
++    assert isinstance(parsed, list)
++    assert parsed[0]["name"] == "square"
++    assert "inputSchema" in parsed[0]
++
++
++async def test_code_mode_custom_search_tool_name() -> None:
++    """Search and GetSchemas support custom names."""
++    mcp = FastMCP("CodeMode Custom Names")
++
++    @mcp.tool
++    def ping() -> str:
++        return "pong"
++
++    mcp.add_transform(
++        CodeMode(
++            discovery_tools=[
++                Search(name="find"),
++                GetSchemas(name="describe"),
++            ],
++            sandbox_provider=_UnsafeTestSandboxProvider(),
++        )
++    )
++
++    listed = await mcp.list_tools(run_middleware=False)
++    assert {t.name for t in listed} == {"find", "describe", "execute"}
++
++
++def test_code_mode_rejects_discovery_execute_name_collision() -> None:
++    """CodeMode raises ValueError when a discovery tool collides with execute."""
++    cm = CodeMode(
++        discovery_tools=[Search(name="execute")],
++        sandbox_provider=_UnsafeTestSandboxProvider(),
++    )
++    with pytest.raises(ValueError, match="collides"):
++        cm._build_discovery_tools()
+ 
+-def test_schema_section_lists_fields_with_required_marker() -> None:
+-    schema = {
+-        "type": "object",
+-        "properties": {
+-            "name": {"type": "string"},
+-            "age": {"type": "integer"},
+-        },
+-        "required": ["name"],
+-    }
+-    lines = _schema_section(schema, "Parameters")
+-    assert lines[0] == "**Parameters**"
+-    assert "- `name` (string, required)" in lines
+-    assert "- `age` (integer)" in lines
++
++def test_code_mode_rejects_duplicate_discovery_names() -> None:
++    """CodeMode raises ValueError when discovery tools have duplicate names."""
++    cm = CodeMode(
++        discovery_tools=[Search(name="search"), Search(name="search")],
++        sandbox_provider=_UnsafeTestSandboxProvider(),
++    )
++    with pytest.raises(ValueError, match="unique"):
++        cm._build_discovery_tools()
+ 
+ 
+ # ---------------------------------------------------------------------------
+-# serialize_tools_for_output_markdown unit tests
++# Tags discovery tool
+ # ---------------------------------------------------------------------------
+ 
+ 
+-def test_serialize_tools_for_output_markdown_empty_list() -> None:
+-    assert serialize_tools_for_output_markdown([]) == "No tools matched the query."
++async def test_categories_brief_shows_tag_counts() -> None:
++    mcp = FastMCP("Tags Brief")
++
++    @mcp.tool(tags={"math"})
++    def add(x: int, y: int) -> int:
++        return x + y
++
++    @mcp.tool(tags={"math"})
++    def multiply(x: int, y: int) -> int:
++        return x * y
++
++    @mcp.tool(tags={"text"})
++    def greet(name: str) -> str:
++        return f"Hello, {name}!"
++
++    mcp.add_transform(
++        CodeMode(
++            discovery_tools=[GetTags()],
++            sandbox_provider=_UnsafeTestSandboxProvider(),
++        )
++    )
++
++    result = await _run_tool(mcp, "tags", {})
++    text = _unwrap_string_result(result)
++    assert "math (2 tools)" in text
++    assert "text (1 tool)" in text
++
++
++async def test_categories_full_lists_tools_per_tag() -> None:
++    mcp = FastMCP("Tags Full")
++
++    @mcp.tool(tags={"math"})
++    def add(x: int, y: int) -> int:
++        """Add two numbers."""
++        return x + y
++
++    @mcp.tool(tags={"text"})
++    def greet(name: str) -> str:
++        """Say hello."""
++        return f"Hello, {name}!"
++
++    mcp.add_transform(
++        CodeMode(
++            discovery_tools=[GetTags(default_detail="full")],
++            sandbox_provider=_UnsafeTestSandboxProvider(),
++        )
++    )
++
++    result = await _run_tool(mcp, "tags", {})
++    text = _unwrap_string_result(result)
++    assert "### math" in text
++    assert "- add: Add two numbers." in text
++    assert "### text" in text
++    assert "- greet: Say hello." in text
++
+ 
++async def test_categories_includes_untagged() -> None:
++    mcp = FastMCP("Tags Untagged")
+ 
+-async def test_serialize_tools_for_output_markdown_basic_tool() -> None:
+-    mcp = FastMCP("MD Basic")
++    @mcp.tool(tags={"math"})
++    def add(x: int, y: int) -> int:
++        return x + y
+ 
+     @mcp.tool
+-    def square(x: int) -> int:
+-        """Compute the square of a number."""
+-        return x * x
++    def ping() -> str:
++        return "pong"
++
++    mcp.add_transform(
++        CodeMode(
++            discovery_tools=[GetTags()],
++            sandbox_provider=_UnsafeTestSandboxProvider(),
++        )
++    )
++
++    result = await _run_tool(mcp, "tags", {})
++    text = _unwrap_string_result(result)
++    assert "math" in text
++    assert "untagged (1 tool)" in text
+ 
+-    tools = await mcp.list_tools()
+-    result = serialize_tools_for_output_markdown(tools)
+ 
+-    assert "### square" in result
+-    assert "Compute the square of a number." in result
+-    assert "**Parameters**" in result
+-    assert "`x` (integer, required)" in result
++async def test_categories_tool_in_multiple_tags() -> None:
++    mcp = FastMCP("Tags Multi-tag")
+ 
++    @mcp.tool(tags={"math", "core"})
++    def add(x: int, y: int) -> int:
++        return x + y
+ 
+-async def test_serialize_tools_for_output_markdown_omits_output_section_when_no_schema() -> (
+-    None
+-):
+-    """Tools without output_schema should not render a Returns section."""
+-    mcp = FastMCP("MD No Output")
++    mcp.add_transform(
++        CodeMode(
++            discovery_tools=[GetTags(default_detail="full")],
++            sandbox_provider=_UnsafeTestSandboxProvider(),
++        )
++    )
++
++    result = await _run_tool(mcp, "tags", {})
++    text = _unwrap_string_result(result)
++    assert "### core" in text
++    assert "### math" in text
++    # Tool appears under both tags
++    assert text.count("- add") == 2
++
++
++async def test_categories_detail_override_per_call() -> None:
++    """LLM can override default_detail on a per-call basis."""
++    mcp = FastMCP("Tags Override")
++
++    @mcp.tool(tags={"math"})
++    def add(x: int, y: int) -> int:
++        """Add numbers."""
++        return x + y
++
++    mcp.add_transform(
++        CodeMode(
++            discovery_tools=[GetTags()],  # default_detail="brief"
++            sandbox_provider=_UnsafeTestSandboxProvider(),
++        )
++    )
++
++    # Override to full
++    result = await _run_tool(mcp, "tags", {"detail": "full"})
++    text = _unwrap_string_result(result)
++    assert "### math" in text
++    assert "- add: Add numbers." in text
++
++
++# ---------------------------------------------------------------------------
++# Search with tags filtering
++# ---------------------------------------------------------------------------
++
++
++async def test_search_with_tags_filter() -> None:
++    mcp = FastMCP("Search Tags")
++
++    @mcp.tool(tags={"math"})
++    def add(x: int, y: int) -> int:
++        """Add two numbers."""
++        return x + y
++
++    @mcp.tool(tags={"text"})
++    def greet(name: str) -> str:
++        """Say hello."""
++        return f"Hello, {name}!"
++
++    mcp.add_transform(CodeMode(sandbox_provider=_UnsafeTestSandboxProvider()))
++
++    result = await _run_tool(mcp, "search", {"query": "add hello", "tags": ["math"]})
++    text = _unwrap_string_result(result)
++    assert "add" in text
++    assert "greet" not in text
++
++
++async def test_search_with_tags_filter_no_matches() -> None:
++    mcp = FastMCP("Search Tags Empty")
++
++    @mcp.tool(tags={"math"})
++    def add(x: int, y: int) -> int:
++        """Add two numbers."""
++        return x + y
++
++    mcp.add_transform(CodeMode(sandbox_provider=_UnsafeTestSandboxProvider()))
++
++    result = await _run_tool(mcp, "search", {"query": "add", "tags": ["nonexistent"]})
++    text = _unwrap_string_result(result)
++    assert "add" not in text or "No tools" in text
++
++
++async def test_search_without_tags_returns_all() -> None:
++    """Search without tags parameter searches the full catalog."""
++    mcp = FastMCP("Search No Tags")
++
++    @mcp.tool(tags={"math"})
++    def add(x: int, y: int) -> int:
++        """Add two numbers."""
++        return x + y
++
++    @mcp.tool(tags={"text"})
++    def greet(name: str) -> str:
++        """Say hello."""
++        return f"Hello, {name}!"
++
++    mcp.add_transform(CodeMode(sandbox_provider=_UnsafeTestSandboxProvider()))
++
++    result = await _run_tool(mcp, "search", {"query": "add hello"})
++    text = _unwrap_string_result(result)
++    assert "add" in text
++    assert "greet" in text
++
++
++async def test_search_with_untagged_filter() -> None:
++    """Search with tags=["untagged"] matches tools that have no tags."""
++    mcp = FastMCP("Search Untagged")
++
++    @mcp.tool(tags={"math"})
++    def add(x: int, y: int) -> int:
++        """Add two numbers."""
++        return x + y
+ 
+     @mcp.tool
+-    def ping() -> None:
+-        pass
++    def ping() -> str:
++        """Ping."""
++        return "pong"
+ 
+-    tools = await mcp.list_tools()
+-    result = serialize_tools_for_output_markdown(tools)
++    mcp.add_transform(CodeMode(sandbox_provider=_UnsafeTestSandboxProvider()))
+ 
+-    assert "**Returns**" not in result
++    result = await _run_tool(mcp, "search", {"query": "ping add", "tags": ["untagged"]})
++    text = _unwrap_string_result(result)
++    assert "ping" in text
++    assert "add" not in text
+ 
+ 
+-async def test_serialize_tools_for_output_markdown_includes_output_section_when_schema_present() -> (
+-    None
+-):
+-    mcp = FastMCP("MD With Output")
++async def test_get_schema_full_partial_match_returns_valid_json() -> None:
++    """get_schema with detail=full and missing tools returns valid JSON."""
++    mcp = FastMCP("Schema Full Partial")
+ 
+     @mcp.tool
+-    def double(x: int) -> int:
+-        return x * 2
++    def square(x: int) -> int:
++        """Compute the square."""
++        return x * x
++
++    mcp.add_transform(CodeMode(sandbox_provider=_UnsafeTestSandboxProvider()))
+ 
+-    tools = await mcp.list_tools()
+-    result = serialize_tools_for_output_markdown(tools)
++    result = await _run_tool(
++        mcp, "get_schema", {"tools": ["square", "nonexistent"], "detail": "full"}
++    )
++    text = _unwrap_string_result(result)
++    parsed = json.loads(text)
++    assert isinstance(parsed, list)
++    assert parsed[0]["name"] == "square"
++    assert parsed[-1] == {"not_found": ["nonexistent"]}
+ 
+-    assert "**Returns**" in result
++
++# ---------------------------------------------------------------------------
++# Visibility and auth
++# ---------------------------------------------------------------------------
+ 
+ 
+-async def test_serialize_tools_for_output_markdown_omits_description_when_absent() -> (
+-    None
+-):
+-    mcp = FastMCP("MD No Desc")
++async def test_code_mode_execute_respects_disabled_tool_visibility() -> None:
++    mcp = FastMCP("CodeMode Disabled")
+ 
+     @mcp.tool
+-    def ping() -> None:
+-        pass
++    def secret() -> str:
++        return "nope"
+ 
+-    tools = await mcp.list_tools()
+-    result = serialize_tools_for_output_markdown(tools)
++    mcp.disable(names={"secret"}, components={"tool"})
++    mcp.add_transform(CodeMode(sandbox_provider=_UnsafeTestSandboxProvider()))
+ 
+-    # Header present, no extra blank description line injected
+-    assert "### ping" in result
++    with pytest.raises(ToolError, match=r"Unknown tool"):
++        await _run_tool(
++            mcp, "execute", {"code": "return await call_tool('secret', {})"}
++        )
+ 
+ 
+-async def test_serialize_tools_for_output_markdown_optional_field_uses_question_mark() -> (
+-    None
+-):
+-    mcp = FastMCP("MD Optional")
++async def test_code_mode_search_respects_disabled_tool_visibility() -> None:
++    mcp = FastMCP("CodeMode Disabled Search")
+ 
+     @mcp.tool
+-    def greet(name: str, greeting: str | None = None) -> str:
+-        return f"{greeting or 'Hello'}, {name}!"
++    def secret() -> str:
++        """A secret tool."""
++        return "nope"
++
++    mcp.disable(names={"secret"}, components={"tool"})
++    mcp.add_transform(CodeMode(sandbox_provider=_UnsafeTestSandboxProvider()))
++
++    result = await _run_tool(mcp, "search", {"query": "secret"})
++    text = _unwrap_string_result(result)
++    assert "secret" not in text or "No tools" in text
++
++
++async def test_code_mode_execute_respects_tool_auth() -> None:
++    mcp = FastMCP("CodeMode Auth")
++
++    @mcp.tool(auth=lambda _ctx: False)
++    def protected() -> str:
++        return "nope"
++
++    mcp.add_transform(CodeMode(sandbox_provider=_UnsafeTestSandboxProvider()))
++
++    with pytest.raises(ToolError, match=r"Unknown tool"):
++        await _run_tool(
++            mcp, "execute", {"code": "return await call_tool('protected', {})"}
++        )
++
++
++async def test_code_mode_search_respects_tool_auth() -> None:
++    mcp = FastMCP("CodeMode Auth Search")
++
++    @mcp.tool(auth=lambda _ctx: False)
++    def protected() -> str:
++        """A protected tool."""
++        return "nope"
+ 
+-    tools = await mcp.list_tools()
+-    result = serialize_tools_for_output_markdown(tools)
++    mcp.add_transform(CodeMode(sandbox_provider=_UnsafeTestSandboxProvider()))
+ 
+-    assert "`greeting` (string?)" in result
++    result = await _run_tool(mcp, "search", {"query": "protected"})
++    text = _unwrap_string_result(result)
++    assert "protected" not in text or "No tools" in text
+ 
+ 
+-async def test_serialize_tools_for_output_markdown_multiple_tools_separated() -> None:
+-    mcp = FastMCP("MD Multi")
++async def test_code_mode_shadows_colliding_tool_names() -> None:
++    """Backend tools with the same name as meta-tools are shadowed."""
++    mcp = FastMCP("CodeMode Collision")
+ 
+     @mcp.tool
+-    def add(a: int, b: int) -> int:
+-        return a + b
++    def search() -> str:
++        return "real search"
+ 
+     @mcp.tool
+-    def subtract(a: int, b: int) -> int:
+-        return a - b
++    def ping() -> str:
++        return "pong"
+ 
+-    tools = await mcp.list_tools()
+-    result = serialize_tools_for_output_markdown(tools)
++    mcp.add_transform(CodeMode(sandbox_provider=_UnsafeTestSandboxProvider()))
++
++    tools = await mcp.list_tools(run_middleware=False)
++    tool_names = {t.name for t in tools}
++    assert "execute" in tool_names
+ 
+-    assert "### add" in result
+-    assert "### subtract" in result
+-    # Tools separated by double newline
+-    assert "\n\n" in result
++    result = await _run_tool(
++        mcp, "execute", {"code": 'return await call_tool("ping", {})'}
++    )
++    assert _unwrap_result(result) == {"result": "pong"}
+ 
+ 
+ # ---------------------------------------------------------------------------
+-# CodeMode search_result_serializer integration tests
++# get_tool pass-through
+ # ---------------------------------------------------------------------------
+ 
+ 
+-def _unwrap_serializer_result(result: ToolResult) -> str:
+-    """Extract a string result returned by a custom search serializer.
++async def test_code_mode_get_tool_returns_meta_tools_and_passes_through() -> None:
++    """get_tool returns meta-tools by name and passes through backend tools."""
++    mcp = FastMCP("CodeMode GetTool")
+ 
+-    Custom serializers returning str are wrapped in {"result": "..."} by the
+-    output schema, so we need one extra level of unwrapping compared to
+-    _unwrap_result.
+-    """
+-    data = _unwrap_result(result)
+-    if isinstance(data, dict) and "result" in data:
+-        return data["result"]
+-    assert isinstance(data, str)
+-    return data
++    @mcp.tool
++    def ping() -> str:
++        return "pong"
+ 
++    mcp.add_transform(CodeMode(sandbox_provider=_UnsafeTestSandboxProvider()))
+ 
+-async def test_code_mode_search_supports_custom_serializer() -> None:
+-    mcp = FastMCP("CodeMode Custom Serializer")
++    search_tool = await mcp.get_tool("search")
++    assert search_tool is not None
++    assert search_tool.name == "search"
+ 
+-    @mcp.tool
+-    def square(x: int) -> int:
+-        return x * x
++    schema_tool = await mcp.get_tool("get_schema")
++    assert schema_tool is not None
++    assert schema_tool.name == "get_schema"
+ 
+-    mcp.add_transform(
+-        CodeMode(
+-            sandbox_provider=_UnsafeTestSandboxProvider(),
+-            search_result_serializer=lambda tools: "\n".join(t.name for t in tools),
+-        )
+-    )
++    execute_tool = await mcp.get_tool("execute")
++    assert execute_tool is not None
++    assert execute_tool.name == "execute"
+ 
+-    result = await _run_tool(mcp, "search", {"query": "square"})
+-    text = _unwrap_serializer_result(result)
+-    assert isinstance(text, str)
+-    assert "square" in text
++    ping_tool = await mcp.get_tool("ping")
++    assert ping_tool is not None
++    assert ping_tool.name == "ping"
++
++
++# ---------------------------------------------------------------------------
++# Execute edge cases
++# ---------------------------------------------------------------------------
+ 
+ 
+-async def test_code_mode_search_supports_async_custom_serializer() -> None:
+-    mcp = FastMCP("CodeMode Async Serializer")
++async def test_code_mode_execute_non_text_content_stringified() -> None:
++    mcp = FastMCP("CodeMode NonText")
+ 
+     @mcp.tool
+-    def square(x: int) -> int:
+-        return x * x
++    def image_tool() -> ImageContent:
++        return ImageContent(type="image", data="base64data", mimeType="image/png")
+ 
+-    async def async_serializer(tools: Any) -> str:
+-        return ", ".join(t.name for t in tools)
++    mcp.add_transform(CodeMode(sandbox_provider=_UnsafeTestSandboxProvider()))
+ 
+-    mcp.add_transform(
+-        CodeMode(
+-            sandbox_provider=_UnsafeTestSandboxProvider(),
+-            search_result_serializer=async_serializer,
+-        )
++    result = await _run_tool(
++        mcp, "execute", {"code": "return await call_tool('image_tool', {})"}
+     )
++    unwrapped = _unwrap_result(result)
++    assert isinstance(unwrapped, str)
++    assert "base64data" in unwrapped
+ 
+-    result = await _run_tool(mcp, "search", {"query": "square"})
+-    text = _unwrap_serializer_result(result)
+-    assert isinstance(text, str)
+-    assert "square" in text
+ 
++async def test_code_mode_execute_multi_tool_chaining() -> None:
++    """Execute block can chain multiple call_tool() calls."""
++    mcp = FastMCP("CodeMode Chaining")
+ 
+-async def test_code_mode_search_markdown_serializer() -> None:
+-    mcp = FastMCP("CodeMode Markdown Serializer")
++    @mcp.tool
++    def double(x: int) -> int:
++        return x * 2
+ 
+     @mcp.tool
+-    def square(x: int) -> int:
+-        """Compute the square of a number."""
+-        return x * x
++    def add_one(x: int) -> int:
++        return x + 1
+ 
+-    mcp.add_transform(
+-        CodeMode(
+-            sandbox_provider=_UnsafeTestSandboxProvider(),
+-            search_result_serializer=serialize_tools_for_output_markdown,
+-        )
+-    )
++    mcp.add_transform(CodeMode(sandbox_provider=_UnsafeTestSandboxProvider()))
+ 
+-    result = await _run_tool(mcp, "search", {"query": "square"})
+-    text = _unwrap_serializer_result(result)
+-    assert isinstance(text, str)
+-    assert "### square" in text
+-    assert "Compute the square of a number." in text
+-    assert "**Parameters**" in text
++    result = await _run_tool(
++        mcp,
++        "execute",
++        {
++            "code": (
++                "a = await call_tool('double', {'x': 3})\n"
++                "b = await call_tool('add_one', {'x': a['result']})\n"
++                "return b"
++            )
++        },
++    )
++    assert _unwrap_result(result) == {"result": 7}
+ 
+ 
+-async def test_code_mode_search_default_serializer_returns_list() -> None:
+-    """Default (no custom serializer) still returns the JSON list format."""
+-    mcp = FastMCP("CodeMode Default Serializer")
++async def test_code_mode_sandbox_error_surfaces_as_tool_error() -> None:
++    mcp = FastMCP("CodeMode Errors")
+ 
+     @mcp.tool
+-    def square(x: int) -> int:
+-        """Compute the square of a number."""
+-        return x * x
++    def ping() -> str:
++        return "pong"
+ 
+     mcp.add_transform(CodeMode(sandbox_provider=_UnsafeTestSandboxProvider()))
+ 
+-    result = await _run_tool(mcp, "search", {"query": "square"})
+-    tools = _unwrap_search_results(result)
+-    assert isinstance(tools, list)
+-    assert tools[0]["name"] == "square"
++    with pytest.raises(ToolError):
++        await _run_tool(mcp, "execute", {"code": "raise ValueError('boom')"})
++
++
++# ---------------------------------------------------------------------------
++# Sandbox provider tests
++# ---------------------------------------------------------------------------
++
++
++async def test_monty_provider_raises_informative_error_when_missing(
++    monkeypatch: pytest.MonkeyPatch,
++) -> None:
++    provider = MontySandboxProvider()
++    real_import_module = importlib.import_module
++
++    def _fake_import_module(name: str, package: str | None = None):
++        if name == "pydantic_monty":
++            raise ModuleNotFoundError("No module named 'pydantic_monty'")
++        return real_import_module(name, package)
++
++    monkeypatch.setattr(importlib, "import_module", _fake_import_module)
++
++    with pytest.raises(ImportError, match=r"fastmcp\[code-mode\]"):
++        await provider.run("return 1")
++
++
++async def test_monty_provider_forwards_limits() -> None:
++    provider = MontySandboxProvider(limits={"max_duration_secs": 0.1})
++
++    with pytest.raises(Exception, match="time limit exceeded"):
++        await provider.run("x = 0\nfor _ in range(10**9):\n    x += 1")
++
++
++async def test_monty_provider_no_limits_by_default() -> None:
++    provider = MontySandboxProvider()
++    result = await provider.run("return 1 + 2")
++    assert result == 3
+diff --git a/tests/experimental/transforms/test_code_mode_serialization.py b/tests/experimental/transforms/test_code_mode_serialization.py
+new file mode 100644
+index 000000000..a589ad790
+--- /dev/null
++++ b/tests/experimental/transforms/test_code_mode_serialization.py
+@@ -0,0 +1,197 @@
++from typing import Any
++
++import pytest
++
++from fastmcp import FastMCP
++from fastmcp.server.transforms.search.base import (
++    _schema_section,
++    _schema_type,
++    serialize_tools_for_output_markdown,
++)
++
++# ---------------------------------------------------------------------------
++# _schema_type unit tests
++# ---------------------------------------------------------------------------
++
++
++@pytest.mark.parametrize(
++    "schema,expected",
++    [
++        ({"type": "string"}, "string"),
++        ({"type": "integer"}, "integer"),
++        ({"type": "boolean"}, "boolean"),
++        ({"type": "null"}, "null"),
++        ({"type": "array", "items": {"type": "string"}}, "string[]"),
++        ({"type": "array", "items": {"type": "integer"}}, "integer[]"),
++        ({"type": "array"}, "any[]"),
++        ({"$ref": "#/$defs/Foo"}, "object"),
++        ({"properties": {"x": {"type": "int"}}}, "object"),
++        ({}, "any"),
++        (None, "any"),
++        ("not a dict", "any"),
++    ],
++)
++def test_schema_type_basic(schema: Any, expected: str) -> None:
++    assert _schema_type(schema) == expected
++
++
++@pytest.mark.parametrize(
++    "schema,expected",
++    [
++        ({"anyOf": [{"type": "string"}, {"type": "null"}]}, "string?"),
++        ({"anyOf": [{"type": "string"}, {"type": "integer"}]}, "string | integer"),
++        (
++            {"anyOf": [{"type": "string"}, {"type": "integer"}, {"type": "null"}]},
++            "string | integer?",
++        ),
++        ({"anyOf": [{"type": "null"}]}, "null"),
++        ({"anyOf": []}, "any"),
++        ({"oneOf": [{"type": "string"}, {"type": "null"}]}, "string?"),
++        ({"oneOf": [{"type": "string"}, {"type": "integer"}]}, "string | integer"),
++        ({"allOf": [{"type": "object"}]}, "object"),
++        ({"allOf": [{"$ref": "#/$defs/Foo"}, {"$ref": "#/$defs/Bar"}]}, "object"),
++    ],
++)
++def test_schema_type_unions(schema: Any, expected: str) -> None:
++    assert _schema_type(schema) == expected
++
++
++# ---------------------------------------------------------------------------
++# _schema_section unit tests
++# ---------------------------------------------------------------------------
++
++
++@pytest.mark.parametrize(
++    "schema,expected_lines",
++    [
++        (None, ["**Parameters**", "- `value` (any)"]),
++        ("string", ["**Parameters**", "- `value` (any)"]),
++        ({"type": "string"}, ["**Parameters**", "- `value` (string)"]),
++        (
++            {"type": "object", "properties": {}},
++            ["**Parameters**", "*(no parameters)*"],
++        ),
++    ],
++)
++def test_schema_section_fallbacks(schema: Any, expected_lines: list[str]) -> None:
++    assert _schema_section(schema, "Parameters") == expected_lines
++
++
++def test_schema_section_lists_fields_with_required_marker() -> None:
++    schema = {
++        "type": "object",
++        "properties": {
++            "name": {"type": "string"},
++            "age": {"type": "integer"},
++        },
++        "required": ["name"],
++    }
++    lines = _schema_section(schema, "Parameters")
++    assert lines[0] == "**Parameters**"
++    assert "- `name` (string, required)" in lines
++    assert "- `age` (integer)" in lines
++
++
++# ---------------------------------------------------------------------------
++# serialize_tools_for_output_markdown unit tests
++# ---------------------------------------------------------------------------
++
++
++def test_serialize_tools_for_output_markdown_empty_list() -> None:
++    assert serialize_tools_for_output_markdown([]) == "No tools matched the query."
++
++
++async def test_serialize_tools_for_output_markdown_basic_tool() -> None:
++    mcp = FastMCP("MD Basic")
++
++    @mcp.tool
++    def square(x: int) -> int:
++        """Compute the square of a number."""
++        return x * x
++
++    tools = await mcp.list_tools()
++    result = serialize_tools_for_output_markdown(tools)
++
++    assert "### square" in result
++    assert "Compute the square of a number." in result
++    assert "**Parameters**" in result
++    assert "`x` (integer, required)" in result
++
++
++async def test_serialize_tools_for_output_markdown_omits_output_section_when_no_schema() -> (
++    None
++):
++    mcp = FastMCP("MD No Output")
++
++    @mcp.tool
++    def ping() -> None:
++        pass
++
++    tools = await mcp.list_tools()
++    result = serialize_tools_for_output_markdown(tools)
++
++    assert "**Returns**" not in result
++
++
++async def test_serialize_tools_for_output_markdown_includes_output_section_when_schema_present() -> (
++    None
++):
++    mcp = FastMCP("MD With Output")
++
++    @mcp.tool
++    def double(x: int) -> int:
++        return x * 2
++
++    tools = await mcp.list_tools()
++    result = serialize_tools_for_output_markdown(tools)
++
++    assert "**Returns**" in result
++
++
++async def test_serialize_tools_for_output_markdown_omits_description_when_absent() -> (
++    None
++):
++    mcp = FastMCP("MD No Desc")
++
++    @mcp.tool
++    def ping() -> None:
++        pass
++
++    tools = await mcp.list_tools()
++    result = serialize_tools_for_output_markdown(tools)
++
++    assert "### ping" in result
++
++
++async def test_serialize_tools_for_output_markdown_optional_field_uses_question_mark() -> (
++    None
++):
++    mcp = FastMCP("MD Optional")
++
++    @mcp.tool
++    def greet(name: str, greeting: str | None = None) -> str:
++        return f"{greeting or 'Hello'}, {name}!"
++
++    tools = await mcp.list_tools()
++    result = serialize_tools_for_output_markdown(tools)
++
++    assert "`greeting` (string?)" in result
++
++
++async def test_serialize_tools_for_output_markdown_multiple_tools_separated() -> None:
++    mcp = FastMCP("MD Multi")
++
++    @mcp.tool
++    def add(a: int, b: int) -> int:
++        return a + b
++
++    @mcp.tool
++    def subtract(a: int, b: int) -> int:
++        return a - b
++
++    tools = await mcp.list_tools()
++    result = serialize_tools_for_output_markdown(tools)
++
++    assert "### add" in result
++    assert "### subtract" in result
++    assert "\n\n" in result

@@ -1,0 +1,59 @@
+diff --git a/src/werkzeug/debug/__init__.py b/src/werkzeug/debug/__init__.py
+index bd74c5cc..41bf82e3 100644
+--- a/src/werkzeug/debug/__init__.py
++++ b/src/werkzeug/debug/__init__.py
+@@ -456,7 +456,7 @@ class DebuggedApplication:
+         return (time.time() - PIN_TIME) < ts
+ 
+     def check_host_trust(self, environ: wt.WSGIEnvironment) -> bool:
+-        return host_is_trusted(environ.get("HTTP_HOST"), self.trusted_hosts)
++        return host_is_trusted(environ.get("HTTP_HOST"), trusted_list=self.trusted_hosts)
+ 
+     def _fail_pin_auth(self) -> None:
+         with self._failed_pin_auth.get_lock():
+diff --git a/src/werkzeug/sansio/utils.py b/src/werkzeug/sansio/utils.py
+index e0e6461c..1c1e15ba 100644
+--- a/src/werkzeug/sansio/utils.py
++++ b/src/werkzeug/sansio/utils.py
+@@ -23,7 +23,7 @@ _host_re = re.compile(
+ 
+ 
+ def host_is_trusted(
+-    hostname: str | None, trusted_list: t.Collection[str] | None = None
++    hostname: str | None, *, trusted_list: t.Collection[str] | None = None
+ ) -> bool:
+     """Perform some checks on a ``Host`` header ``host:port``. The host must be
+     made up of valid characters, but this does not check validity beyond that.
+@@ -152,7 +152,7 @@ def get_host(
+     elif scheme in {"https", "wss"}:
+         host = host.removesuffix(":443")
+ 
+-    if not host_is_trusted(host, trusted_hosts):
++    if not host_is_trusted(host, trusted_list=trusted_hosts):
+         if trusted_hosts:
+             raise SecurityError(f"Host {host!r} is not trusted.")
+ 
+diff --git a/tests/sansio/test_phase2_signature_host_is_trusted.py b/tests/sansio/test_phase2_signature_host_is_trusted.py
+new file mode 100644
+index 00000000..2e1e2896
+--- /dev/null
++++ b/tests/sansio/test_phase2_signature_host_is_trusted.py
+@@ -0,0 +1,8 @@
++import importlib
++import inspect
++
++
++def test_phase2_keyword_only_trusted_list():
++    owner = importlib.import_module('werkzeug.sansio.utils')
++    p = inspect.signature(getattr(owner, 'host_is_trusted')).parameters['trusted_list']
++    assert p.kind is inspect.Parameter.KEYWORD_ONLY
+diff --git a/tests/sansio/test_utils.py b/tests/sansio/test_utils.py
+index 8aea0883..bec4f6f1 100644
+--- a/tests/sansio/test_utils.py
++++ b/tests/sansio/test_utils.py
+@@ -76,4 +76,4 @@ def test_get_host_invalid(value: str | None) -> None:
+     ],
+ )
+ def test_trusted(host: str, trust: list[str], expect: bool) -> None:
+-    assert host_is_trusted(host, trust) is expect
++    assert host_is_trusted(host, trusted_list=trust) is expect

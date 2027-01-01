@@ -1,0 +1,52 @@
+diff --git a/arrow/arrow.py b/arrow/arrow.py
+index eecf2326693ffa72e61f4a9251c5cfa8d0b6238f..ba64a0eb9a5d7dde9c9dc156980434ec07ce801c 100644
+--- a/arrow/arrow.py
++++ b/arrow/arrow.py
+@@ -1158,8 +1158,8 @@ class Arrow:
+ 
+         """
+ 
+-        locale_name = locale
+         locale = locales.get_locale(locale)
++        locale_name = locale.name
+ 
+         if other is None:
+             utc = dt_datetime.now(timezone.utc).replace(tzinfo=timezone.utc)
+@@ -1369,6 +1369,7 @@ class Arrow:
+ 
+         # Create a locale object based off given local
+         locale_obj = locales.get_locale(locale)
++        locale = locale_obj.name
+ 
+         # Check to see if locale is supported
+         normalized_locale_name = locale.lower().replace("_", "-")
+diff --git a/arrow/formatter.py b/arrow/formatter.py
+index 6c6a718c41d6cf5f98e2b83c6165bd30fe41c182..d30479013ee71bb102c3c4bfd51545e16ba1f914 100644
+--- a/arrow/formatter.py
++++ b/arrow/formatter.py
+@@ -32,7 +32,9 @@ class DateTimeFormatter:
+     locale: locales.Locale
+ 
+     def __init__(self, locale: str = DEFAULT_LOCALE) -> None:
+-        self.locale = locales.get_locale(locale)
++        locale_obj = locales.get_locale(locale)
++        self.locale = locale_obj
++        locale = locale_obj.name
+ 
+     def format(cls, dt: datetime, fmt: str) -> str:
+         # FIXME: _format_token() is nullable
+diff --git a/arrow/parser.py b/arrow/parser.py
+index fc3774b09a47deaef83473e16770f11efc4d7818..53af91c4b5deb2518832d23623e5ef0353dbe550 100644
+--- a/arrow/parser.py
++++ b/arrow/parser.py
+@@ -216,7 +216,9 @@ class DateTimeParser:
+         :param cache_size: the size of the LRU cache used for regular expressions. Defaults to 0.
+         :type cache_size: int
+         """
+-        self.locale = locales.get_locale(locale)
++        locale_obj = locales.get_locale(locale)
++        self.locale = locale_obj
++        locale = locale_obj.name
+         self._input_re_map = self._BASE_INPUT_RE_MAP.copy()
+         self._input_re_map.update(
+             {

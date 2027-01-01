@@ -1,0 +1,38 @@
+diff --git a/litestar/plugins/pydantic/plugins/di.py b/litestar/plugins/pydantic/plugins/di.py
+index ef9fbb786c7029414d3d5a2809ca059a5778f3bd..32f3af31bdbe4e3628cce0564732e628107f4f8e 100644
+--- a/litestar/plugins/pydantic/plugins/di.py
++++ b/litestar/plugins/pydantic/plugins/di.py
+@@ -9,6 +9,7 @@ from litestar.params import ParameterKwarg
+ from litestar.plugins import DIPlugin
+ from litestar.plugins.pydantic.utils import is_pydantic_model_class
+ from litestar.utils.typing import unwrap_annotation
++from typing import NotRequired
+ 
+ 
+ def _resolve_field_annotation(type_: Any, field_name: str) -> Any:
+@@ -51,12 +52,18 @@ class PydanticDIPlugin(DIPlugin):
+             model_fields = {k: model_field.field_info for k, model_field in type_.__fields__.items()}
+ 
+         type_hints = {field_name: _resolve_field_annotation(type_, field_name) for field_name in model_fields}
+-        parameters = [
+-            inspect.Parameter(
+-                name=field_name,
+-                kind=inspect.Parameter.KEYWORD_ONLY,
+-                annotation=_maybe_wrap_in_named_dependency(type_hints[field_name]),
++        parameters = []
++        for field_name, field_info in model_fields.items():
++            field_annotation = type_hints[field_name]
++            # Check if the field has a default value or default_factory
++            if field_info.default is not None or field_info.default_factory is not None:
++                # Wrap the annotation in NotRequired to indicate it's optional
++                field_annotation = NotRequired[field_annotation]
++            parameters.append(
++                inspect.Parameter(
++                    name=field_name,
++                    kind=inspect.Parameter.KEYWORD_ONLY,
++                    annotation=_maybe_wrap_in_named_dependency(field_annotation),
++                )
+             )
+-            for field_name in model_fields
+-        ]
+         return Signature(parameters), type_hints

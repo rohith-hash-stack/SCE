@@ -1,0 +1,64 @@
+diff --git a/src/fastmcp/server/context.py b/src/fastmcp/server/context.py
+index 6f5a70c52417312a87e227cf8a0f89e35dbc0ab8..5c1e6b3ad7c0e4b6c77b59543d3dfe532270bef7 100644
+--- a/src/fastmcp/server/context.py
++++ b/src/fastmcp/server/context.py
+@@ -90,12 +90,7 @@ class Context(BaseModel, Generic[ServerSessionT, LifespanContextT]):
+             raise ValueError("Context is not available outside of a request")
+         return self._request_context
+ 
+-    @property
+-    def request(self) -> Request:
+-        """Access to the underlying request."""
+-        if self._request is None:
+-            raise ValueError("Context is not available outside of a request")
+-        return self._request
++
+ 
+     async def report_progress(
+         self, progress: float, total: float | None = None
+diff --git a/src/fastmcp/server/openapi.py b/src/fastmcp/server/openapi.py
+index c7fb0c0caa92fce37d5c9b66eb56b545270f8616..b034135983c7a9b2d7f92f0e40e6520f434dbc4a 100644
+--- a/src/fastmcp/server/openapi.py
++++ b/src/fastmcp/server/openapi.py
+@@ -222,13 +222,15 @@ class OpenAPITool(Tool):
+ 
+         # Execute the request
+         try:
+-            response = await self._client.request(
+-                method=self._route.method,
+-                url=path,
+-                params=query_params,
+-                headers=headers,
+-                json=json_data,
+-                timeout=self._timeout,
++            response = await self._client.send(
++                self._client.build_request(
++                    method=self._route.method,
++                    url=path,
++                    params=query_params,
++                    headers=headers,
++                    json=json_data,
++                    timeout=self._timeout,
++                )
+             )
+ 
+             # Raise for 4xx/5xx responses
+@@ -340,11 +342,13 @@ class OpenAPIResource(Resource):
+                     if value is not None and value != "":
+                         query_params[param.name] = value
+ 
+-            response = await self._client.request(
+-                method=self._route.method,
+-                url=path,
+-                params=query_params,
+-                timeout=self._timeout,
++            response = await self._client.send(
++                self._client.build_request(
++                    method=self._route.method,
++                    url=path,
++                    params=query_params,
++                    timeout=self._timeout,
++                )
+             )
+ 
+             # Raise for 4xx/5xx responses

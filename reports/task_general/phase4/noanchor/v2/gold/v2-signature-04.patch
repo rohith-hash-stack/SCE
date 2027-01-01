@@ -1,0 +1,124 @@
+diff --git a/src/cattrs/gen/__init__.py b/src/cattrs/gen/__init__.py
+index 79d318e..590b1e6 100644
+--- a/src/cattrs/gen/__init__.py
++++ b/src/cattrs/gen/__init__.py
+@@ -297,7 +297,7 @@ def make_dict_unstructure_fn(
+         # BaseConverter doesn't have it so we're careful.
+         _cattrs_use_alias = getattr(converter, "use_alias", False)
+     if is_generic(cl):
+-        mapping = generate_mapping(cl, mapping)
++        mapping = generate_mapping(cl, old_mapping=mapping)
+ 
+         if origin is not None:
+             cl = origin
+@@ -810,13 +810,13 @@ def make_dict_structure_fn(
+     mapping = {}
+     if is_generic(cl):
+         base = get_origin(cl)
+-        mapping = generate_mapping(cl, mapping)
++        mapping = generate_mapping(cl, old_mapping=mapping)
+         if base is not None:
+             cl = base
+ 
+     for base in getattr(cl, "__orig_bases__", ()):
+         if is_generic(base) and not str(base).startswith("typing.Generic"):
+-            mapping = generate_mapping(base, mapping)
++            mapping = generate_mapping(base, old_mapping=mapping)
+             break
+ 
+     attrs = adapted_fields(cl)
+diff --git a/src/cattrs/gen/_generics.py b/src/cattrs/gen/_generics.py
+index 069c48c..a4982c4 100644
+--- a/src/cattrs/gen/_generics.py
++++ b/src/cattrs/gen/_generics.py
+@@ -29,7 +29,7 @@ def _tvar_has_default(tvar) -> bool:
+         return getattr(tvar, "__default__", None) is not None
+ 
+ 
+-def generate_mapping(cl: type, old_mapping: dict[str, type] = {}) -> dict[str, type]:
++def generate_mapping(cl: type, *, old_mapping: dict[str, type] = {}) -> dict[str, type]:
+     """Generate a mapping of typevars to actual types for a generic class."""
+     mapping = dict(old_mapping)
+ 
+diff --git a/src/cattrs/gen/typeddicts.py b/src/cattrs/gen/typeddicts.py
+index b12a6d9..f46a08c 100644
+--- a/src/cattrs/gen/typeddicts.py
++++ b/src/cattrs/gen/typeddicts.py
+@@ -65,11 +65,11 @@ def make_dict_unstructure_fn(
+ 
+     mapping = {}
+     if is_generic(cl):
+-        mapping = generate_mapping(cl, mapping)
++        mapping = generate_mapping(cl, old_mapping=mapping)
+ 
+         for base in getattr(origin, "__orig_bases__", ()):
+             if is_generic(base) and not str(base).startswith("typing.Generic"):
+-                mapping = generate_mapping(base, mapping)
++                mapping = generate_mapping(base, old_mapping=mapping)
+                 break
+ 
+         # It's possible for origin to be None if this is a subclass
+@@ -266,7 +266,7 @@ def make_dict_structure_fn(
+     mapping = {}
+     if is_generic(cl):
+         base = get_origin(cl)
+-        mapping = generate_mapping(cl, mapping)
++        mapping = generate_mapping(cl, old_mapping=mapping)
+         if base is not None:
+             # It's possible for this to be a subclass of a generic,
+             # so no origin.
+@@ -274,7 +274,7 @@ def make_dict_structure_fn(
+ 
+     for base in getattr(cl, "__orig_bases__", ()):
+         if is_generic(base) and not str(base).startswith("typing.Generic"):
+-            mapping = generate_mapping(base, mapping)
++            mapping = generate_mapping(base, old_mapping=mapping)
+             break
+ 
+     cl_name = cl.__name__
+diff --git a/tests/test_generics.py b/tests/test_generics.py
+index 6981511..f693e8a 100644
+--- a/tests/test_generics.py
++++ b/tests/test_generics.py
+@@ -326,23 +326,23 @@ def test_generate_typeddict_mapping() -> None:
+     class A(TypedDict):
+         pass
+ 
+-    assert generate_mapping(A, {}) == {}
++    assert generate_mapping(A, old_mapping={}) == {}
+ 
+     class A(TypedDict, Generic[T]):
+         a: T
+ 
+-    assert generate_mapping(A[int], {}) == {T.__name__: int}
++    assert generate_mapping(A[int], old_mapping={}) == {T.__name__: int}
+ 
+     class B(A[int]):
+         pass
+ 
+-    assert generate_mapping(B, {}) == {T.__name__: int}
++    assert generate_mapping(B, old_mapping={}) == {T.__name__: int}
+ 
+     class C(Generic[T, U]):
+         a: T
+         c: U
+ 
+-    assert generate_mapping(C[int, U], {}) == {T.__name__: int}
++    assert generate_mapping(C[int, U], old_mapping={}) == {T.__name__: int}
+ 
+ 
+ def test_nongeneric_protocols(converter):
+diff --git a/tests/test_phase2_signature_generate_mapping.py b/tests/test_phase2_signature_generate_mapping.py
+new file mode 100644
+index 0000000..4021f06
+--- /dev/null
++++ b/tests/test_phase2_signature_generate_mapping.py
+@@ -0,0 +1,8 @@
++import importlib
++import inspect
++
++
++def test_phase2_keyword_only_old_mapping():
++    owner = importlib.import_module('cattrs.gen._generics')
++    p = inspect.signature(getattr(owner, 'generate_mapping')).parameters['old_mapping']
++    assert p.kind is inspect.Parameter.KEYWORD_ONLY

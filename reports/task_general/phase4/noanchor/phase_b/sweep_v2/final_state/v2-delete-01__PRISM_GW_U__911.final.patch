@@ -1,0 +1,26 @@
+diff --git a/aiohttp/web_protocol.py b/aiohttp/web_protocol.py
+index 3a5be452090a32fd545f436b7100541c3ded9102..00ccd6fe85978c77e318626ed61a550bb1a546a6 100644
+--- a/aiohttp/web_protocol.py
++++ b/aiohttp/web_protocol.py
+@@ -682,7 +682,7 @@ class RequestHandler(BaseProtocol, Generic[_Request]):
+                 request_handler = self._request_handler
+             else:
+                 # make request_factory work
+-                request_handler = self._make_error_handler(message)
++                request_handler = self._request_handler
+                 message = ERROR
+ 
+             # Important don't hold a reference to the current task
+@@ -891,12 +891,4 @@ class RequestHandler(BaseProtocol, Generic[_Request]):
+ 
+         return resp
+ 
+-    def _make_error_handler(
+-        self, err_info: _ErrInfo
+-    ) -> Callable[[BaseRequest], Awaitable[StreamResponse]]:
+-        async def handler(request: BaseRequest) -> StreamResponse:
+-            return self.handle_error(
+-                request, err_info.status, err_info.exc, err_info.message
+-            )
+ 
+-        return handler

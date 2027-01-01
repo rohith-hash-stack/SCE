@@ -1,0 +1,124 @@
+diff --git a/aiohttp/multipart.py b/aiohttp/multipart.py
+index 9b9d80efe8dcfeb5d9a4c7f660d70893b7e3a4bb..394ce2d0c1f1729669b74780bbaec7ca434d0a25 100644
+--- a/aiohttp/multipart.py
++++ b/aiohttp/multipart.py
+@@ -1096,18 +1096,18 @@ class MultipartWriter(Payload):
+     def boundary(self) -> str:
+         return self._boundary.decode("ascii")
+ 
+-    def append(self, obj: Any, headers: Mapping[str, str] | None = None) -> Payload:
++    def append(self, *, data: Any, headers: Mapping[str, str] | None = None) -> Payload:
+         if headers is None:
+             headers = CIMultiDict()
+ 
+-        if isinstance(obj, Payload):
+-            obj.headers.update(headers)
+-            return self.append_payload(obj)
++        if isinstance(data, Payload):
++            data.headers.update(headers)
++            return self.append_payload(data)
+         else:
+             try:
+-                payload = get_payload(obj, headers=headers)
++                payload = get_payload(data, headers=headers)
+             except LookupError:
+-                raise TypeError("Cannot create payload from %r" % obj)
++                raise TypeError("Cannot create payload from %r" % data)
+             else:
+                 return self.append_payload(payload)
+ 
+diff --git a/tests/test_multipart.py b/tests/test_multipart.py
+index 773c0fc61c72034bd65b3f8fd7f52a6b149ad895..3a521f6a7f31c81592936416239fde716e4ad24b 100644
+--- a/tests/test_multipart.py
++++ b/tests/test_multipart.py
+@@ -1229,7 +1229,7 @@ async def test_writer_serialize_io_chunk(
+     buf: bytearray, stream: AbstractStreamWriter, writer: aiohttp.MultipartWriter
+ ) -> None:
+     with io.BytesIO(b"foobarbaz") as file_handle:
+-        writer.append(file_handle)
++        writer.append(data=file_handle)
+         await writer.write(stream)
+     assert (
+         buf == b"--:\r\nContent-Type: application/octet-stream"
+@@ -1488,9 +1488,9 @@ class TestMultipartWriter:
+         assert expected == writer.headers
+ 
+     def test_iter_parts(self, writer: aiohttp.MultipartWriter) -> None:
+-        writer.append("foo")
+-        writer.append("bar")
+-        writer.append("baz")
++        writer.append(data="foo")
++        writer.append(data="bar")
++        writer.append(data="baz")
+         assert 3 == len(list(writer))
+ 
+     def test_append(self, writer: aiohttp.MultipartWriter) -> None:
+@@ -1552,7 +1552,7 @@ class TestMultipartWriter:
+         part = payload.StringPayload("foo")
+         part.set_content_disposition("form-data", name="second")
+         writer.append_payload(part)
+-        writer.append("foo")
++        writer.append(data="foo")
+ 
+         disps = tuple(p[0].headers[CONTENT_DISPOSITION] for p in writer._parts)
+         assert 'name="section-0"' in disps[0]
+@@ -1561,25 +1561,25 @@ class TestMultipartWriter:
+ 
+     def test_with(self) -> None:
+         with aiohttp.MultipartWriter(boundary=":") as writer:
+-            writer.append("foo")
+-            writer.append(b"bar")
++            writer.append(data="foo")
++            writer.append(data=b"bar")
+             writer.append_json({"baz": True})
+         assert 3 == len(writer)
+ 
+     def test_append_int_not_allowed(self) -> None:
+         with pytest.raises(TypeError):
+             with aiohttp.MultipartWriter(boundary=":") as writer:
+-                writer.append(1)
++                writer.append(data=1)
+ 
+     def test_append_float_not_allowed(self) -> None:
+         with pytest.raises(TypeError):
+             with aiohttp.MultipartWriter(boundary=":") as writer:
+-                writer.append(1.1)
++                writer.append(data=1.1)
+ 
+     def test_append_none_not_allowed(self) -> None:
+         with pytest.raises(TypeError):
+             with aiohttp.MultipartWriter(boundary=":") as writer:
+-                writer.append(None)
++                writer.append(data=None)
+ 
+     async def test_write_preserves_content_disposition(
+         self, buf: bytearray, stream: AbstractStreamWriter
+@@ -1765,8 +1765,8 @@ async def test_multipart_writer_reusability(
+ ) -> None:
+     """Test that MultipartWriter can be written multiple times."""
+     # Add some parts
+-    writer.append("text content")
+-    writer.append(b"binary content", {"Content-Type": "application/octet-stream"})
++    writer.append(data="text content")
++    writer.append(data=b"binary content", headers={"Content-Type": "application/octet-stream"})
+     writer.append_json({"key": "value"})
+ 
+     # Test as_bytes multiple times
+@@ -1883,7 +1883,7 @@ async def test_as_bytes_form_data_matches_write(
+     buf: bytearray, stream: AbstractStreamWriter
+ ) -> None:
+     with aiohttp.MultipartWriter("form-data", boundary=":") as writer:
+-        writer.append("value")
++        writer.append(data="value")
+     await writer.write(stream)
+ 
+     assert await writer.as_bytes() == bytes(buf)
+@@ -2257,7 +2257,7 @@ async def test_multipart_writer_consumed_follows_parts() -> None:
+         yield b"chunk2"
+ 
+     writer = aiohttp.MultipartWriter()
+-    writer.append(b"replayable")
++    writer.append(data=b"replayable")
+     assert writer.consumed is False
+ 
+     part = writer.append(gen())

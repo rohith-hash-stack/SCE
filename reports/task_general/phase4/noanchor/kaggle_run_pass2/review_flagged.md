@@ -1,0 +1,314 @@
+# No-anchor prompts: flagged and rejected
+
+40 tasks: every rejection, every writer-ambiguous answer, and every mechanical flag (multi-site fix, signature, homonyms, little to describe, reveals the target).
+
+## bd-signature-05 (signature) - REJECTED
+
+There's a function that identifies whether a type is a generic type. Right now, it accepts the type being checked as its first argument, and you can provide it either by position or by explicitly naming the parameter. I need to change it so that the type must *always* be provided by explicitly naming the parameter 'type'. This means updating every call to this function across the codebase and tests. A user should receive an error if they try to pass the type without using 'type='.
+
+- flag: signature: the parameter name stays in the request
+- violation: names the target `is_generic`
+- attempts: 3
+
+## bd-signature-06 (signature) - REJECTED
+
+There's a function that identifies collection types. Right now, it accepts the item to check as a regular argument. I want to modify it so that the item *must* be passed using a keyword. This means all calls to this function need to be updated to explicitly name the item being checked. The function's behavior should remain unchanged, and all existing tests should still succeed. The item being checked is still a required input.
+
+- flag: signature: the parameter name stays in the request
+- violation: names the target `is_collection`
+- attempts: 3
+
+## bf-litestar-6aa278b5 (bugfix) - REJECTED
+
+When I define routes inside an application that has a base path, OPTIONS requests to those routes sometimes fail with CORS errors. The system seems to be building the allowed paths for these requests incorrectly, repeating the application's base path. For example, if my application is at `/api` and I have a route at `/members`, the server incorrectly thinks requests are only allowed from `/api/api/members` instead of the correct `/api/members`. I expect OPTIONS requests to succeed if the origin matches the application and route.
+
+- violation: backticks
+- violation: a file path
+- attempts: 3
+
+## bf-pydantic-ai-fc9eb310 (bugfix) - REJECTED
+
+When a conversation history is shortened by a tool, the full original history is saved, and the changes are applied on top. I've noticed that if a tool summarizes some of the conversation, the summary appears at the end of the stored history, instead of replacing the original messages it summarized. This results in the stored conversation containing both the original, longer messages and the summary. I would expect the summary to appear in place of the messages it replaced, so the stored history accurately reflects the shortened version.
+
+- flag: multi-site fix: 4 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- violation: names the target `result` (every word of it)
+- attempts: 3
+
+## p3-hidden-09-na (rename_hidden) - REJECTED
+
+The core component responsible for processing user requests and generating responses is being updated with a new internal name. Currently, the system uses one term to identify this component, but it should be consistently referred to as `Conduit` from now on. This requires updating all internal references to this component – wherever it’s called upon or its results are used, including the automated tests that verify its functionality. A user interacting with the system should experience no change in behavior; the system should continue to respond to their requests as expected.
+
+- violation: names a function that must change: `name`
+- violation: backticks
+- attempts: 3
+
+## bd-delete-05 (delete)
+
+There is a function that attempts to convert a version string into a structured version object. If the input is already a structured version, it's returned as is. If the input is a string, it tries to parse it; if parsing fails, it returns nothing. Remove this function, ensuring that all existing tests continue to pass after the removal. It seems like other parts of the code might be calling this function to ensure version compatibility.
+
+- flag: homonyms: `_coerce_version` is defined more than once in the repository
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
+## bd-delete-10 (delete)
+
+There is a utility function that takes a datetime object and returns its ISO8601 string representation. This function is no longer needed. Remove it from the codebase, ensuring that all existing tests continue to pass after the removal. I need help identifying where this function is used so I can update the calling code if necessary, but I don't know what the calling code is.
+
+- flag: writer: ambiguous (I don't know where the function is called, so I cannot describe the change without naming it.)
+- scrubber warning: code-like token `ISO8601` (not a repository name)
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
+## bd-signature-01 (signature)
+
+The code currently accepts a data item as a positional argument when adding a new part to a multipart message. Change this so that the data item must be passed using its name. Update all places where this data item is passed to reflect this change, ensuring that existing tests continue to pass after the modification. This will enforce a more explicit way of providing the data item.
+
+- flag: signature: the parameter name stays in the request
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
+## bd-signature-02 (signature)
+
+There is a function that accepts a locale identifier as input. Currently, the identifier can be passed as the first argument. I need to modify this so that the identifier must be passed using its name. This change should be applied to every place where the function is called. The application should continue to function as before, and all existing tests must still pass. The identifier is still a required input.
+
+- flag: signature: the parameter name stays in the request
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
+## bd-signature-03 (signature)
+
+A function that converts a datetime-like object to a different timezone currently accepts the target timezone as either a positional or keyword argument. Modify this so the timezone argument must always be specified using a keyword. Update all call sites of this function to use the keyword argument, and verify that all tests still pass. The timezone argument remains mandatory.
+
+- flag: signature: the parameter name stays in the request
+- attempts: 2
+
+## bd-signature-04 (signature)
+
+Currently, a function accepts a required argument that specifies the kind of object it operates on. This argument can be passed either as a positional or keyword argument. I need this argument to *only* be passed as a keyword argument. This means any place where it is currently passed without explicitly naming the argument needs to be updated to include the argument's name. Ensure all tests continue to pass after this change.
+
+- flag: signature: the parameter name stays in the request
+- attempts: 1
+
+## bd-signature-08 (signature)
+
+The code currently accepts a string message when finalizing an error collection. This message is used when raising an exception group. I need to modify the code so that this message must be passed by name, using the syntax message=... in every call. The message is a required parameter, so it must still be provided. Update all places where this message is passed to reflect this change, including any tests, ensuring all tests continue to pass after the modification.
+
+- flag: signature: the parameter name stays in the request
+- attempts: 2
+
+## bf-aiohttp-0373445e (bugfix)
+
+When submitting a form with files using a specific encoding method, the data sent over the network is not formatted as expected, causing issues with processing it on the receiving end. I expect the data sent to be identical, regardless of whether it's sent immediately or collected in memory first. The problem appears when the file content is provided as a stream, and the encoding process handles long lines of data. The submitted form fails to be processed correctly.
+
+- flag: multi-site fix: 12 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 3
+
+## bf-aiohttp-5d49a2be (bugfix)
+
+When a server sends a response with multiple content encodings (like gzip within deflate), the application currently only processes up to two layers of compression. Users sometimes experience errors when receiving responses with more than two encodings, but the error message doesn't clearly explain why. Specifically, if one compression layer doesn't produce enough output for the next layer to proceed, the decompression process can stall indefinitely, and no data is delivered to the user. The documentation also doesn't explain this limitation or the potential for stalled decompression. I need the documentation updated to explain that multiple layers of compression are supported up to a limit, and that each layer must produce output for the next to work. The error message should also be improved to indicate that a stalled decompression process is a possible cause of the error.
+
+- flag: multi-site fix: 4 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
+## bf-aiohttp-79128334 (bugfix)
+
+The application currently allows a potentially unlimited number of small, compressed data segments within a stream, such as a WebSocket message or HTTP chunk. This can lead to excessive memory usage and potential denial-of-service vulnerabilities. Users expect a limit on the number of these segments to prevent resource exhaustion. The application should enforce a maximum number of compressed members that can be processed within a single stream, raising an error if this limit is exceeded. The limit should apply to the entire stream, not just individual chunks or messages.
+
+- flag: multi-site fix: 6 functions
+- scrubber warning: code-like token `WebSocket` (not a repository name)
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
+## bf-aiohttp-9332972c (bugfix)
+
+A website's session information sometimes behaves unexpectedly. A user might set a preference on a domain, like 'example.com', and that preference should not automatically apply to subdomains, such as 'sub.example.com'. However, after a period of inactivity, the website appears to forget this restriction, and the preference unexpectedly becomes available on the subdomains. The user expects that once a preference is limited to a specific domain, it should remain limited to that domain even after some time has passed, and not unexpectedly propagate to subdomains.
+
+- flag: multi-site fix: 8 functions
+- attempts: 2
+
+## bf-aiohttp-dea24897 (bugfix)
+
+The application sometimes fails with a cancellation error when writing data to a connection after a timeout or interruption. A user might be in the middle of an operation, like submitting a form or uploading a file, and the application unexpectedly fails. The application should handle these cancellations gracefully, ensuring that subsequent write operations on the same connection do not also fail. It should continue to function normally after recovering from the cancellation.
+
+- flag: multi-site fix: 4 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
+## bf-arrow-403c29fd (bugfix)
+
+The application sometimes returns an incorrect time when shifting dates and times, specifically around daylight saving time transitions. For example, shifting a time forward by one hour near the spring forward transition results in the wrong hour being calculated. I expect the time to be correctly adjusted, accounting for daylight saving time. The application should handle these transitions properly and return the expected time.
+
+- flag: multi-site fix: 4 functions
+- attempts: 1
+
+## bf-fastmcp-a0c97643 (bugfix)
+
+The application sends cookie data to a backend service. Currently, if a cookie value is an array or object, all the items are combined into a single string separated by commas. I need the application to support a setting that controls how these complex cookie values are sent. When the setting is enabled or not specified, each item in an array should be sent as a separate cookie with the same name, and each key-value pair in an object should be sent as a separate cookie. When the setting is disabled, the current comma-separated format should be used. Characters within cookie values that could be misinterpreted as separators should be encoded to ensure correct parsing. Users currently see all array and object cookie values mashed together in one string, and they expect a more structured format when the setting is enabled.
+
+- flag: multi-site fix: 4 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 3
+
+## bf-fastmcp-c53e9a85 (bugfix)
+
+Applications registered using a client-controlled document are sometimes granted broader permissions than the server administrator intends. Currently, requested scopes in the document are passed directly to the authorization server, even if those scopes are not permitted by the server’s configuration. The user expects that the server will enforce a list of allowed scopes, and only grant permissions within that list. The component responsible for handling these documents should check requested scopes against a server-defined allowlist, and only forward the overlapping scopes. If no requested scopes are allowed, the authorization process should fail. A new configuration option has been added to control the allowed scopes, and a function added to enforce this restriction.
+
+- flag: multi-site fix: 6 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
+## bf-fastmcp-cf1aac13 (bugfix)
+
+When a user provides data that is supposed to match a specific, pre-defined object or a limited set of allowed objects, the application sometimes accepts data that includes extra, unexpected information. The user expects the application to only accept data that exactly matches the pre-defined object or one of the allowed objects, rejecting anything with additional fields. Currently, the application appears to be checking the required information *after* potentially adding default values or allowing extra data, which isn't the desired behavior. I need the application to verify the provided data against the allowed options first, before doing anything else.
+
+- flag: multi-site fix: 6 functions
+- attempts: 2
+
+## bf-fastmcp-e4be5488 (bugfix)
+
+The user is using a feature where the system scans a directory for code and makes it available. When this scanning happens repeatedly (with a setting enabled to do so), the system is not correctly handling changes to the code. Specifically, if a file is modified, the system doesn't always pick up the new version, and old versions of components can linger. Also, modules that were loaded by the application before the scanning started are being re-imported during the scan, which is not the intended behavior. The user expects that when the scanning happens repeatedly, the system will always use the latest version of the code and that existing application imports will remain unchanged.
+
+- flag: multi-site fix: 9 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
+## bf-instructor-7962b7ae (bugfix)
+
+When creating a batch of requests, if a request fails to serialize to a file, the existing file should not be overwritten or corrupted. Instead, the previous contents of the file should be preserved. Also, when processing requests with an Anthropic provider, if the generated response reaches the maximum token limit, an error should be returned indicating an incomplete output. The error should include the request's identifier and the raw response data. Finally, when submitting requests to the Anthropic provider, if the temperature parameter is not set, it should be omitted from the request, but if a numeric value, including zero, is explicitly provided, it should be included.
+
+- flag: multi-site fix: 4 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
+## bf-instructor-ee3fa1cf (bugfix)
+
+When initializing a client for a language model provider, the requested mode is not being passed through to the underlying client. For example, when a specific mode is selected, it isn't included in the arguments used to create the client. This means the client isn't configured to use the desired output format. I need the code to ensure that the selected mode is correctly passed to the underlying client initialization, so the client uses the requested mode.
+
+- flag: multi-site fix: 7 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
+## bf-litestar-081f2cf9 (bugfix)
+
+A middleware component that protects against cross-site request forgery currently determines which routes to skip based on the URL a user requests. This makes it difficult to exclude routes that include variables in their address, as the exclusion needs to match the exact, resolved URL. I need the component to also support excluding routes by matching against the route's defined pattern, at application startup. The existing method of excluding based on the requested URL should remain functional. The configuration has been updated to include a new option for this template-based matching.
+
+- flag: multi-site fix: 4 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
+## bf-litestar-90f5e710 (bugfix)
+
+A user’s session data can be lost when connecting through newer network protocols. When a user sends multiple headers containing small pieces of information about their login status, the application only appears to read the first one, and ignores the rest. Similarly, the testing tools are combining multiple instances of the same header into a single, invalid header. A user expects all pieces of information sent in multiple headers to be correctly received, and for their session to be maintained across connections using modern network standards. The testing tools should accurately reflect the headers sent, without modification.
+
+- flag: multi-site fix: 4 functions
+- attempts: 2
+
+## bf-litestar-aea23e62 (bugfix)
+
+Users submitting data with text parts are now receiving errors. They expect the application to handle text encoded in different ways, but now it rejects submissions if the encoding isn't one of a limited set. Specifically, the application returns a 400 error for encodings beyond a default list including UTF-, ASCII and ISO. I need to investigate why the application is now restricting the accepted text encodings in these submissions, and how to broaden the range of supported encodings.
+
+- flag: multi-site fix: 9 functions
+- attempts: 3
+
+## bf-litestar-b8c14912 (bugfix)
+
+The user sees that when a request body is defined only within a dependency provider, the data is not correctly decoded using the defined DTO. Instead, the raw data is received. The user expects the DTO to always be used for decoding the request body, regardless of where the body is declared.
+
+- flag: multi-site fix: 8 functions
+- attempts: 1
+
+## bf-litestar-d63becee (bugfix)
+
+When I define an optional input to a route handler or a dependency, meaning it can be left out of the request, and I don't provide a default value, the application fails to start. I expect the application to start successfully and handle the case where the input is missing. Instead, I get an error during startup. This happens when the input is defined as accepting any type or a type that can be absent, and it's marked as not strictly required. It seems like the system now needs a default value for optional inputs even if they aren't mandatory.
+
+- flag: multi-site fix: 4 functions
+- attempts: 2
+
+## bf-packaging-0efe21aa (bugfix)
+
+When a user provides an incorrectly formatted marker or requirement, the error message doesn't pinpoint the exact location of the problem within the input. Currently, the user only receives a general error message. I want the system to provide more precise feedback, indicating the specific part of the input string that caused the error. This includes the original input string, and the starting and stopping positions of the problematic section within that string. This detailed error information should also remain consistent when the error is saved and loaded later.
+
+- flag: multi-site fix: 4 functions
+- attempts: 2
+
+## bf-packaging-491af5d5 (bugfix)
+
+When a user combines multiple environment constraints with 'and' or 'or', the resulting string representation becomes deeply nested with parentheses. For example, a long chain of constraints results in a string with many levels of parentheses. Users expect that combining multiple constraints with the same operator should produce a flat string without unnecessary nesting. This is especially important for long chains as it impacts readability and potentially performance when serializing or comparing the combined constraints.
+
+- flag: multi-site fix: 4 functions
+- attempts: 2
+
+## bf-pendulum-071bf633 (bugfix)
+
+When a date and time object is converted to text, the date and time parts are joined with the letter 'T' instead of a space. This makes the output look incorrect. I need the text output to show a space between the date and time, as is standard.
+
+- flag: multi-site fix: 4 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
+## bf-pendulum-24ff0e58 (bugfix)
+
+A user trying to determine a date within a period – like a month, quarter, or year – that corresponds to a particular day of the week is getting results that vary depending on their system’s calendar configuration. For example, a date calculated as being on a certain weekday in one month might be different when viewed in another month, even if the settings within the application haven't changed. The user expects to consistently get the correct date for a given weekday within a period, independent of their system’s calendar settings, with the week always starting on a Monday.
+
+- flag: multi-site fix: 4 functions
+- attempts: 2
+
+## bf-pydantic-141c1e3d (bugfix)
+
+When I create a description of data using a parent structure that's configured to prioritize strictness in its description, and this structure contains a nested structure without its own strictness setting, the nested structure's description isn't as strict as I expect. Instead, it appears to use a more permissive setting. I want the nested structure to inherit the strictness setting from the parent structure, so the overall description consistently reflects the desired level of validation.
+
+- flag: multi-site fix: 16 functions
+- attempts: 2
+
+## bf-pydantic-ai-0a6aca75 (bugfix)
+
+The system flags open issues with a 'priority' label if they haven't had activity for a certain number of days. The activity considered includes updates to the priority label itself, actions by maintainers, or updates to open pull requests that reference the issue. The system posts a comment on the issue when it's been inactive for the defined period, but it doesn't post again if a maintainer acts on the issue. 
+
+Currently, the system sometimes posts multiple comments on the same issue if the inactivity window resets multiple times. I need the system to only post one comment per window, and to avoid reposting if a maintainer has already responded. It should also correctly identify when an issue is no longer eligible for a comment due to recent activity.
+
+- flag: multi-site fix: 8 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
+## bf-scrapy-54da6c88 (bugfix)
+
+The documentation states that a response status code of 999 indicates throttling, and suggests adjusting the download speed or using download slots to resolve it. However, the documentation also describes an older way to control how many requests happen at once, which is now discouraged in favor of a different setting. When a spider uses the older setting, a warning message appears, but it's still used instead of the new setting. I've noticed that the documentation for download slots now refers to a specific configuration setting directly, rather than relying on a value defined within the spider itself. I'm seeing that a value defined within the spider to control download speed is no longer respected when using the configuration setting for download slots. I expect the documentation to accurately reflect the current behaviour, and that the spider's speed setting is not used when the configuration setting is active.
+
+- flag: multi-site fix: 11 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
+## bf-sqlglot-c891883e (bugfix)
+
+I am seeing issues with how the SQL parser handles dollar-quoted strings, also known as heredoc strings. Currently, the parser is too restrictive about what characters are allowed in the tag portion of the string. For example, a string like $1aSELECT x + 1$1a is not being parsed correctly, and is instead being split into multiple tokens. I expect the parser to correctly identify the entire string as a single heredoc string, even if the tag contains alphanumeric characters. The parser should also correctly handle cases where the tag starts with a digit.
+
+- flag: multi-site fix: 4 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
+## bf-sqlglot-e35d4651 (bugfix)
+
+When a user tries to extract the day of the week or day of the year from a timestamp with a time zone, the system currently does not handle this correctly. The user expects to be able to extract these values, but the system fails to do so, and does not provide a helpful error message. Additionally, the system does not correctly infer the data type of the extracted values in certain cases. It should handle these extractions and provide a warning if the time zone is session dependent.
+
+- flag: multi-site fix: 5 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1
+
+## bf-sqlglot-f0c46bb2 (bugfix)
+
+When a user provides a query with a specific type of join that unpacks an array, the system fails to correctly interpret table aliases used within that join. This results in parsing errors and prevents the creation of certain types of views that rely on this join type. The user expects queries with these array-unpacking joins and table aliases to be parsed without errors, and to be able to define views using them.
+
+- flag: multi-site fix: 4 functions
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 2
+
+## p3-hidden-10-na (rename_hidden)
+
+There is a data container class used for event data. It's currently named in a way that conflicts with other things in the project. I need to rename this data container class to something else, specifically to 'Conduit'. This change needs to be applied everywhere in the project where this container is used – in function calls, variable assignments, and within tests. It's important that all references are updated to the new name, and no old references remain. The tests should continue to pass after this change.
+
+- flag: little to describe: no docstring and at most 3 body lines
+- scrubber warning: partial_hint: a gold module stem or half a gold name's words
+- attempts: 1

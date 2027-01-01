@@ -1,0 +1,88 @@
+diff --git a/pydantic_evals/pydantic_evals/otel/span_tree.py b/pydantic_evals/pydantic_evals/otel/span_tree.py
+index ea0e953a11af6fb13506cd5592685c09b83b9f00..06406b481763d5a1c7326702f033df0a59863622 100644
+--- a/pydantic_evals/pydantic_evals/otel/span_tree.py
++++ b/pydantic_evals/pydantic_evals/otel/span_tree.py
+@@ -151,15 +151,15 @@ class SpanNode:
+     # -------------------------------------------------------------------------
+     # Child queries
+     # -------------------------------------------------------------------------
+-    def find_children(self, predicate: SpanQuery | SpanPredicate) -> list[SpanNode]:
++    def find_children(self, *, predicate: SpanQuery | SpanPredicate) -> list[SpanNode]:
+         """Return all immediate children that satisfy the given predicate."""
+         return list(self._filter_children(predicate))
+ 
+-    def first_child(self, predicate: SpanQuery | SpanPredicate) -> SpanNode | None:
++    def first_child(self, *, predicate: SpanQuery | SpanPredicate) -> SpanNode | None:
+         """Return the first immediate child that satisfies the given predicate, or None if none match."""
+         return next(self._filter_children(predicate), None)
+ 
+-    def any_child(self, predicate: SpanQuery | SpanPredicate) -> bool:
++    def any_child(self, *, predicate: SpanQuery | SpanPredicate) -> bool:
+         """Returns True if there is at least one child that satisfies the predicate."""
+         return self.first_child(predicate) is not None
+ 
+@@ -170,19 +170,19 @@ class SpanNode:
+     # Descendant queries (DFS)
+     # -------------------------------------------------------------------------
+     def find_descendants(
+-        self, predicate: SpanQuery | SpanPredicate, stop_recursing_when: SpanQuery | SpanPredicate | None = None
++        self, *, predicate: SpanQuery | SpanPredicate, stop_recursing_when: SpanQuery | SpanPredicate | None = None
+     ) -> list[SpanNode]:
+         """Return all descendant nodes that satisfy the given predicate in DFS order."""
+         return list(self._filter_descendants(predicate, stop_recursing_when))
+ 
+     def first_descendant(
+-        self, predicate: SpanQuery | SpanPredicate, stop_recursing_when: SpanQuery | SpanPredicate | None = None
++        self, *, predicate: SpanQuery | SpanPredicate, stop_recursing_when: SpanQuery | SpanPredicate | None = None
+     ) -> SpanNode | None:
+         """DFS: Return the first descendant (in DFS order) that satisfies the given predicate, or `None` if none match."""
+         return next(self._filter_descendants(predicate, stop_recursing_when), None)
+ 
+     def any_descendant(
+-        self, predicate: SpanQuery | SpanPredicate, stop_recursing_when: SpanQuery | SpanPredicate | None = None
++        self, *, predicate: SpanQuery | SpanPredicate, stop_recursing_when: SpanQuery | SpanPredicate | None = None
+     ) -> bool:
+         """Returns `True` if there is at least one descendant that satisfies the predicate."""
+         return self.first_descendant(predicate, stop_recursing_when) is not None
+@@ -203,19 +203,19 @@ class SpanNode:
+     # Ancestor queries (DFS "up" the chain)
+     # -------------------------------------------------------------------------
+     def find_ancestors(
+-        self, predicate: SpanQuery | SpanPredicate, stop_recursing_when: SpanQuery | SpanPredicate | None = None
++        self, *, predicate: SpanQuery | SpanPredicate, stop_recursing_when: SpanQuery | SpanPredicate | None = None
+     ) -> list[SpanNode]:
+         """Return all ancestors that satisfy the given predicate."""
+         return list(self._filter_ancestors(predicate, stop_recursing_when))
+ 
+     def first_ancestor(
+-        self, predicate: SpanQuery | SpanPredicate, stop_recursing_when: SpanQuery | SpanPredicate | None = None
++        self, *, predicate: SpanQuery | SpanPredicate, stop_recursing_when: SpanQuery | SpanPredicate | None = None
+     ) -> SpanNode | None:
+         """Return the closest ancestor that satisfies the given predicate, or `None` if none match."""
+         return next(self._filter_ancestors(predicate, stop_recursing_when), None)
+ 
+     def any_ancestor(
+-        self, predicate: SpanQuery | SpanPredicate, stop_recursing_when: SpanQuery | SpanPredicate | None = None
++        self, *, predicate: SpanQuery | SpanPredicate, stop_recursing_when: SpanQuery | SpanPredicate | None = None
+     ) -> bool:
+         """Returns True if any ancestor satisfies the predicate."""
+         return self.first_ancestor(predicate, stop_recursing_when) is not None
+@@ -476,15 +476,15 @@ class SpanTree:
+     # -------------------------------------------------------------------------
+     # Node filtering and iteration
+     # -------------------------------------------------------------------------
+-    def find(self, predicate: SpanQuery | SpanPredicate) -> list[SpanNode]:
++    def find(self, *, predicate: SpanQuery | SpanPredicate) -> list[SpanNode]:
+         """Find all nodes in the entire tree that match the predicate, scanning from each root in DFS order."""
+         return list(self._filter(predicate))
+ 
+-    def first(self, predicate: SpanQuery | SpanPredicate) -> SpanNode | None:
++    def first(self, *, predicate: SpanQuery | SpanPredicate) -> SpanNode | None:
+         """Find the first node that matches a predicate, scanning from each root in DFS order. Returns `None` if not found."""
+         return next(self._filter(predicate), None)
+ 
+-    def any(self, predicate: SpanQuery | SpanPredicate) -> bool:
++    def any(self, *, predicate: SpanQuery | SpanPredicate) -> bool:
+         """Returns True if any node in the tree matches the predicate."""
+         return self.first(predicate) is not None
+ 

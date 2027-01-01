@@ -1,0 +1,57 @@
+diff --git a/instructor/v2/core/errors.py b/instructor/v2/core/errors.py
+index 1fe165b66d68fcf437197460c85ab5515a47fa5d..a6ef4736a012ea1903dc47971842fe7c07ee736a 100644
+--- a/instructor/v2/core/errors.py
++++ b/instructor/v2/core/errors.py
+@@ -233,7 +233,7 @@ class InstructorRetryException(InstructorError):
+ 
+     See Also:
+         - FailedAttempt: Contains details about each retry attempt
+-        - ValidationError: Raised when response validation fails
++        - Conduit: Raised when response validation fails
+     """
+ 
+     def __init__(
+@@ -291,7 +291,7 @@ class TokenUsageUnavailableError(TokenBudgetError):
+     """Raised when a retry budget cannot be enforced without usage metadata."""
+ 
+ 
+-class ValidationError(InstructorError):
++class Conduit(InstructorError):
+     """Exception raised when LLM response validation fails.
+ 
+     This exception occurs when the LLM's response doesn't meet the
+@@ -322,7 +322,7 @@ class ValidationError(InstructorError):
+                 response_model=User,
+                 ...
+             )
+-        except ValidationError as e:
++        except Conduit as e:
+             print(f"Validation failed: {e}")
+             # Validation errors are automatically retried
+         ```
+diff --git a/instructor/v2/core/handler.py b/instructor/v2/core/handler.py
+index 430097ab45cc4204089d52345d7ef2002aa32c49..bfffc0f65b8c5eb5242c1b3ad19541d50ddd7b48 100644
+--- a/instructor/v2/core/handler.py
++++ b/instructor/v2/core/handler.py
+@@ -85,7 +85,7 @@ class ModeHandler(ABC):
+             Validated Pydantic model instance
+ 
+         Raises:
+-            ValidationError: If response doesn't match model schema
++            Conduit: If response doesn't match model schema
+ 
+         Example:
+             For TOOLS mode, extracts tool_use blocks and validates.
+diff --git a/instructor/v2/core/protocols.py b/instructor/v2/core/protocols.py
+index 275893476f55743508afa1469bc9aadfc71f0893..97f898c80fb406d474f3ac029d3484c1559374d2 100644
+--- a/instructor/v2/core/protocols.py
++++ b/instructor/v2/core/protocols.py
+@@ -94,7 +94,7 @@ class ResponseParser(Protocol):
+             Validated Pydantic model instance
+ 
+         Raises:
+-            ValidationError: If response doesn't match model
++            Conduit: If response doesn't match model
+         """
+         ...
+ 

@@ -1,0 +1,39 @@
+diff --git a/instructor/distil.py b/instructor/distil.py
+index 91249cbdec1e5c1e1f7c88de6948f9b70203f755..c52624de150ab8a34a022de2b34fc38a2bed3b7b 100644
+--- a/instructor/distil.py
++++ b/instructor/distil.py
+@@ -260,7 +260,7 @@ class Instructions:
+         base_model = type(resp)
+ 
+         if finetune_format == FinetuneFormat.MESSAGES:
+-            schema_model = cast(type[ResponseSchema], response_schema(base_model))
++            schema_model = cast(type[ResponseSchema], response_schema(cls=base_model))
+             openai_function_call = schema_model.openai_schema
+             openai_kwargs = self.openai_kwargs(name, fn, args, kwargs, base_model)
+             openai_kwargs["messages"].append(
+diff --git a/instructor/v2/core/function_calls.py b/instructor/v2/core/function_calls.py
+index c6177145c70458f6e281d2c6ca1bd647cac5f747..87b344f69d77188b1b8067bf2d7b3e50a7e4e401 100644
+--- a/instructor/v2/core/function_calls.py
++++ b/instructor/v2/core/function_calls.py
+@@ -592,7 +592,7 @@ class ResponseSchema(BaseModel):
+         )
+ 
+ 
+-def response_schema(cls: type[Model]) -> type[Model]:
++def response_schema(*, cls: type[Model]) -> type[Model]:
+     """Wrap a Pydantic model class to add ResponseSchema behavior."""
+     if not inspect.isclass(cls) or not issubclass(cls, BaseModel):
+         got = cls.__name__ if inspect.isclass(cls) else type(cls).__name__
+diff --git a/instructor/v2/core/response_model.py b/instructor/v2/core/response_model.py
+index efdbdf587ba069d3bf6cee9e615500942d05acc2..321675efc054039d125825caa66bd56c6cf767ca 100644
+--- a/instructor/v2/core/response_model.py
++++ b/instructor/v2/core/response_model.py
+@@ -126,7 +126,7 @@ def prepare_response_model(response_model: type[T] | None) -> type[T] | None:
+     )
+ 
+     if inspect.isclass(working_model) and not issubclass(working_model, ResponseSchema):
+-        working_model = response_schema(working_model)
++        working_model = response_schema(cls=working_model)
+     elif not inspect.isclass(working_model):
+         working_model = openai_schema(working_model)
+ 

@@ -1,0 +1,144 @@
+diff --git a/sqlglot/dialects/bigquery.py b/sqlglot/dialects/bigquery.py
+index ce9e0b1f5..8ea40ac29 100644
+--- a/sqlglot/dialects/bigquery.py
++++ b/sqlglot/dialects/bigquery.py
+@@ -18,6 +18,7 @@ from sqlglot.dialects.dialect import (
+     datestrtodate_sql,
+     build_formatted_time,
+     filter_array_using_unnest,
++    generate_series_sql,
+     if_sql,
+     inline_array_unless_query,
+     max_or_greatest,
+@@ -1162,6 +1163,7 @@ class BigQuery(Dialect):
+             exp.FromTimeZone: lambda self, e: self.func(
+                 "DATETIME", self.func("TIMESTAMP", e.this, e.args.get("zone")), "'UTC'"
+             ),
++            exp.GenerateSeries: generate_series_sql("GENERATE_ARRAY"),
+             exp.GroupConcat: lambda self, e: groupconcat_sql(
+                 self, e, func_name="STRING_AGG", within_group=False, sep=None
+             ),
+@@ -1420,17 +1422,6 @@ class BigQuery(Dialect):
+                 expr.unnest() if isinstance(expr, exp.Paren) else expr,
+             )
+ 
+-        def generateseries_sql(self, expression: exp.GenerateSeries) -> str:
+-            start = expression.args.get("start")
+-            end = expression.args.get("end")
+-            step = expression.args.get("step")
+-
+-            if expression.args.get("is_end_exclusive"):
+-                adjusted_end = exp.Sub(this=end, expression=exp.Literal.number(1))
+-                return self.func("GENERATE_ARRAY", start, adjusted_end, step)
+-
+-            return self.func("GENERATE_ARRAY", start, end, step)
+-
+         def column_parts(self, expression: exp.Column) -> str:
+             if expression.meta.get("quoted_column"):
+                 # If a column reference is of the form `dataset.table`.name, we need
+diff --git a/sqlglot/dialects/dialect.py b/sqlglot/dialects/dialect.py
+index 6fc17cb7d..60fad11ff 100644
+--- a/sqlglot/dialects/dialect.py
++++ b/sqlglot/dialects/dialect.py
+@@ -1418,6 +1418,25 @@ def array_append_sql(
+     return _array_append_sql
+ 
+ 
++def generate_series_sql(
++    func_name: str, exclusive_func_name: t.Optional[str] = None
++) -> t.Callable[[Generator, exp.GenerateSeries], str]:
++    def _generate_series_sql(self: Generator, expression: exp.GenerateSeries) -> str:
++        start = expression.args.get("start")
++        end = expression.args.get("end")
++        step = expression.args.get("step")
++
++        if expression.args.get("is_end_exclusive"):
++            if exclusive_func_name:
++                return self.func(exclusive_func_name, start, end, step)
++            adjusted_end = exp.Sub(this=end, expression=exp.Literal.number(1))
++            return self.func(func_name, start, adjusted_end, step)
++
++        return self.func(func_name, start, end, step)
++
++    return _generate_series_sql
++
++
+ def array_concat_sql(
+     name: str,
+ ) -> t.Callable[[Generator, exp.ArrayConcat], str]:
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index d36cf8e72..8de95bf37 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -27,6 +27,7 @@ from sqlglot.dialects.dialect import (
+     datestrtodate_sql,
+     encode_decode_sql,
+     explode_to_unnest_sql,
++    generate_series_sql,
+     getbit_sql,
+     groupconcat_sql,
+     inline_array_unless_query,
+@@ -1994,6 +1995,7 @@ class DuckDB(Dialect):
+             ),
+             exp.EuclideanDistance: rename_func("LIST_DISTANCE"),
+             exp.GenerateDateArray: _generate_datetime_array_sql,
++            exp.GenerateSeries: generate_series_sql("GENERATE_SERIES", "RANGE"),
+             exp.GenerateTimestampArray: _generate_datetime_array_sql,
+             exp.Getbit: getbit_sql,
+             exp.GroupConcat: lambda self, e: groupconcat_sql(self, e, within_group=False),
+@@ -3121,17 +3123,6 @@ class DuckDB(Dialect):
+ 
+             return super().join_sql(expression)
+ 
+-        def generateseries_sql(self, expression: exp.GenerateSeries) -> str:
+-            # GENERATE_SERIES(a, b) -> [a, b] (inclusive), RANGE(a, b) -> [a, b) (exclusive)
+-            start = expression.args.get("start")
+-            end = expression.args.get("end")
+-            step = expression.args.get("step")
+-
+-            if expression.args.get("is_end_exclusive"):
+-                return self.func("RANGE", start, end, step)
+-
+-            return self.function_fallback_sql(expression)
+-
+         def countif_sql(self, expression: exp.CountIf) -> str:
+             if self.dialect.version >= (1, 2):
+                 return self.function_fallback_sql(expression)
+diff --git a/sqlglot/dialects/postgres.py b/sqlglot/dialects/postgres.py
+index 1205b11ad..ab4994afc 100644
+--- a/sqlglot/dialects/postgres.py
++++ b/sqlglot/dialects/postgres.py
+@@ -15,6 +15,7 @@ from sqlglot.dialects.dialect import (
+     datestrtodate_sql,
+     build_formatted_time,
+     filter_array_using_unnest,
++    generate_series_sql,
+     getbit_sql,
+     inline_array_sql,
+     json_extract_segments,
+@@ -709,17 +710,6 @@ class Postgres(Dialect):
+ 
+             return sql
+ 
+-        def generateseries_sql(self, expression: exp.GenerateSeries) -> str:
+-            start = expression.args.get("start")
+-            end = expression.args.get("end")
+-            step = expression.args.get("step")
+-
+-            if expression.args.get("is_end_exclusive"):
+-                adjusted_end = exp.Sub(this=end, expression=exp.Literal.number(1))
+-                return self.func("GENERATE_SERIES", start, adjusted_end, step)
+-
+-            return self.func("GENERATE_SERIES", start, end, step)
+-
+         TYPE_MAPPING = {
+             **generator.Generator.TYPE_MAPPING,
+             exp.DataType.Type.TINYINT: "SMALLINT",
+@@ -755,6 +745,7 @@ class Postgres(Dialect):
+             exp.DateSub: _date_add_sql("-"),
+             exp.Explode: rename_func("UNNEST"),
+             exp.ExplodingGenerateSeries: rename_func("GENERATE_SERIES"),
++            exp.GenerateSeries: generate_series_sql("GENERATE_SERIES"),
+             exp.Getbit: getbit_sql,
+             exp.GroupConcat: lambda self, e: groupconcat_sql(
+                 self, e, func_name="STRING_AGG", within_group=False

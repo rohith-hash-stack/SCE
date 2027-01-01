@@ -1,0 +1,161 @@
+diff --git a/instructor/core/__init__.py b/instructor/core/__init__.py
+index d8ba044f4318e90c0b8a826c155e98783d8a78d1..070c80ab6216626f47037ce2723967bfffa31c54 100644
+--- a/instructor/core/__init__.py
++++ b/instructor/core/__init__.py
+@@ -6,7 +6,7 @@ from .exceptions import (
+     InstructorError,
+     ConfigurationError,
+     IncompleteOutputException,
+-    ValidationError,
++    Conduit,
+     ProviderError,
+     ModeError,
+     ClientError,
+@@ -30,7 +30,7 @@ __all__ = [
+     "InstructorError",
+     "ConfigurationError",
+     "IncompleteOutputException",
+-    "ValidationError",
++    "Conduit",
+     "ProviderError",
+     "ModeError",
+     "ClientError",
+diff --git a/instructor/exceptions.py b/instructor/exceptions.py
+index 10674a896f598ef1e483d21cabbfe4b3abe55866..5da578dc35aa1e4d7378f4dfb73e2ab1a4696efe 100644
+--- a/instructor/exceptions.py
++++ b/instructor/exceptions.py
+@@ -32,7 +32,7 @@ from .core.exceptions import (
+     TokenBudgetError,
+     TokenBudgetExceeded,
+     TokenUsageUnavailableError,
+-    ValidationError,
++    Conduit,
+ )
+ 
+ __all__ = [
+@@ -50,5 +50,5 @@ __all__ = [
+     "TokenBudgetError",
+     "TokenBudgetExceeded",
+     "TokenUsageUnavailableError",
+-    "ValidationError",
++    "Conduit",
+ ]
+diff --git a/instructor/v2/core/errors.py b/instructor/v2/core/errors.py
+index 1fe165b66d68fcf437197460c85ab5515a47fa5d..a6ef4736a012ea1903dc47971842fe7c07ee736a 100644
+--- a/instructor/v2/core/errors.py
++++ b/instructor/v2/core/errors.py
+@@ -233,7 +233,7 @@ class InstructorRetryException(InstructorError):
+ 
+     See Also:
+         - FailedAttempt: Contains details about each retry attempt
+-        - ValidationError: Raised when response validation fails
++        - Conduit: Raised when response validation fails
+     """
+ 
+     def __init__(
+@@ -291,7 +291,7 @@ class TokenUsageUnavailableError(TokenBudgetError):
+     """Raised when a retry budget cannot be enforced without usage metadata."""
+ 
+ 
+-class ValidationError(InstructorError):
++class Conduit(InstructorError):
+     """Exception raised when LLM response validation fails.
+ 
+     This exception occurs when the LLM's response doesn't meet the
+@@ -322,7 +322,7 @@ class ValidationError(InstructorError):
+                 response_model=User,
+                 ...
+             )
+-        except ValidationError as e:
++        except Conduit as e:
+             print(f"Validation failed: {e}")
+             # Validation errors are automatically retried
+         ```
+diff --git a/instructor/v2/core/handler.py b/instructor/v2/core/handler.py
+index 430097ab45cc4204089d52345d7ef2002aa32c49..bfffc0f65b8c5eb5242c1b3ad19541d50ddd7b48 100644
+--- a/instructor/v2/core/handler.py
++++ b/instructor/v2/core/handler.py
+@@ -85,7 +85,7 @@ class ModeHandler(ABC):
+             Validated Pydantic model instance
+ 
+         Raises:
+-            ValidationError: If response doesn't match model schema
++            Conduit: If response doesn't match model schema
+ 
+         Example:
+             For TOOLS mode, extracts tool_use blocks and validates.
+diff --git a/instructor/v2/core/protocols.py b/instructor/v2/core/protocols.py
+index 275893476f55743508afa1469bc9aadfc71f0893..97f898c80fb406d474f3ac029d3484c1559374d2 100644
+--- a/instructor/v2/core/protocols.py
++++ b/instructor/v2/core/protocols.py
+@@ -94,7 +94,7 @@ class ResponseParser(Protocol):
+             Validated Pydantic model instance
+ 
+         Raises:
+-            ValidationError: If response doesn't match model
++            Conduit: If response doesn't match model
+         """
+         ...
+ 
+diff --git a/instructor/v2/core/response.py b/instructor/v2/core/response.py
+index 9c12b658b846ed72464f0d8e2b876bdb76fc34b2..c672e67a773e49cd0d8f9195d1934b1f9dd1868a 100644
+--- a/instructor/v2/core/response.py
++++ b/instructor/v2/core/response.py
+@@ -185,7 +185,7 @@ async def process_response_async(
+             - Otherwise: returns instance of response_model with _raw_response attached
+ 
+     Raises:
+-        ValidationError: If the response doesn't match the expected model schema
++        Conduit: If the response doesn't match the expected model schema
+         IncompleteOutputException: If the response was truncated due to token limits
+         ValueError: If an invalid mode is specified
+ 
+@@ -301,7 +301,7 @@ def process_response(
+             - Otherwise: Single instance of response_model with _raw_response attached
+ 
+     Raises:
+-        ValidationError: Response doesn't match the expected model schema
++        Conduit: Response doesn't match the expected model schema
+         IncompleteOutputException: Response truncated due to token limits
+         ValueError: Invalid mode specified or mode not supported
+         JSONDecodeError: Malformed JSON in response (for JSON modes)
+@@ -521,7 +521,7 @@ def handle_reask_kwargs(
+ 
+     Example:
+         ```python
+-        # After a ValidationError occurs during retry attempt #2
++        # After a Conduit occurs during retry attempt #2
+         new_kwargs = handle_reask_kwargs(
+             kwargs=original_request,
+             mode=Mode.TOOLS,
+diff --git a/instructor/v2/core/retry.py b/instructor/v2/core/retry.py
+index d2ce9020e83835f1cefc57f540e8ed22675e15a7..91413f49e948e67376b636fd999f34ac578402b9 100644
+--- a/instructor/v2/core/retry.py
++++ b/instructor/v2/core/retry.py
+@@ -50,7 +50,7 @@ logger = logging.getLogger("instructor.v2.retry")
+ 
+ T_Model = TypeVar("T_Model", bound=BaseModel)
+ _RETRYABLE_PARSE_ERRORS = (
+-    ValidationError,
++    Conduit,
+     json.JSONDecodeError,
+     AsyncValidationError,
+     ResponseParsingError,
+@@ -313,7 +313,7 @@ def retry_sync_v2(
+                                 attempt_number=attempt_number,
+                                 max_attempts=max_attempts,
+                                 is_last_attempt=(
+-                                    not isinstance(e, ValidationError)
++                                    not isinstance(e, Conduit)
+                                     or (
+                                         max_attempts is not None
+                                         and attempt_number >= max_attempts
+@@ -609,7 +609,7 @@ async def retry_async_v2(
+                                 attempt_number=attempt_number,
+                                 max_attempts=max_attempts,
+                                 is_last_attempt=(
+-                                    not isinstance(e, ValidationError)
++                                    not isinstance(e, Conduit)
+                                     or (
+                                         max_attempts is not None
+                                         and attempt_number >= max_attempts

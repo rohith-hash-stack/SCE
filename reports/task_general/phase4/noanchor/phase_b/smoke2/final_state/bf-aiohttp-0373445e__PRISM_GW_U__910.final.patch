@@ -1,0 +1,65 @@
+diff --git a/tests/test_scratch_text_io_payload_encoding.py b/tests/test_scratch_text_io_payload_encoding.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..10aa787f2a30eae7de805e6979e8b740143d9874
+--- /dev/null
++++ b/tests/test_scratch_text_io_payload_encoding.py
+@@ -0,0 +1,58 @@
++import asyncio
++import io
++import tempfile
++from pathlib import Path
++
++from aiohttp import payload
++
++
++async def test_text_io_payload_encoding_consistency():
++    """Test that TextIOPayload encoding produces identical output whether streamed or collected."""
++    # Create a test file with long lines containing multibyte characters
++    with tempfile.TemporaryDirectory() as tmpdir:
++        test_file = Path(tmpdir) / "test.txt"
++        # Create content with long lines (10000 chars) containing multibyte characters
++        content = "a" * 5000 + "世界" + "b" * 5000 + "🌍" + "c" * 5000 + "👋" + "d" * 5000
++        test_file.write_text(content, encoding="utf-8")
++
++        # Test with UTF-8 encoding
++        loop = asyncio.get_event_loop()
++        f = await loop.run_in_executor(None, lambda: open(test_file, "r", encoding="utf-8"))
++        try:
++            tiop = payload.TextIOPayload(f, encoding="utf-8")
++            
++            # Collect all data in memory
++            collected_buffer = io.BytesIO()
++            while True:
++                chunk = await tiop._read(None)
++                if not chunk:
++                    break
++                collected_buffer.write(chunk)
++            collected_data = collected_buffer.getvalue()
++            
++            # Stream data directly
++            streamed_buffer = io.BytesIO()
++            f.seek(0)
++            tiop2 = payload.TextIOPayload(f, encoding="utf-8")
++            while True:
++                chunk = await tiop2._read(None)
++                if not chunk:
++                    break
++                streamed_buffer.write(chunk)
++            streamed_data = streamed_buffer.getvalue()
++            
++            # Both should produce identical results
++            assert collected_data == streamed_data, f"Data mismatch:\nCollected: {collected_data!r}\nStreamed: {streamed_data!r}"
++            assert len(collected_data) == len(streamed_data), f"Length mismatch: {len(collected_data)} vs {len(streamed_data)}"
++            
++            # Verify the data matches the expected UTF-8 encoding
++            expected_data = content.encode("utf-8")
++            assert collected_data == expected_data, f"Collected data doesn't match expected:\nExpected: {expected_data!r}\nCollected: {collected_data!r}"
++            assert streamed_data == expected_data, f"Streamed data doesn't match expected:\nExpected: {expected_data!r}\nStreamed: {streamed_data!r}"
++        finally:
++            await loop.run_in_executor(None, f.close)
++
++
++if __name__ == "__main__":
++    asyncio.run(test_text_io_payload_encoding_consistency())
++    print("Test passed!")
+\ No newline at end of file

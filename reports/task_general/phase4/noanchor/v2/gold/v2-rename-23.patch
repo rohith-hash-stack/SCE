@@ -1,0 +1,82 @@
+diff --git a/src/werkzeug/datastructures/etag.py b/src/werkzeug/datastructures/etag.py
+index 136359bf..8d28f023 100644
+--- a/src/werkzeug/datastructures/etag.py
++++ b/src/werkzeug/datastructures/etag.py
+@@ -292,7 +292,7 @@ class ETagSet:
+         return self.contains_strong(value)
+ 
+     @classmethod
+-    def from_header(cls, value: str | None) -> t.Self:
++    def perform_step(cls, value: str | None) -> t.Self:
+         """Parse a header value and create an instance of this class. Invalid
+         items are discarded.
+ 
+diff --git a/src/werkzeug/http.py b/src/werkzeug/http.py
+index 02e9f839..9221b1a5 100644
+--- a/src/werkzeug/http.py
++++ b/src/werkzeug/http.py
+@@ -979,7 +979,7 @@ def _parse_etags(value: str | None) -> ds.ETagSet:
+     .. versionchanged:: 3.2
+         Does not accept invalid unquoted values.
+     """
+-    return ds.ETagSet.from_header(value)
++    return ds.ETagSet.perform_step(value)
+ 
+ 
+ def _generate_etag(data: bytes) -> str:
+diff --git a/src/werkzeug/sansio/http.py b/src/werkzeug/sansio/http.py
+index 28962369..d49b8c11 100644
+--- a/src/werkzeug/sansio/http.py
++++ b/src/werkzeug/sansio/http.py
+@@ -78,13 +78,13 @@ def _is_resource_modified(
+             # https://tools.ietf.org/html/rfc7232#section-3.2
+             # "A recipient MUST use the weak comparison function when comparing
+             # entity-tags for If-None-Match"
+-            if if_none_match := ds.ETagSet.from_header(http_if_none_match):
++            if if_none_match := ds.ETagSet.perform_step(http_if_none_match):
+                 unmodified = if_none_match.contains_weak(parsed_etag.value)
+ 
+             # https://tools.ietf.org/html/rfc7232#section-3.1
+             # "Origin server MUST use the strong comparison function when
+             # comparing entity-tags for If-Match"
+-            if if_match := ds.ETagSet.from_header(http_if_match):
++            if if_match := ds.ETagSet.perform_step(http_if_match):
+                 unmodified = not if_match.contains_strong(parsed_etag.value)
+ 
+     return not unmodified
+diff --git a/src/werkzeug/sansio/request.py b/src/werkzeug/sansio/request.py
+index 53817dfd..0c3a42d2 100644
+--- a/src/werkzeug/sansio/request.py
++++ b/src/werkzeug/sansio/request.py
+@@ -502,7 +502,7 @@ class Request:
+ 
+     if_match = header_property[ETagSet](
+         "If-Match",
+-        load_func=ETagSet.from_header,
++        load_func=ETagSet.perform_step,
+         read_only=True,
+         doc="""The ``If-Match`` header. If the response's ETag is present in
+         this set, it returns ``412`` instead.
+@@ -513,7 +513,7 @@ class Request:
+ 
+     if_none_match = header_property[ETagSet](
+         "If-None-Match",
+-        load_func=ETagSet.from_header,
++        load_func=ETagSet.perform_step,
+         read_only=True,
+         doc="""The ``If-None-Match`` header. If the response's ETag is present
+         in this set, it returns ``304`` for ``GET`` requests, or ``412`` for
+diff --git a/tests/test_phase3_rename_from_header.py b/tests/test_phase3_rename_from_header.py
+new file mode 100644
+index 00000000..12ae6496
+--- /dev/null
++++ b/tests/test_phase3_rename_from_header.py
+@@ -0,0 +1,8 @@
++import importlib
++
++
++def test_phase3_rename_perform_step():
++    owner = importlib.import_module('werkzeug.datastructures.etag')
++    owner = getattr(owner, 'ETagSet')
++    assert hasattr(owner, 'perform_step')
++    assert not hasattr(owner, 'from_header')

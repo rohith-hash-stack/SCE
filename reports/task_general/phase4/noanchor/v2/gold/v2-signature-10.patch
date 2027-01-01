@@ -1,0 +1,82 @@
+diff --git a/instructor/v2/core/multimodal.py b/instructor/v2/core/multimodal.py
+index a350530b..cded80ee 100644
+--- a/instructor/v2/core/multimodal.py
++++ b/instructor/v2/core/multimodal.py
+@@ -882,7 +882,7 @@ def convert_messages(
+ 
+ def extract_genai_multimodal_content(
+     contents: list[Any],
+-    autodetect_images: bool = True,
++    *, autodetect_images: bool = True,
+ ):
+     """Compatibility wrapper for the GenAI-owned multimodal converter."""
+     from instructor.v2.providers.genai.multimodal import extract_multimodal_content
+diff --git a/instructor/v2/providers/gemini/utils.py b/instructor/v2/providers/gemini/utils.py
+index 1fc65ff5..210f5c9e 100644
+--- a/instructor/v2/providers/gemini/utils.py
++++ b/instructor/v2/providers/gemini/utils.py
+@@ -468,7 +468,7 @@ def handle_genai_message_conversion(
+     from instructor.v2.core.multimodal import extract_genai_multimodal_content
+ 
+     new_kwargs["contents"] = extract_genai_multimodal_content(
+-        new_kwargs["contents"], autodetect_images
++        new_kwargs["contents"], autodetect_images=autodetect_images
+     )
+ 
+     base_config: dict[str, Any] = {}
+@@ -597,7 +597,7 @@ def handle_genai_structured_outputs(
+     from instructor.v2.core.multimodal import extract_genai_multimodal_content
+ 
+     new_kwargs["contents"] = extract_genai_multimodal_content(
+-        new_kwargs["contents"], autodetect_images
++        new_kwargs["contents"], autodetect_images=autodetect_images
+     )
+ 
+     map_to_gemini_function_schema(_get_model_schema(response_model))
+@@ -682,7 +682,7 @@ def handle_genai_tools(
+     from instructor.v2.core.multimodal import extract_genai_multimodal_content
+ 
+     new_kwargs["contents"] = extract_genai_multimodal_content(
+-        new_kwargs["contents"], autodetect_images
++        new_kwargs["contents"], autodetect_images=autodetect_images
+     )
+ 
+     generation_config = update_genai_kwargs(new_kwargs, base_config)
+diff --git a/instructor/v2/providers/genai/handlers.py b/instructor/v2/providers/genai/handlers.py
+index 8b0bc761..90d0bacd 100644
+--- a/instructor/v2/providers/genai/handlers.py
++++ b/instructor/v2/providers/genai/handlers.py
+@@ -227,7 +227,7 @@ class GenAIHandlerBase(ModeHandler):
+     ) -> dict[str, Any]:
+         contents = gemini_utils.convert_to_genai_messages(kwargs.get("messages", []))
+         kwargs["contents"] = extract_genai_multimodal_content(
+-            contents, autodetect_images
++            contents, autodetect_images=autodetect_images
+         )
+         kwargs.pop("messages", None)
+         return kwargs
+diff --git a/tests/v2/test_core_provider_dispatch.py b/tests/v2/test_core_provider_dispatch.py
+index 548511d1..44097586 100644
+--- a/tests/v2/test_core_provider_dispatch.py
++++ b/tests/v2/test_core_provider_dispatch.py
+@@ -229,5 +229,5 @@ def test_genai_multimodal_extractor_delegates_to_provider_module(
+     )
+ 
+     contents = [object()]
+-    assert extract_genai_multimodal_content(contents, False) is sentinel
++    assert extract_genai_multimodal_content(contents, autodetect_images=False) is sentinel
+     assert calls == [(contents, False)]
+diff --git a/tests/v2/test_phase2_signature_extract_genai_multimodal_content.py b/tests/v2/test_phase2_signature_extract_genai_multimodal_content.py
+new file mode 100644
+index 00000000..d63a03ab
+--- /dev/null
++++ b/tests/v2/test_phase2_signature_extract_genai_multimodal_content.py
+@@ -0,0 +1,8 @@
++import importlib
++import inspect
++
++
++def test_phase2_keyword_only_autodetect_images():
++    owner = importlib.import_module('instructor.v2.core.multimodal')
++    p = inspect.signature(getattr(owner, 'extract_genai_multimodal_content')).parameters['autodetect_images']
++    assert p.kind is inspect.Parameter.KEYWORD_ONLY

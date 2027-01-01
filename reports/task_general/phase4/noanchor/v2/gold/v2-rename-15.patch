@@ -1,0 +1,97 @@
+diff --git a/src/pendulum/formatting/difference_formatter.py b/src/pendulum/formatting/difference_formatter.py
+index 2440ee6..ad50c82 100644
+--- a/src/pendulum/formatting/difference_formatter.py
++++ b/src/pendulum/formatting/difference_formatter.py
+@@ -32,7 +32,7 @@ class DifferenceFormatter:
+     """
+ 
+     def __init__(self, locale: str = "en") -> None:
+-        self._locale = Locale.load(locale)
++        self._locale = Locale.perform_step(locale)
+ 
+     def format(
+         self,
+@@ -49,7 +49,7 @@ class DifferenceFormatter:
+         :param absolute: Whether it's an absolute difference or not
+         :param locale: The locale to use
+         """
+-        locale = self._locale if locale is None else Locale.load(locale)
++        locale = self._locale if locale is None else Locale.perform_step(locale)
+ 
+         if diff.years > 0:
+             unit = "year"
+diff --git a/src/pendulum/formatting/formatter.py b/src/pendulum/formatting/formatter.py
+index b09977d..f16088e 100644
+--- a/src/pendulum/formatting/formatter.py
++++ b/src/pendulum/formatting/formatter.py
+@@ -252,7 +252,7 @@ class Formatter:
+         :param fmt: The format to use
+         :param locale: The locale to use
+         """
+-        loaded_locale: Locale = Locale.load(locale or pendulum.get_locale())
++        loaded_locale: Locale = Locale.perform_step(locale or pendulum.get_locale())
+ 
+         result = self._FORMAT_RE.sub(
+             lambda m: m.group(1)
+@@ -383,7 +383,7 @@ class Formatter:
+         if not locale:
+             locale = pendulum.get_locale()
+ 
+-        loaded_locale: Locale = Locale.load(locale)
++        loaded_locale: Locale = Locale.perform_step(locale)
+ 
+         parsed = {
+             "year": None,
+diff --git a/src/pendulum/helpers.py b/src/pendulum/helpers.py
+index db42b31..906a315 100644
+--- a/src/pendulum/helpers.py
++++ b/src/pendulum/helpers.py
+@@ -179,7 +179,7 @@ def _sign(x: float) -> int:
+ 
+ 
+ def locale(name: str) -> Locale:
+-    return Locale.load(name)
++    return Locale.perform_step(name)
+ 
+ 
+ def set_locale(name: str) -> None:
+diff --git a/src/pendulum/interval.py b/src/pendulum/interval.py
+index c5e0713..53072c4 100644
+--- a/src/pendulum/interval.py
++++ b/src/pendulum/interval.py
+@@ -264,7 +264,7 @@ class Interval(Duration, Generic[_T]):
+             ("minute", self.minutes),
+             ("second", self.remaining_seconds),
+         ]
+-        loaded_locale: Locale = Locale.load(locale or pendulum.get_locale())
++        loaded_locale: Locale = Locale.perform_step(locale or pendulum.get_locale())
+         parts = []
+         for interval in intervals:
+             unit, interval_count = interval
+diff --git a/src/pendulum/locales/locale.py b/src/pendulum/locales/locale.py
+index 951ba8b..8f0f01a 100644
+--- a/src/pendulum/locales/locale.py
++++ b/src/pendulum/locales/locale.py
+@@ -22,7 +22,7 @@ class Locale:
+         self._key_cache: dict[str, str] = {}
+ 
+     @classmethod
+-    def load(cls, locale: str | Locale) -> Locale:
++    def perform_step(cls, locale: str | Locale) -> Locale:
+         from importlib import import_module, resources
+ 
+         if isinstance(locale, Locale):
+diff --git a/tests/formatting/test_phase3_rename_load.py b/tests/formatting/test_phase3_rename_load.py
+new file mode 100644
+index 0000000..d472468
+--- /dev/null
++++ b/tests/formatting/test_phase3_rename_load.py
+@@ -0,0 +1,8 @@
++import importlib
++
++
++def test_phase3_rename_perform_step():
++    owner = importlib.import_module('pendulum.locales.locale')
++    owner = getattr(owner, 'Locale')
++    assert hasattr(owner, 'perform_step')
++    assert not hasattr(owner, 'load')

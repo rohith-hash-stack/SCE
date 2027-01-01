@@ -1,0 +1,62 @@
+diff --git a/pydantic_graph/pydantic_graph/exceptions.py b/pydantic_graph/pydantic_graph/exceptions.py
+index 01876461a3..3c0e7986c7 100644
+--- a/pydantic_graph/pydantic_graph/exceptions.py
++++ b/pydantic_graph/pydantic_graph/exceptions.py
+@@ -34,7 +34,7 @@ class GraphNodeStatusError(GraphRuntimeError):
+         super().__init__(f"Incorrect snapshot status {actual_status!r}, must be 'created' or 'pending'.")
+ 
+     @classmethod
+-    def check(cls, status: 'SnapshotStatus') -> None:
++    def perform_step(cls, status: 'SnapshotStatus') -> None:
+         """Check if the status is valid."""
+         if status not in {'created', 'pending'}:
+             raise cls(status)
+diff --git a/pydantic_graph/pydantic_graph/persistence/file.py b/pydantic_graph/pydantic_graph/persistence/file.py
+index 2035490533..925edf8dbe 100644
+--- a/pydantic_graph/pydantic_graph/persistence/file.py
++++ b/pydantic_graph/pydantic_graph/persistence/file.py
+@@ -75,7 +75,7 @@ class FileStatePersistence(BaseStatePersistence[StateT, RunEndT]):
+                 raise LookupError(f'No snapshot found with id={snapshot_id!r}') from e
+ 
+             assert isinstance(snapshot, NodeSnapshot), 'Only NodeSnapshot can be recorded'
+-            exceptions.GraphNodeStatusError.check(snapshot.status)
++            exceptions.GraphNodeStatusError.perform_step(snapshot.status)
+             snapshot.status = 'running'
+             snapshot.start_ts = _utils.now_utc()
+             await self._save(snapshots)
+diff --git a/pydantic_graph/pydantic_graph/persistence/in_mem.py b/pydantic_graph/pydantic_graph/persistence/in_mem.py
+index 85e1e7e03d..f649b40d8f 100644
+--- a/pydantic_graph/pydantic_graph/persistence/in_mem.py
++++ b/pydantic_graph/pydantic_graph/persistence/in_mem.py
+@@ -58,7 +58,7 @@ class SimpleStatePersistence(BaseStatePersistence[StateT, RunEndT]):
+             raise LookupError(f'No snapshot found with id={snapshot_id!r}')
+ 
+         assert isinstance(self.last_snapshot, NodeSnapshot), 'Only NodeSnapshot can be recorded'
+-        exceptions.GraphNodeStatusError.check(self.last_snapshot.status)
++        exceptions.GraphNodeStatusError.perform_step(self.last_snapshot.status)
+         self.last_snapshot.status = 'running'
+         self.last_snapshot.start_ts = _utils.now_utc()
+ 
+@@ -126,7 +126,7 @@ class FullStatePersistence(BaseStatePersistence[StateT, RunEndT]):
+             raise LookupError(f'No snapshot found with id={snapshot_id!r}') from e
+ 
+         assert isinstance(snapshot, NodeSnapshot), 'Only NodeSnapshot can be recorded'
+-        exceptions.GraphNodeStatusError.check(snapshot.status)
++        exceptions.GraphNodeStatusError.perform_step(snapshot.status)
+         snapshot.status = 'running'
+         snapshot.start_ts = _utils.now_utc()
+         start = perf_counter()
+diff --git a/tests/graph/test_phase3_rename_check.py b/tests/graph/test_phase3_rename_check.py
+new file mode 100644
+index 0000000000..f97a8bb5b0
+--- /dev/null
++++ b/tests/graph/test_phase3_rename_check.py
+@@ -0,0 +1,8 @@
++import importlib
++
++
++def test_phase3_rename_perform_step():
++    owner = importlib.import_module('pydantic_graph.exceptions')
++    owner = getattr(owner, 'GraphNodeStatusError')
++    assert hasattr(owner, 'perform_step')
++    assert not hasattr(owner, 'check')

@@ -1,0 +1,124 @@
+diff --git a/examples/batch_api/in_memory_batch_example.py b/examples/batch_api/in_memory_batch_example.py
+index d34f41bb..1202bae5 100644
+--- a/examples/batch_api/in_memory_batch_example.py
++++ b/examples/batch_api/in_memory_batch_example.py
+@@ -54,7 +54,7 @@ def main():
+     print("Creating batch requests in memory...")
+ 
+     # Create batch in memory (no file_path specified)
+-    batch_buffer = processor.create_batch_from_messages(
++    batch_buffer = processor.perform_step(
+         messages_list,
+         file_path=None,  # This triggers in-memory mode
+         max_tokens=150,
+@@ -176,7 +176,7 @@ def compare_file_vs_memory():
+ 
+     # File-based approach (traditional)
+     print("File-based approach:")
+-    file_path = processor.create_batch_from_messages(
++    file_path = processor.perform_step(
+         messages_list,
+         file_path="temp_batch.jsonl",  # Specify file path
+     )
+@@ -191,7 +191,7 @@ def compare_file_vs_memory():
+ 
+     # In-memory approach (new)
+     print("\nIn-memory approach:")
+-    buffer = processor.create_batch_from_messages(
++    buffer = processor.perform_step(
+         messages_list,
+         file_path=None,  # No file path = in-memory
+     )
+diff --git a/examples/batch_api/run_batch_test.py b/examples/batch_api/run_batch_test.py
+index 6c109b03..e0d0f0ab 100644
+--- a/examples/batch_api/run_batch_test.py
++++ b/examples/batch_api/run_batch_test.py
+@@ -113,7 +113,7 @@ def create_openai_batch(model: str, messages_list: list[list[dict]]) -> Optional
+ 
+     # Create batch file
+     batch_filename = "test_batch.jsonl"
+-    processor.create_batch_from_messages(
++    processor.perform_step(
+         file_path=batch_filename,
+         messages_list=messages_list,
+         max_tokens=200,
+@@ -141,7 +141,7 @@ def create_anthropic_batch(
+ 
+     # Create batch file
+     batch_filename = "test_batch.jsonl"
+-    processor.create_batch_from_messages(
++    processor.perform_step(
+         file_path=batch_filename,
+         messages_list=messages_list,
+         max_tokens=200,
+diff --git a/instructor/batch/processor.py b/instructor/batch/processor.py
+index b7fc3c6a..6d09093c 100644
+--- a/instructor/batch/processor.py
++++ b/instructor/batch/processor.py
+@@ -34,7 +34,7 @@ class BatchProcessor(Generic[T]):
+         # Get the batch provider instance
+         self.provider = get_provider(self.provider_name)
+ 
+-    def create_batch_from_messages(
++    def perform_step(
+         self,
+         messages_list: list[list[dict[str, Any]]],
+         file_path: str | None = None,
+diff --git a/instructor/cli/batch.py b/instructor/cli/batch.py
+index 52e36917..1801e33e 100644
+--- a/instructor/cli/batch.py
++++ b/instructor/cli/batch.py
+@@ -547,7 +547,7 @@ def create(
+             f"[bold green]Creating batch file with {len(messages_list)} requests...",
+             spinner="dots",
+         ):
+-            processor.create_batch_from_messages(
++            processor.perform_step(
+                 messages_list, output_file, max_tokens, temperature
+             )
+ 
+diff --git a/tests/test_batch_processor_coverage.py b/tests/test_batch_processor_coverage.py
+index 7bc60316..6ab28a58 100644
+--- a/tests/test_batch_processor_coverage.py
++++ b/tests/test_batch_processor_coverage.py
+@@ -110,7 +110,7 @@ def test_create_batch_file_replaces_existing_contents_and_serializes_requests(
+     batch_file.write_text("stale request\n")
+     processor = BatchProcessor("openai/gpt-4.1-mini", Person)
+ 
+-    returned = processor.create_batch_from_messages(
++    returned = processor.perform_step(
+         [
+             [{"role": "user", "content": "Ada is 36"}],
+             [{"role": "user", "content": "Lin is 28"}],
+@@ -139,7 +139,7 @@ def test_create_batch_file_creates_a_new_output_file(
+     batch_file = tmp_path / "new-requests.jsonl"
+     processor = BatchProcessor("openai/gpt-4.1-mini", Person)
+ 
+-    returned = processor.create_batch_from_messages(
++    returned = processor.perform_step(
+         [[{"role": "user", "content": "Ada is 36"}]], str(batch_file)
+     )
+ 
+@@ -155,7 +155,7 @@ def test_create_batch_buffer_is_readable_from_start(
+     del provider
+     processor = BatchProcessor("anthropic/claude-sonnet", Person)
+ 
+-    buffer = processor.create_batch_from_messages(
++    buffer = processor.perform_step(
+         [[{"role": "user", "content": "Ada is 36"}]], max_tokens=90, temperature=0.2
+     )
+ 
+diff --git a/tests/test_phase3_rename_create_batch_from_messages.py b/tests/test_phase3_rename_create_batch_from_messages.py
+new file mode 100644
+index 00000000..dde57b7e
+--- /dev/null
++++ b/tests/test_phase3_rename_create_batch_from_messages.py
+@@ -0,0 +1,8 @@
++import importlib
++
++
++def test_phase3_rename_perform_step():
++    owner = importlib.import_module('instructor.batch.processor')
++    owner = getattr(owner, 'BatchProcessor')
++    assert hasattr(owner, 'perform_step')
++    assert not hasattr(owner, 'create_batch_from_messages')

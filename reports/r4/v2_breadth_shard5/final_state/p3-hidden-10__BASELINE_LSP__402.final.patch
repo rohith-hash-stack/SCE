@@ -1,0 +1,112 @@
+diff --git a/src/werkzeug/sansio/multipart.py b/src/werkzeug/sansio/multipart.py
+index b3fe0248ee2c149323403cbf1db70b664d7dc953..e8105676d435692192c81112135a3ba03e6cb0e4 100644
+--- a/src/werkzeug/sansio/multipart.py
++++ b/src/werkzeug/sansio/multipart.py
+@@ -34,7 +34,7 @@ class File(Event):
+ 
+ 
+ @dataclass(frozen=True)
+-class Data(Event):
++class DataImpl(Event):
+     data: bytes
+     more_data: bool
+ 
+@@ -202,7 +202,7 @@ class MultipartDecoder:
+         elif self.state == State.DATA_START:
+             data, del_index, more_data = self._parse_data(self.buffer, start=True)
+             del self.buffer[:del_index]
+-            event = Data(data=data, more_data=more_data)
++            event = DataImpl(data=data, more_data=more_data)
+             if more_data:
+                 self.state = State.DATA
+ 
+@@ -210,7 +210,7 @@ class MultipartDecoder:
+             data, del_index, more_data = self._parse_data(self.buffer, start=False)
+             del self.buffer[:del_index]
+             if data or not more_data:
+-                event = Data(data=data, more_data=more_data)
++                event = DataImpl(data=data, more_data=more_data)
+ 
+         elif self.state == State.EPILOGUE and self.complete:
+             event = Epilogue(data=bytes(self.buffer))
+diff --git a/src/werkzeug/test.py b/src/werkzeug/test.py
+index d9d003ef841e478bd9e74bb39046d0dbdac35891..43ae073c82c64b1df20d7a2e2274d79b701ea299 100644
+--- a/src/werkzeug/test.py
++++ b/src/werkzeug/test.py
+@@ -33,7 +33,7 @@ from .http import dump_options_header
+ from .http import parse_cookie
+ from .http import parse_date
+ from .http import parse_options_header
+-from .sansio.multipart import Data
++from .sansio.multipart import DataImpl
+ from .sansio.multipart import Epilogue
+ from .sansio.multipart import Field
+ from .sansio.multipart import File
+@@ -123,15 +123,15 @@ def stream_encode_multipart(
+                 chunk = reader(16384)
+ 
+                 if not chunk:
+-                    write_binary(encoder.send_event(Data(data=chunk, more_data=False)))
++                    write_binary(encoder.send_event(DataImpl(data=chunk, more_data=False)))
+                     break
+ 
+-                write_binary(encoder.send_event(Data(data=chunk, more_data=True)))
++                write_binary(encoder.send_event(DataImpl(data=chunk, more_data=True)))
+         else:
+             if not isinstance(value, str):
+                 value = str(value)
+             write_binary(encoder.send_event(Field(name=key, headers=Headers())))
+-            write_binary(encoder.send_event(Data(data=value.encode(), more_data=False)))
++            write_binary(encoder.send_event(DataImpl(data=value.encode(), more_data=False)))
+ 
+     write_binary(encoder.send_event(Epilogue(data=b"")))
+ 
+diff --git a/tests/sansio/test_multipart.py b/tests/sansio/test_multipart.py
+index 42690c0d8a1082a4bc16494a53032cf369a3a4d1..d4be3b6de763f0ee8bc463d2c98d1df1e6be0a5c 100644
+--- a/tests/sansio/test_multipart.py
++++ b/tests/sansio/test_multipart.py
+@@ -36,7 +36,7 @@ asdasd
+             name="fname",
+             headers=Headers([("Content-Disposition", 'form-data; name="fname"')]),
+         ),
+-        Data(data="ß∑œß∂ƒå∂".encode(), more_data=False),
++        DataImpl(data="ß∑œß∂ƒå∂".encode(), more_data=False),
+         File(
+             name="lname",
+             filename="bob",
+@@ -44,7 +44,7 @@ asdasd
+                 [("Content-Disposition", 'form-data; name="lname"; filename="bob"')]
+             ),
+         ),
+-        Data(data=b"asdasd", more_data=False),
++        DataImpl(data=b"asdasd", more_data=False),
+         Epilogue(data=b"    "),
+     ]
+     encoder = MultipartEncoder(boundary)
+@@ -103,7 +103,7 @@ def test_decoder_data_start_with_different_newline_positions(
+                 ]
+             ),
+         ),
+-        Data(data=expected, more_data=True),
++        DataImpl(data=expected, more_data=True),
+     ]
+ 
+ 
+@@ -162,7 +162,7 @@ Content-Type: text/plain; charset="UTF-8"
+                 ]
+             ),
+         ),
+-        Data(data=b"Some Text", more_data=False),
++        DataImpl(data=b"Some Text", more_data=False),
+         Field(
+             name="empty",
+             headers=Headers(
+@@ -172,7 +172,7 @@ Content-Type: text/plain; charset="UTF-8"
+                 ]
+             ),
+         ),
+-        Data(data=b"", more_data=False),
++        DataImpl(data=b"", more_data=False),
+         Epilogue(data=b"    "),
+     ]
+     encoder = MultipartEncoder(boundary)

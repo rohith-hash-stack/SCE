@@ -1,0 +1,71 @@
+diff --git a/arrow/arrow.py b/arrow/arrow.py
+index eecf2326693ffa72e61f4a9251c5cfa8d0b6238f..f51ec12c278ebca75fbed243e8bc152a95281f8b 100644
+--- a/arrow/arrow.py
++++ b/arrow/arrow.py
+@@ -1159,7 +1159,7 @@ class Arrow:
+         """
+ 
+         locale_name = locale
+-        locale = locales.get_locale(locale)
++        locale = locales.get_locale(locale=locale)
+ 
+         if other is None:
+             utc = dt_datetime.now(timezone.utc).replace(tzinfo=timezone.utc)
+@@ -1368,7 +1368,7 @@ class Arrow:
+         """
+ 
+         # Create a locale object based off given local
+-        locale_obj = locales.get_locale(locale)
++        locale_obj = locales.get_locale(locale=locale)
+ 
+         # Check to see if locale is supported
+         normalized_locale_name = locale.lower().replace("_", "-")
+diff --git a/arrow/formatter.py b/arrow/formatter.py
+index 6c6a718c41d6cf5f98e2b83c6165bd30fe41c182..2a8068722ddfe323300a9806766c6b2bdc4e6feb 100644
+--- a/arrow/formatter.py
++++ b/arrow/formatter.py
+@@ -32,7 +32,7 @@ class DateTimeFormatter:
+     locale: locales.Locale
+ 
+     def __init__(self, locale: str = DEFAULT_LOCALE) -> None:
+-        self.locale = locales.get_locale(locale)
++        self.locale = locales.get_locale(locale=locale)
+ 
+     def format(cls, dt: datetime, fmt: str) -> str:
+         # FIXME: _format_token() is nullable
+diff --git a/arrow/locales.py b/arrow/locales.py
+index 757df480dbe021fde1e82113f546794458124e0c..bbf39b6e455efb9805750b7d581ec77a3fb459f8 100644
+--- a/arrow/locales.py
++++ b/arrow/locales.py
+@@ -43,15 +43,15 @@ _TimeFrameElements = Union[
+ _locale_map: Dict[str, Type["Locale"]] = {}
+ 
+ 
+-def get_locale(name: str) -> "Locale":
++def get_locale(locale: str) -> "Locale":
+     """Returns an appropriate :class:`Locale <arrow.locales.Locale>`
+     corresponding to an input locale name.
+ 
+-    :param name: the name of the locale.
++    :param locale: the name of the locale.
+ 
+     """
+ 
+-    normalized_locale_name = name.lower().replace("_", "-")
++    normalized_locale_name = locale.lower().replace("_", "-")
+     locale_cls = _locale_map.get(normalized_locale_name)
+ 
+     if locale_cls is None:
+diff --git a/arrow/parser.py b/arrow/parser.py
+index fc3774b09a47deaef83473e16770f11efc4d7818..b91fbe8270975a11de3dffb2c9fa7e046c8a7545 100644
+--- a/arrow/parser.py
++++ b/arrow/parser.py
+@@ -216,7 +216,7 @@ class DateTimeParser:
+         :param cache_size: the size of the LRU cache used for regular expressions. Defaults to 0.
+         :type cache_size: int
+         """
+-        self.locale = locales.get_locale(locale)
++        self.locale = locales.get_locale(locale=locale)
+         self._input_re_map = self._BASE_INPUT_RE_MAP.copy()
+         self._input_re_map.update(
+             {

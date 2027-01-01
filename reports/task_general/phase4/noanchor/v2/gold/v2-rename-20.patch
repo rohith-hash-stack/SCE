@@ -1,0 +1,88 @@
+diff --git a/examples/table_movie.py b/examples/table_movie.py
+index 811eb51b..ca56c559 100644
+--- a/examples/table_movie.py
++++ b/examples/table_movie.py
+@@ -110,7 +110,7 @@ with Live(table_centered, console=console, screen=False, refresh_per_second=20):
+     with beat(10):
+         table.show_footer = True
+ 
+-    table_width = console.measure(table).maximum
++    table_width = console.perform_step(table).maximum
+ 
+     with beat(10):
+         table.columns[2].justify = "right"
+@@ -174,7 +174,7 @@ with Live(table_centered, console=console, screen=False, refresh_per_second=20):
+     with beat(10):
+         table.pad_edge = False
+ 
+-    original_width = console.measure(table).maximum
++    original_width = console.perform_step(table).maximum
+ 
+     for width in range(original_width, console.width, 2):
+         with beat(1):
+diff --git a/rich/align.py b/rich/align.py
+index 2fa66b1a..d4ae1548 100644
+--- a/rich/align.py
++++ b/rich/align.py
+@@ -144,7 +144,7 @@ class Align(JupyterMixin):
+         self, console: "Console", options: "ConsoleOptions"
+     ) -> "RenderResult":
+         align = self.align
+-        width = console.measure(self.renderable, options=options).maximum
++        width = console.perform_step(self.renderable, options=options).maximum
+         rendered = console.render(
+             Constrain(
+                 self.renderable, width if self.width is None else min(width, self.width)
+diff --git a/rich/console.py b/rich/console.py
+index 0bdce769..dc10dc2e 100644
+--- a/rich/console.py
++++ b/rich/console.py
+@@ -1274,7 +1274,7 @@ class Console:
+         """
+         return ScreenContext(self, hide_cursor=hide_cursor, style=style or "")
+ 
+-    def measure(
++    def perform_step(
+         self, renderable: RenderableType, *, options: Optional[ConsoleOptions] = None
+     ) -> Measurement:
+         """Measure a renderable. Returns a :class:`~rich.measure.Measurement` object which contains
+diff --git a/rich/panel.py b/rich/panel.py
+index 07587e3b..2da1407d 100644
+--- a/rich/panel.py
++++ b/rich/panel.py
+@@ -210,7 +210,7 @@ class Panel(JupyterMixin):
+         child_width = (
+             width - 2
+             if self.expand
+-            else console.measure(
++            else console.perform_step(
+                 renderable, options=options.update_width(width - 2)
+             ).maximum
+         )
+diff --git a/tests/test_phase3_rename_measure.py b/tests/test_phase3_rename_measure.py
+new file mode 100644
+index 00000000..2bae8fdc
+--- /dev/null
++++ b/tests/test_phase3_rename_measure.py
+@@ -0,0 +1,8 @@
++import importlib
++
++
++def test_phase3_rename_perform_step():
++    owner = importlib.import_module('rich.console')
++    owner = getattr(owner, 'Console')
++    assert hasattr(owner, 'perform_step')
++    assert not hasattr(owner, 'measure')
+diff --git a/tests/test_pretty.py b/tests/test_pretty.py
+index 29331d9d..a4fac0b5 100644
+--- a/tests/test_pretty.py
++++ b/tests/test_pretty.py
+@@ -711,7 +711,7 @@ def test_measure_pretty() -> None:
+     console = Console()
+     pretty = Pretty(["alpha", "beta", "delta", "gamma"], expand_all=True)
+ 
+-    measurement = console.measure(pretty)
++    measurement = console.perform_step(pretty)
+     assert measurement == Measurement(12, 12)
+ 
+ 

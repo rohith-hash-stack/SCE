@@ -1,0 +1,65 @@
+diff --git a/sqlglot/dialects/dialect.py b/sqlglot/dialects/dialect.py
+index bd42bdb17b01ef045a2794241075257cfc05d2ff..6c2e92326ac86c4d9400c4ee4282cd98f28a0927 100644
+--- a/sqlglot/dialects/dialect.py
++++ b/sqlglot/dialects/dialect.py
+@@ -3004,7 +3004,7 @@ def explode_to_unnest_sql(
+             ),
+         )
+ 
+-        cross_join_expr = exp.Lateral(this=lateral_subquery.subquery())
++        cross_join_expr = lateral_subquery
+     elif isinstance(this, exp.Explode):
+         cross_join_expr = exp.Unnest(
+             expressions=[this.this],
+diff --git a/sqlglot/generators/duckdb.py b/sqlglot/generators/duckdb.py
+index 9c7bb93f63ec36e8c19c3323b4437bfdbde5c071..a4c3bc6869dbf911e1e3dc7d8e5f7ed3dd309b10 100644
+--- a/sqlglot/generators/duckdb.py
++++ b/sqlglot/generators/duckdb.py
+@@ -1551,7 +1551,7 @@ def _explode_to_unnest_sql(self: DuckDBGenerator, expression: exp.Lateral) -> st
+                 exp.Kwarg(this=exp.var("max_depth"), expression=exp.Literal.number(2)),
+             ]
+         )
+-        select_expr = exp.Select(expressions=[unnest_expr]).subquery()
++        select_expr = exp.Select(expressions=[unnest_expr])
+ 
+         alias_expr = expression.args.get("alias")
+         if alias_expr and not alias_expr.this:
+diff --git a/tests/test_scratch_duckdb_explode.py b/tests/test_scratch_duckdb_explode.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..ac44f0fcac7233746591606e0453a7c9d3f61dfe
+--- /dev/null
++++ b/tests/test_scratch_duckdb_explode.py
+@@ -0,0 +1,33 @@
++import sqlglot
++
++# Test case for DuckDB EXPLODE with POSEXPLODE
++sql = """
++SELECT * FROM tbl LATERAL VIEW POSEXPLODE(arr) t AS pos, col
++"""
++
++parsed = sqlglot.parse_one(sql)
++print("Parsed SQL:", parsed)
++
++# Convert to DuckDB dialect
++duckdb_sql = parsed.sql(dialect="duckdb")
++print("DuckDB SQL:", duckdb_sql)
++
++# Expected: should not have extra nesting
++# Expected output should be similar to:
++# SELECT * FROM tbl CROSS JOIN LATERAL (SELECT pos - 1 AS pos, col FROM UNNEST(arr) WITH ORDINALITY AS t(col, pos))
++
++# Test case for DuckDB EXPLODE
++sql2 = """
++SELECT * FROM tbl LATERAL VIEW EXPLODE(arr) t AS col
++"""
++
++parsed2 = sqlglot.parse_one(sql2)
++print("Parsed SQL2:", parsed2)
++
++# Convert to DuckDB dialect
++duckdb_sql2 = parsed2.sql(dialect="duckdb")
++print("DuckDB SQL2:", duckdb_sql2)
++
++# Expected: should not have extra nesting
++# Expected output should be similar to:
++# SELECT * FROM tbl CROSS JOIN UNNEST(arr) AS t(col)

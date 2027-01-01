@@ -1,0 +1,156 @@
+# run p3-hidden-07__PRISM_GW_C__801, turn 1, prism_change_context {"symbol": "scrapy.spiders.crawl.Rule"}, 1872 tokens, sha cca202c1bb3d8b30f85409280e32a742db231451d4713eb9afbde71a3a7cba66 (matches the Kaggle log)
+# Change context: `scrapy.spiders.crawl.Rule`
+scrapy/spiders/crawl.py, lines 63-95
+
+## 1. Codebase
+1793 functions in 23 directories; 0 registered entry points; languages: python 1793
+
+Largest directories (functions, entry points):
+- `scrapy/utils`: 344 functions
+- `scrapy`: 334 functions
+- `scrapy/extensions`: 178 functions
+- `scrapy/commands`: 123 functions
+- `scrapy/core`: 98 functions
+- `scrapy/core/downloader/handlers`: 92 functions
+- `scrapy/pipelines`: 87 functions
+- `scrapy/downloadermiddlewares`: 86 functions
+- `scrapy/core/_http2`: 61 functions
+- `scrapy/spiders`: 52 functions
+- `scrapy/http`: 49 functions
+- `scrapy/settings`: 48 functions
+
+Strongest calls between directories:
+- `scrapy` -> `scrapy/utils`: 101 calls
+- `scrapy/core` -> `scrapy/utils`: 87 calls
+- `scrapy/extensions` -> `scrapy`: 77 calls
+- `scrapy/core/downloader/handlers` -> `scrapy/utils`: 55 calls
+- `scrapy` -> `scrapy/commands`: 51 calls
+- `scrapy/pipelines` -> `scrapy/utils`: 50 calls
+- `scrapy/downloadermiddlewares` -> `scrapy`: 48 calls
+- `scrapy/core` -> `scrapy`: 46 calls
+- `scrapy/extensions` -> `scrapy/utils`: 46 calls
+- `scrapy/downloadermiddlewares` -> `scrapy/utils`: 37 calls
+- `scrapy` -> `scrapy/settings`: 34 calls
+- `scrapy/commands` -> `scrapy`: 33 calls
+
+## 2. Group `scrapy/spiders`
+52 functions, 6 classes in 4 files.
+Called from other directories (its API): `scrapy.spiders.Spider.update_settings` (3), `scrapy.spiders.Spider.parse` (2), `scrapy.spiders.Spider.from_crawler` (1), `scrapy.spiders.Spider.handles_request` (1), `scrapy.spiders.Spider.start` (1), `scrapy.spiders.sitemap.SitemapSpider.start` (1)
+Depends on: `scrapy/utils` (15 calls), `scrapy/http/request` (4 calls), `scrapy/settings` (3 calls), `scrapy` (2 calls), `scrapy/http` (2 calls), `extras` (1 calls)
+Used by: `scrapy` (5 calls), `scrapy/core` (2 calls), `extras` (1 calls), `scrapy/core/_http2` (1 calls)
+
+## 3. Anchor
+```python
+class Rule:
+    def __init__(
+        self,
+        link_extractor: LinkExtractor | None = None,
+        callback: CallbackT | str | None = None,
+        cb_kwargs: dict[str, Any] | None = None,
+        follow: bool | None = None,
+        process_links: ProcessLinksT | str | None = None,
+        process_request: ProcessRequestT | str | None = None,
+        errback: Callable[[Failure], Any] | str | None = None,
+    ):
+        self.link_extractor: LinkExtractor = link_extractor or _default_link_extractor
+        self.callback: CallbackT | str | None = callback
+        self.errback: Callable[[Failure], Any] | str | None = errback
+        self.cb_kwargs: dict[str, Any] = cb_kwargs or {}
+        self.process_links: ProcessLinksT | str = process_links or _identity
+        self.process_request: ProcessRequestT | str = (
+            process_request or _identity_process_request
+        )
+        self.follow: bool = follow if follow is not None else not callback
+
+    def _compile(self, spider: Spider) -> None:
+        # this replaces method names with methods and we can't express this in type hints
+        self.callback = cast("CallbackT", _get_method(self.callback, spider))
+        self.errback = cast(
+            "Callable[[Failure], Any]", _get_method(self.errback, spider)
+        )
+        self.process_links = cast(
+            "ProcessLinksT", _get_method(self.process_links, spider)
+        )
+        self.process_request = cast(
+            "ProcessRequestT", _get_method(self.process_request, spider)
+        )
+```
+
+Digest (what its code does, line by line):
+```
+L64-82 defines nested method __init__
+L84-95 defines nested method _compile
+```
+
+## 4. Who depends on it
+No calls to it in the index; its other uses are listed below.
+
+Other uses (not calls) - each place breaks if it is renamed, moved or removed:
+- `scrapy.spiders` (module, scrapy/spiders/__init__.py:186, 193): imports it; lists it in `__all__`
+- `scrapy.spiders.crawl.CrawlSpider` (scrapy/spiders/crawl.py:99, 100): uses it as a type annotation
+
+## 5. What it depends on
+No resolved callee raises, returns nothing or changes state.
+
+## 6. Style to follow
+Conventions in `scrapy/spiders`:
+- errors are raised as `NotImplementedError` (3 of 6 raises here)
+- `scrapy.http.request.Request` is a shared helper here: called by 4 of 52 functions
+- `scrapy.utils.spider.iterate_spider_output` is a shared helper here: called by 4 of 52 functions
+- `scrapy.spiders.crawl.CrawlSpider.parse_with_rules` is a shared helper here: called by 3 of 52 functions
+- logging goes through `logger.warning`, `self.logger.log` (4 calls)
+- function names are snake_case (35 of 35 multi-word names)
+- 3 of 52 functions are async
+
+Sibling `scrapy.spiders.crawl.CrawlSpider.parse_with_rules` (scrapy/spiders/crawl.py:171; same file):
+```python
+    async def parse_with_rules(
+        self,
+        response: Response,
+        callback: CallbackT | None,
+        cb_kwargs: dict[str, Any],
+        follow: bool = True,
+    ) -> AsyncIterator[Any]:
+        if callback:
+            cb_res = callback(response, **cb_kwargs) or ()
+            if isinstance(cb_res, AsyncIterator):
+                cb_res = await collect_asyncgen(cb_res)
+            elif isinstance(cb_res, Awaitable):
+                cb_res = await cb_res
+            cb_res = self.process_results(response, cb_res)
+            for request_or_item in iterate_spider_output(cb_res):
+                yield request_or_item
+
+        if follow and self._follow_links:
+            for request_or_item in self._requests_to_follow(response):
+                yield request_or_item
+```
+
+Sibling `scrapy.spiders.crawl.Rule.__init__` (scrapy/spiders/crawl.py:64; same file):
+```python
+    def __init__(
+        self,
+        link_extractor: LinkExtractor | None = None,
+        callback: CallbackT | str | None = None,
+        cb_kwargs: dict[str, Any] | None = None,
+        follow: bool | None = None,
+        process_links: ProcessLinksT | str | None = None,
+        process_request: ProcessRequestT | str | None = None,
+        errback: Callable[[Failure], Any] | str | None = None,
+    ):
+        self.link_extractor: LinkExtractor = link_extractor or _default_link_extractor
+        self.callback: CallbackT | str | None = callback
+        self.errback: Callable[[Failure], Any] | str | None = errback
+        self.cb_kwargs: dict[str, Any] = cb_kwargs or {}
+        self.process_links: ProcessLinksT | str = process_links or _identity
+        self.process_request: ProcessRequestT | str = (
+            process_request or _identity_process_request
+        )
+        self.follow: bool = follow if follow is not None else not callback
+```
+
+## 8. Wider impact
+0 transitive callers; by distance: 
+
+
+PRISM gateway: `scrapy.spiders.crawl.Rule` is used at 22 place(s) in 4 file(s); 0 other line(s) use the name `Rule` for other objects. prism_find_references("scrapy.spiders.crawl.Rule") lists every one of its uses, each at its line.

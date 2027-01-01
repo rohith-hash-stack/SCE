@@ -1,0 +1,145 @@
+diff --git a/litestar/connection/__init__.py b/litestar/connection/__init__.py
+index b29d511755f8644846e3481b65566145ced46644..68e1c651d2404af3b36a457b532aff1c8e94dff0 100644
+--- a/litestar/connection/__init__.py
++++ b/litestar/connection/__init__.py
+@@ -31,7 +31,8 @@
+ 
+ 
+ from litestar.connection.base import ASGIConnection
++from litestar.connection.empty import empty_receive, empty_send
+ from litestar.connection.request import Request
+ from litestar.connection.websocket import WebSocket
+ 
+-__all__ = ("ASGIConnection", "Request", "WebSocket")
++__all__ = ("ASGIConnection", "Request", "WebSocket", "empty_receive", "empty_send")
+diff --git a/litestar/connection/base.py b/litestar/connection/base.py
+index 100fcd460b91464dfba05ea9a84d188cfbd301b6..9afb1678107f959e2f0415c93ec165530c5603c2 100644
+--- a/litestar/connection/base.py
++++ b/litestar/connection/base.py
+@@ -3,6 +3,7 @@ from __future__ import annotations
+ from typing import TYPE_CHECKING, Any, Generic, TypeVar, cast
+ 
+ from litestar._parsers import parse_cookie_string, parse_query_string
++from litestar.connection.empty import empty_receive, empty_send
+ from litestar.datastructures.headers import Headers
+ from litestar.datastructures.multi_dicts import MultiDict
+ from litestar.datastructures.state import State
+@@ -13,15 +14,13 @@ from litestar.utils.empty import value_or_default
+ from litestar.utils.scope.state import ScopeState
+ 
+ if TYPE_CHECKING:
+-    from typing import NoReturn
+-
+     from litestar.app import Litestar
+     from litestar.handlers import BaseRouteHandler
+     from litestar.types import DataContainerType, EmptyType
+     from litestar.types.asgi_types import Message, Receive, Scope, Send
+ 
+ 
+-__all__ = ("ASGIConnection", "empty_receive", "empty_send")
++__all__ = ("ASGIConnection",)
+ 
+ UserT = TypeVar("UserT")
+ AuthT = TypeVar("AuthT")
+@@ -29,31 +28,6 @@ HandlerT = TypeVar("HandlerT")
+ StateT = TypeVar("StateT", bound=State)
+ 
+ 
+-async def empty_receive() -> NoReturn:  # pragma: no cover
+-    """Raise a ``RuntimeError``.
+-
+-    Serves as a placeholder ``send`` function.
+-
+-    Raises:
+-        RuntimeError
+-    """
+-    raise RuntimeError()
+-
+-
+-async def empty_send(_: Message) -> NoReturn:  # pragma: no cover
+-    """Raise a ``RuntimeError``.
+-
+-    Serves as a placeholder ``send`` function.
+-
+-    Args:
+-        _: An ASGI message
+-
+-    Raises:
+-        RuntimeError
+-    """
+-    raise RuntimeError()
+-
+-
+ class ASGIConnection(Generic[HandlerT, UserT, AuthT, StateT]):
+     """The base ASGI connection container."""
+ 
+diff --git a/litestar/connection/empty.py b/litestar/connection/empty.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..e44b98d7dd3034e8e1090fe2a1c17efb876e0e4f
+--- /dev/null
++++ b/litestar/connection/empty.py
+@@ -0,0 +1,33 @@
++from __future__ import annotations
++
++from typing import TYPE_CHECKING
++
++if TYPE_CHECKING:
++    from typing import NoReturn
++
++    from litestar.types.asgi_types import Message
++
++
++async def empty_receive() -> NoReturn:  # pragma: no cover
++    """Raise a ``RuntimeError``.
++
++    Serves as a placeholder ``send`` function.
++
++    Raises:
++        RuntimeError
++    """
++    raise RuntimeError()
++
++
++async def empty_send(_: Message) -> NoReturn:  # pragma: no cover
++    """Raise a ``RuntimeError``.
++
++    Serves as a placeholder ``send`` function.
++
++    Args:
++        _: An ASGI message
++
++    Raises:
++        RuntimeError
++    """
++    raise RuntimeError()
+\ No newline at end of file
+diff --git a/litestar/connection/request.py b/litestar/connection/request.py
+index f4c4a0f21bf5d0040c159030b8e0cc082dcb21c0..25f18dedca164da55b77c71989df63b524516325 100644
+--- a/litestar/connection/request.py
++++ b/litestar/connection/request.py
+@@ -13,9 +13,8 @@ from litestar.connection.base import (
+     AuthT,
+     StateT,
+     UserT,
+-    empty_receive,
+-    empty_send,
+ )
++from litestar.connection.empty import empty_receive, empty_send
+ from litestar.datastructures.headers import Accept
+ from litestar.datastructures.multi_dicts import FormMultiDict
+ from litestar.enums import ASGIExtension, RequestEncodingType
+diff --git a/litestar/connection/websocket.py b/litestar/connection/websocket.py
+index 1461e62aa45b0436a49666c256de10e7c8a24be3..92daca47b6379bbdd005ca1ad1e4dec718995406 100644
+--- a/litestar/connection/websocket.py
++++ b/litestar/connection/websocket.py
+@@ -7,9 +7,8 @@ from litestar.connection.base import (
+     AuthT,
+     StateT,
+     UserT,
+-    empty_receive,
+-    empty_send,
+ )
++from litestar.connection.empty import empty_receive, empty_send
+ from litestar.datastructures.headers import Headers
+ from litestar.exceptions import WebSocketDisconnect
+ from litestar.serialization import decode_json, decode_msgpack, default_serializer, encode_json, encode_msgpack

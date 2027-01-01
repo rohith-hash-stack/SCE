@@ -1,0 +1,109 @@
+diff --git a/src/packaging/metadata.py b/src/packaging/metadata.py
+index 59ad15d3e31c5e47425ca17d9265cddebecc8dcb..a002126dec8a5714563bb5ddf30680c5ae18b9dd 100644
+--- a/src/packaging/metadata.py
++++ b/src/packaging/metadata.py
+@@ -616,7 +616,7 @@ class _Validator(Generic[T]):
+         if not value:
+             raise self._invalid_metadata("{field} is a required field")
+         try:
+-            return version_module.parse(value)
++            return version_module.Version(value)
+         except version_module.InvalidVersion as exc:
+             raise self._invalid_metadata(
+                 f"{value!r} is invalid for {{field}}", cause=exc
+diff --git a/src/packaging/version.py b/src/packaging/version.py
+index ee5aa48fd597345fb1e5b9503f16f057a862ddb7..5ea79d4ac924e7b4fb1b0c099167b06edca94f8e 100644
+--- a/src/packaging/version.py
++++ b/src/packaging/version.py
+@@ -4,7 +4,7 @@
+ """
+ .. testsetup::
+ 
+-    from packaging.version import parse, normalize_pre, Version, _cmpkey
++    from packaging.version import normalize_pre, Version, _cmpkey
+ """
+ 
+ from __future__ import annotations
+@@ -107,18 +107,7 @@ def normalize_pre(letter: str, /) -> str:
+     return _LETTER_NORMALIZATION.get(letter, letter)
+ 
+ 
+-def parse(version: str) -> Version:
+-    """Parse the given version string.
+ 
+-    This is identical to the :class:`Version` constructor.
+-
+-    >>> parse('1.0.dev1')
+-    <Version('1.0.dev1')>
+-
+-    :param version: The version string to parse.
+-    :raises InvalidVersion: When the version string is not a valid version.
+-    """
+-    return Version(version)
+ 
+ 
+ class InvalidVersion(ValueError):
+diff --git a/tests/test_metadata.py b/tests/test_metadata.py
+index 5402343b64168ef98d05621a24a6e791ffe6c8f4..e1b0436e5fb2f8a296ee13aa8b304283a19424d6 100644
+--- a/tests/test_metadata.py
++++ b/tests/test_metadata.py
+@@ -465,7 +465,7 @@ class TestMetadata:
+     def test_valid_version(self) -> None:
+         version_str = "1.2.3"
+         meta = metadata.Metadata.from_raw({"version": version_str}, validate=False)
+-        assert meta.version == version.parse(version_str)
++        assert meta.version == version.Version(version_str)
+ 
+     def test_missing_version(self) -> None:
+         meta = metadata.Metadata.from_raw({}, validate=False)
+diff --git a/tests/test_specifiers.py b/tests/test_specifiers.py
+index 456110b656edda8deab5cf2dffac43624a5a4080..22f0200660a395fb43f9079d0aeee5a92a325772 100644
+--- a/tests/test_specifiers.py
++++ b/tests/test_specifiers.py
+@@ -14,7 +14,7 @@ import typing
+ import pytest
+ 
+ from packaging.specifiers import InvalidSpecifier, Specifier, SpecifierSet
+-from packaging.version import Version, parse
++from packaging.version import Version
+ 
+ from .test_version import VERSIONS
+ 
+@@ -1235,8 +1235,8 @@ class TestSpecifierSet:
+ 
+         assert version in spec
+         assert spec.contains(version)
+-        assert parse(version) in spec
+-        assert spec.contains(parse(version))
++        assert version in spec
++        assert spec.contains(version)
+ 
+     @pytest.mark.parametrize(
+         ("prereleases", "versions", "expected"),
+diff --git a/tests/test_version.py b/tests/test_version.py
+index b3bf3394e9bd8d10a3f20ce712a25b4eaecc6d9d..c969560b5efed27a65b62fdc4632438a86ce8db3 100644
+--- a/tests/test_version.py
++++ b/tests/test_version.py
+@@ -19,7 +19,6 @@ from packaging.version import (
+     Version,
+     _BaseVersion,
+     _VersionReplace,
+-    parse,
+ )
+ 
+ if typing.TYPE_CHECKING:
+@@ -41,14 +40,8 @@ else:
+         return item.__replace__(**kwargs)
+ 
+ 
+-def test_parse() -> None:
+-    assert isinstance(parse("1.0"), Version)
+ 
+ 
+-def test_parse_raises() -> None:
+-    with pytest.raises(InvalidVersion):
+-        parse("lolwat")
+-
+ 
+ # This list must be in the correct sorting order
+ VERSIONS = [

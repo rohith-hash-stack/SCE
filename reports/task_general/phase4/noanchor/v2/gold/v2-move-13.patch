@@ -1,0 +1,127 @@
+diff --git a/pydantic_ai_slim/pydantic_ai/profiles/moonshotai.py b/pydantic_ai_slim/pydantic_ai/profiles/moonshotai.py
+index 9b4ffb4bc3..0b4fe792b9 100644
+--- a/pydantic_ai_slim/pydantic_ai/profiles/moonshotai.py
++++ b/pydantic_ai_slim/pydantic_ai/profiles/moonshotai.py
+@@ -3,6 +3,3 @@ from __future__ import annotations as _annotations
+ from . import ModelProfile
+ 
+ 
+-def moonshotai_model_profile(model_name: str) -> ModelProfile | None:
+-    """Get the model profile for a MoonshotAI model."""
+-    return ModelProfile(ignore_streamed_leading_whitespace=True)
+diff --git a/pydantic_ai_slim/pydantic_ai/profiles/relocated_ops.py b/pydantic_ai_slim/pydantic_ai/profiles/relocated_ops.py
+new file mode 100644
+index 0000000000..abce1a9087
+--- /dev/null
++++ b/pydantic_ai_slim/pydantic_ai/profiles/relocated_ops.py
+@@ -0,0 +1,7 @@
++from __future__ import annotations as _annotations
++from . import ModelProfile
++
++
++def moonshotai_model_profile(model_name: str) -> ModelProfile | None:
++    """Get the model profile for a MoonshotAI model."""
++    return ModelProfile(ignore_streamed_leading_whitespace=True)
+diff --git a/pydantic_ai_slim/pydantic_ai/providers/groq.py b/pydantic_ai_slim/pydantic_ai/providers/groq.py
+index ed75db024d..57e3ec8cd0 100644
+--- a/pydantic_ai_slim/pydantic_ai/providers/groq.py
++++ b/pydantic_ai_slim/pydantic_ai/providers/groq.py
+@@ -13,7 +13,7 @@ from pydantic_ai.profiles.google import google_model_profile
+ from pydantic_ai.profiles.groq import groq_model_profile
+ from pydantic_ai.profiles.meta import meta_model_profile
+ from pydantic_ai.profiles.mistral import mistral_model_profile
+-from pydantic_ai.profiles.moonshotai import moonshotai_model_profile
++from pydantic_ai.profiles.relocated_ops import moonshotai_model_profile
+ from pydantic_ai.profiles.openai import openai_model_profile
+ from pydantic_ai.profiles.qwen import qwen_model_profile
+ from pydantic_ai.providers import Provider
+diff --git a/pydantic_ai_slim/pydantic_ai/providers/huggingface.py b/pydantic_ai_slim/pydantic_ai/providers/huggingface.py
+index 549dc40d4c..7e48232c6e 100644
+--- a/pydantic_ai_slim/pydantic_ai/providers/huggingface.py
++++ b/pydantic_ai_slim/pydantic_ai/providers/huggingface.py
+@@ -11,7 +11,7 @@ from pydantic_ai.profiles.deepseek import deepseek_model_profile
+ from pydantic_ai.profiles.google import google_model_profile
+ from pydantic_ai.profiles.meta import meta_model_profile
+ from pydantic_ai.profiles.mistral import mistral_model_profile
+-from pydantic_ai.profiles.moonshotai import moonshotai_model_profile
++from pydantic_ai.profiles.relocated_ops import moonshotai_model_profile
+ from pydantic_ai.profiles.qwen import qwen_model_profile
+ 
+ try:
+diff --git a/pydantic_ai_slim/pydantic_ai/providers/litellm.py b/pydantic_ai_slim/pydantic_ai/providers/litellm.py
+index 91db24d4a0..2023f38724 100644
+--- a/pydantic_ai_slim/pydantic_ai/providers/litellm.py
++++ b/pydantic_ai_slim/pydantic_ai/providers/litellm.py
+@@ -16,7 +16,7 @@ from pydantic_ai.profiles.grok import grok_model_profile
+ from pydantic_ai.profiles.groq import groq_model_profile
+ from pydantic_ai.profiles.meta import meta_model_profile
+ from pydantic_ai.profiles.mistral import mistral_model_profile
+-from pydantic_ai.profiles.moonshotai import moonshotai_model_profile
++from pydantic_ai.profiles.relocated_ops import moonshotai_model_profile
+ from pydantic_ai.profiles.openai import OpenAIJsonSchemaTransformer, OpenAIModelProfile, openai_model_profile
+ from pydantic_ai.profiles.qwen import qwen_model_profile
+ from pydantic_ai.providers import Provider
+diff --git a/pydantic_ai_slim/pydantic_ai/providers/moonshotai.py b/pydantic_ai_slim/pydantic_ai/providers/moonshotai.py
+index eb8faa012f..5f617fc708 100644
+--- a/pydantic_ai_slim/pydantic_ai/providers/moonshotai.py
++++ b/pydantic_ai_slim/pydantic_ai/providers/moonshotai.py
+@@ -9,7 +9,7 @@ from openai import AsyncOpenAI
+ from pydantic_ai.exceptions import UserError
+ from pydantic_ai.models import cached_async_http_client
+ from pydantic_ai.profiles import ModelProfile
+-from pydantic_ai.profiles.moonshotai import moonshotai_model_profile
++from pydantic_ai.profiles.relocated_ops import moonshotai_model_profile
+ from pydantic_ai.profiles.openai import (
+     OpenAIJsonSchemaTransformer,
+     OpenAIModelProfile,
+diff --git a/pydantic_ai_slim/pydantic_ai/providers/openrouter.py b/pydantic_ai_slim/pydantic_ai/providers/openrouter.py
+index 96b0602e36..c45876f8f0 100644
+--- a/pydantic_ai_slim/pydantic_ai/providers/openrouter.py
++++ b/pydantic_ai_slim/pydantic_ai/providers/openrouter.py
+@@ -17,7 +17,7 @@ from pydantic_ai.profiles.google import google_model_profile
+ from pydantic_ai.profiles.grok import grok_model_profile
+ from pydantic_ai.profiles.meta import meta_model_profile
+ from pydantic_ai.profiles.mistral import mistral_model_profile
+-from pydantic_ai.profiles.moonshotai import moonshotai_model_profile
++from pydantic_ai.profiles.relocated_ops import moonshotai_model_profile
+ from pydantic_ai.profiles.openai import OpenAIJsonSchemaTransformer, OpenAIModelProfile, openai_model_profile
+ from pydantic_ai.profiles.qwen import qwen_model_profile
+ from pydantic_ai.providers import Provider
+diff --git a/tests/providers/test_groq.py b/tests/providers/test_groq.py
+index 1ac38312b6..25c5ee53c5 100644
+--- a/tests/providers/test_groq.py
++++ b/tests/providers/test_groq.py
+@@ -13,7 +13,7 @@ from pydantic_ai.profiles.google import GoogleJsonSchemaTransformer, google_mode
+ from pydantic_ai.profiles.groq import GroqModelProfile, groq_model_profile
+ from pydantic_ai.profiles.meta import meta_model_profile
+ from pydantic_ai.profiles.mistral import mistral_model_profile
+-from pydantic_ai.profiles.moonshotai import moonshotai_model_profile
++from pydantic_ai.profiles.relocated_ops import moonshotai_model_profile
+ from pydantic_ai.profiles.openai import openai_model_profile
+ from pydantic_ai.profiles.qwen import qwen_model_profile
+ 
+diff --git a/tests/providers/test_openrouter.py b/tests/providers/test_openrouter.py
+index d721dc2a0e..f816500429 100644
+--- a/tests/providers/test_openrouter.py
++++ b/tests/providers/test_openrouter.py
+@@ -16,7 +16,7 @@ from pydantic_ai.profiles.google import GoogleJsonSchemaTransformer, google_mode
+ from pydantic_ai.profiles.grok import grok_model_profile
+ from pydantic_ai.profiles.meta import meta_model_profile
+ from pydantic_ai.profiles.mistral import mistral_model_profile
+-from pydantic_ai.profiles.moonshotai import moonshotai_model_profile
++from pydantic_ai.profiles.relocated_ops import moonshotai_model_profile
+ from pydantic_ai.profiles.openai import OpenAIJsonSchemaTransformer, openai_model_profile
+ from pydantic_ai.profiles.qwen import qwen_model_profile
+ 
+diff --git a/tests/providers/test_phase2_move_moonshotai_model_profile.py b/tests/providers/test_phase2_move_moonshotai_model_profile.py
+new file mode 100644
+index 0000000000..32540325bc
+--- /dev/null
++++ b/tests/providers/test_phase2_move_moonshotai_model_profile.py
+@@ -0,0 +1,6 @@
++import importlib
++
++
++def test_phase2_moved_moonshotai_model_profile():
++    new = importlib.import_module('pydantic_ai.profiles.relocated_ops')
++    assert getattr(new, 'moonshotai_model_profile').__module__ == 'pydantic_ai.profiles.relocated_ops'

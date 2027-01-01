@@ -1,0 +1,83 @@
+diff --git a/arrow/arrow.py b/arrow/arrow.py
+index eecf232..7eaf10c 100644
+--- a/arrow/arrow.py
++++ b/arrow/arrow.py
+@@ -257,7 +257,7 @@ class Arrow:
+         if not util.is_timestamp(timestamp):
+             raise ValueError(f"The provided timestamp {timestamp!r} is invalid.")
+ 
+-        timestamp = util.normalize_timestamp(float(timestamp))
++        timestamp = util.normalize_timestamp(timestamp=float(timestamp))
+         dt = dt_datetime.fromtimestamp(timestamp, tzinfo)
+ 
+         return cls(
+@@ -283,7 +283,7 @@ class Arrow:
+         if not util.is_timestamp(timestamp):
+             raise ValueError(f"The provided timestamp {timestamp!r} is invalid.")
+ 
+-        timestamp = util.normalize_timestamp(float(timestamp))
++        timestamp = util.normalize_timestamp(timestamp=float(timestamp))
+         dt = dt_datetime.fromtimestamp(timestamp, timezone.utc)
+ 
+         return cls(
+diff --git a/arrow/parser.py b/arrow/parser.py
+index fc3774b..8d58a2d 100644
+--- a/arrow/parser.py
++++ b/arrow/parser.py
+@@ -731,7 +731,7 @@ class DateTimeParser:
+ 
+         if expanded_timestamp is not None:
+             return datetime.fromtimestamp(
+-                normalize_timestamp(expanded_timestamp),
++                normalize_timestamp(timestamp=expanded_timestamp),
+                 tz=timezone.utc,
+             )
+ 
+diff --git a/arrow/util.py b/arrow/util.py
+index 7171d92..39ca6e0 100644
+--- a/arrow/util.py
++++ b/arrow/util.py
+@@ -67,7 +67,7 @@ def validate_ordinal(value: Any) -> None:
+         raise ValueError(f"Ordinal {value} is out of range.")
+ 
+ 
+-def normalize_timestamp(timestamp: float) -> float:
++def normalize_timestamp(*, timestamp: float) -> float:
+     """Normalize millisecond and microsecond timestamps into normal timestamps."""
+     if timestamp > MAX_TIMESTAMP:
+         if timestamp < MAX_TIMESTAMP_MS:
+diff --git a/tests/test_phase2_signature_normalize_timestamp.py b/tests/test_phase2_signature_normalize_timestamp.py
+new file mode 100644
+index 0000000..292bdcd
+--- /dev/null
++++ b/tests/test_phase2_signature_normalize_timestamp.py
+@@ -0,0 +1,8 @@
++import importlib
++import inspect
++
++
++def test_phase2_keyword_only_timestamp():
++    owner = importlib.import_module('arrow.util')
++    p = inspect.signature(getattr(owner, 'normalize_timestamp')).parameters['timestamp']
++    assert p.kind is inspect.Parameter.KEYWORD_ONLY
+diff --git a/tests/test_util.py b/tests/test_util.py
+index 2454dac..195517b 100644
+--- a/tests/test_util.py
++++ b/tests/test_util.py
+@@ -118,12 +118,12 @@ class TestUtil:
+         millisecond_timestamp = 1591161115194
+         microsecond_timestamp = 1591161115194556
+ 
+-        assert util.normalize_timestamp(timestamp) == timestamp
+-        assert util.normalize_timestamp(millisecond_timestamp) == 1591161115.194
+-        assert util.normalize_timestamp(microsecond_timestamp) == 1591161115.194556
++        assert util.normalize_timestamp(timestamp=timestamp) == timestamp
++        assert util.normalize_timestamp(timestamp=millisecond_timestamp) == 1591161115.194
++        assert util.normalize_timestamp(timestamp=microsecond_timestamp) == 1591161115.194556
+ 
+         with pytest.raises(ValueError):
+-            util.normalize_timestamp(3e17)
++            util.normalize_timestamp(timestamp=3e17)
+ 
+     def test_iso_gregorian(self):
+         with pytest.raises(ValueError):

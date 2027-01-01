@@ -1,0 +1,52 @@
+diff --git a/src/fastmcp/client/client.py b/src/fastmcp/client/client.py
+index d39a88bc8335ca0f05fcf55cceae4de8130d5b68..bda6941fdbc6c4c4347790aacae404f20752d8f7 100644
+--- a/src/fastmcp/client/client.py
++++ b/src/fastmcp/client/client.py
+@@ -758,7 +758,7 @@ class Client(
+                 ),
+             )
+         )
+-        await self.session.send_notification(notification)
++        await self.session.send_notification(notification=notification)
+ 
+     async def progress(
+         self,
+diff --git a/src/fastmcp/server/context.py b/src/fastmcp/server/context.py
+index 9dbc9376cfb476260d6ba18085573b0126cbf455..87882d96743512b2f9fc45bf03f35ba35a6f6bd0 100644
+--- a/src/fastmcp/server/context.py
++++ b/src/fastmcp/server/context.py
+@@ -618,7 +618,7 @@ class Context:
+         return result.roots
+ 
+     async def send_notification(
+-        self, notification: mcp.types.ServerNotificationType
++        self, *, notification: mcp.types.ServerNotificationType
+     ) -> None:
+         """Send a notification to the client immediately.
+ 
+diff --git a/src/fastmcp/server/tasks/handlers.py b/src/fastmcp/server/tasks/handlers.py
+index f03dcc1be135d23211f30b8d9d9294a17ff5a36c..3d7e1c0682b7f03809aa39654376457138e465f4 100644
+--- a/src/fastmcp/server/tasks/handlers.py
++++ b/src/fastmcp/server/tasks/handlers.py
+@@ -115,7 +115,7 @@ async def submit_to_docket(
+     )
+     with suppress(Exception):
+         # Don't let notification failures break task creation
+-        await ctx.session.send_notification(notification)  # type: ignore[arg-type]
++        await ctx.session.send_notification(notification=notification)  # type: ignore[arg-type]
+ 
+     # Queue function to Docket by key (result storage via execution_ttl)
+     # Use component.add_to_docket() which handles calling conventions
+diff --git a/src/fastmcp/server/tasks/subscriptions.py b/src/fastmcp/server/tasks/subscriptions.py
+index d73fa6f39d6d93ed7823f653c6736451b6e644f3..3ea5f604e491667a429a67bd59193e599c92f00c 100644
+--- a/src/fastmcp/server/tasks/subscriptions.py
++++ b/src/fastmcp/server/tasks/subscriptions.py
+@@ -147,7 +147,7 @@ async def _send_status_notification(
+ 
+     # Send notification (don't let failures break the subscription)
+     with suppress(Exception):
+-        await session.send_notification(notification)  # type: ignore[arg-type]
++        await session.send_notification(notification=notification)  # type: ignore[arg-type]
+ 
+ 
+ async def _send_progress_notification(

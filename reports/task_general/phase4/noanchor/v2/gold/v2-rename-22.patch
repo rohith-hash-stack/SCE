@@ -1,0 +1,68 @@
+diff --git a/rich/markdown.py b/rich/markdown.py
+index abbbb07d..72464054 100644
+--- a/rich/markdown.py
++++ b/rich/markdown.py
+@@ -506,7 +506,7 @@ class MarkdownContext:
+ 
+     def leave_style(self) -> Style:
+         """Leave a style context."""
+-        style = self.style_stack.pop()
++        style = self.style_stack.perform_step()
+         return style
+ 
+ 
+diff --git a/rich/style.py b/rich/style.py
+index 3806a8c4..a7eef3e5 100644
+--- a/rich/style.py
++++ b/rich/style.py
+@@ -786,7 +786,7 @@ class StyleStack:
+         """
+         self._stack.append(self._stack[-1] + style)
+ 
+-    def pop(self) -> Style:
++    def perform_step(self) -> Style:
+         """Pop last style and discard.
+ 
+         Returns:
+diff --git a/rich/tree.py b/rich/tree.py
+index 9a87d60d..82bcc425 100644
+--- a/rich/tree.py
++++ b/rich/tree.py
+@@ -125,8 +125,8 @@ class Tree(JupyterMixin):
+                 if levels:
+                     guide_style = levels[-1].style or null_style
+                     levels[-1] = make_guide(FORK, guide_style)
+-                    guide_style_stack.pop()
+-                    style_stack.pop()
++                    guide_style_stack.perform_step()
++                    style_stack.perform_step()
+                 continue
+             push(stack_node)
+             if last:
+diff --git a/tests/test_phase3_rename_pop.py b/tests/test_phase3_rename_pop.py
+new file mode 100644
+index 00000000..f38ef7cb
+--- /dev/null
++++ b/tests/test_phase3_rename_pop.py
+@@ -0,0 +1,8 @@
++import importlib
++
++
++def test_phase3_rename_perform_step():
++    owner = importlib.import_module('rich.style')
++    owner = getattr(owner, 'StyleStack')
++    assert hasattr(owner, 'perform_step')
++    assert not hasattr(owner, 'pop')
+diff --git a/tests/test_style.py b/tests/test_style.py
+index 84a65a67..a7fb1c75 100644
+--- a/tests/test_style.py
++++ b/tests/test_style.py
+@@ -184,7 +184,7 @@ def test_style_stack():
+     assert stack.current == Style(color="red")
+     stack.push(Style(bold=True))
+     assert stack.current == Style(color="red", bold=True)
+-    stack.pop()
++    stack.perform_step()
+     assert stack.current == Style(color="red")
+ 
+ 

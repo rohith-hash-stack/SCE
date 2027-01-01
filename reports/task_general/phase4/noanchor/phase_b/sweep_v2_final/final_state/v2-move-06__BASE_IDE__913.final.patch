@@ -1,0 +1,81 @@
+diff --git a/litestar/connection/base.py b/litestar/connection/base.py
+index 100fcd460b91464dfba05ea9a84d188cfbd301b6..be224c695e105ba448bac9b281e8663c244a9817 100644
+--- a/litestar/connection/base.py
++++ b/litestar/connection/base.py
+@@ -21,7 +21,7 @@ if TYPE_CHECKING:
+     from litestar.types.asgi_types import Message, Receive, Scope, Send
+ 
+ 
+-__all__ = ("ASGIConnection", "empty_receive", "empty_send")
++__all__ = ("ASGIConnection",)
+ 
+ UserT = TypeVar("UserT")
+ AuthT = TypeVar("AuthT")
+@@ -29,29 +29,7 @@ HandlerT = TypeVar("HandlerT")
+ StateT = TypeVar("StateT", bound=State)
+ 
+ 
+-async def empty_receive() -> NoReturn:  # pragma: no cover
+-    """Raise a ``RuntimeError``.
+-
+-    Serves as a placeholder ``send`` function.
+-
+-    Raises:
+-        RuntimeError
+-    """
+-    raise RuntimeError()
+-
+-
+-async def empty_send(_: Message) -> NoReturn:  # pragma: no cover
+-    """Raise a ``RuntimeError``.
+-
+-    Serves as a placeholder ``send`` function.
+-
+-    Args:
+-        _: An ASGI message
+-
+-    Raises:
+-        RuntimeError
+-    """
+-    raise RuntimeError()
++from litestar.connection.relocated import empty_receive, empty_send
+ 
+ 
+ class ASGIConnection(Generic[HandlerT, UserT, AuthT, StateT]):
+diff --git a/litestar/connection/relocated.py b/litestar/connection/relocated.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..0bbd72903858d800a5bf77c7e1c1a5c16395183a
+--- /dev/null
++++ b/litestar/connection/relocated.py
+@@ -0,0 +1,15 @@
++"""Relocated operations that previously lived in other modules."""
++
++from typing import NoReturn
++
++from litestar.types import Message, Receive, Send
++
++
++async def empty_receive() -> NoReturn:
++    """Empty receive function that always raises a RuntimeError."""
++    raise RuntimeError("empty_receive called")
++
++
++async def empty_send(_: Message) -> NoReturn:
++    """Empty send function that always raises a RuntimeError."""
++    raise RuntimeError("empty_send called")
+diff --git a/litestar/connection/request.py b/litestar/connection/request.py
+index f4c4a0f21bf5d0040c159030b8e0cc082dcb21c0..a0e04b1c87268fe9747b0516704947bd67c49117 100644
+--- a/litestar/connection/request.py
++++ b/litestar/connection/request.py
+@@ -13,9 +13,9 @@ from litestar.connection.base import (
+     AuthT,
+     StateT,
+     UserT,
+-    empty_receive,
+-    empty_send,
+ )
++from litestar.connection.relocated import empty_receive, empty_send
++from litestar.connection.relocated import empty_receive, empty_send
+ from litestar.datastructures.headers import Accept
+ from litestar.datastructures.multi_dicts import FormMultiDict
+ from litestar.enums import ASGIExtension, RequestEncodingType

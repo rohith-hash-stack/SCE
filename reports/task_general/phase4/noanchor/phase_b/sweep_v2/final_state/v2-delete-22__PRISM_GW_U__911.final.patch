@@ -1,0 +1,54 @@
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 0d9c49b01925bd2bc112bfd0488148d20bed6564..c9d56562ba38a50a86b7b93989af77bf6657ff8f 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -2631,40 +2631,7 @@ class Parser(metaclass=_Parser):
+             return self._parse_csv(self._parse_assignment)
+         return []
+ 
+-    def _parse_partition_bound_spec(self) -> exp.PartitionBoundSpec:
+-        def _parse_partition_bound_expr() -> t.Optional[exp.Expression]:
+-            if self._match_text_seq("MINVALUE"):
+-                return exp.var("MINVALUE")
+-            if self._match_text_seq("MAXVALUE"):
+-                return exp.var("MAXVALUE")
+-            return self._parse_bitwise()
+-
+-        this: t.Optional[exp.Expression | t.List[exp.Expression]] = None
+-        expression = None
+-        from_expressions = None
+-        to_expressions = None
+ 
+-        if self._match(TokenType.IN):
+-            this = self._parse_wrapped_csv(self._parse_bitwise)
+-        elif self._match(TokenType.FROM):
+-            from_expressions = self._parse_wrapped_csv(_parse_partition_bound_expr)
+-            self._match_text_seq("TO")
+-            to_expressions = self._parse_wrapped_csv(_parse_partition_bound_expr)
+-        elif self._match_text_seq("WITH", "(", "MODULUS"):
+-            this = self._parse_number()
+-            self._match_text_seq(",", "REMAINDER")
+-            expression = self._parse_number()
+-            self._match_r_paren()
+-        else:
+-            self.raise_error("Failed to parse partition bound spec.")
+-
+-        return self.expression(
+-            exp.PartitionBoundSpec,
+-            this=this,
+-            expression=expression,
+-            from_expressions=from_expressions,
+-            to_expressions=to_expressions,
+-        )
+ 
+     # https://www.postgresql.org/docs/current/sql-createtable.html
+     def _parse_partitioned_of(self) -> t.Optional[exp.PartitionedOfProperty]:
+@@ -2677,7 +2644,7 @@ class Parser(metaclass=_Parser):
+         if self._match(TokenType.DEFAULT):
+             expression: exp.Var | exp.PartitionBoundSpec = exp.var("DEFAULT")
+         elif self._match_text_seq("FOR", "VALUES"):
+-            expression = self._parse_partition_bound_spec()
++            self.raise_error("FOR VALUES clause is not supported.")
+         else:
+             self.raise_error("Expecting either DEFAULT or FOR VALUES clause.")
+ 

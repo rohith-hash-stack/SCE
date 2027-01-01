@@ -1,0 +1,147 @@
+diff --git a/CHANGELOG.rst b/CHANGELOG.rst
+index e9bb15ada15a3ad780340ac24d16546ad49311e1..5d6acdcd34c05c006606935687264f435a6b362e 100644
+--- a/CHANGELOG.rst
++++ b/CHANGELOG.rst
+@@ -46,7 +46,7 @@ Fixes for versions and specifiers:
+ * Raise ``InvalidVersion`` instead of ``TypeError`` when ``Version`` is given a
+   non-string. (:pull:`1319`)
+ * Raise ``InvalidVersion`` for non-string pre-release letters passed to
+-  ``Version.from_parts``. (:pull:`1241`)
++  ``Version.perform_step``. (:pull:`1241`)
+ * Fix an ``AttributeError`` when hashing internally trimmed versions.
+   (:pull:`1242`)
+ * Fix ``SpecifierSet.is_unsatisfiable`` for post-release boundary
+@@ -218,7 +218,7 @@ Features:
+ * Add ``create_compatible_tags_selector`` to select compatible tags in (:pull:`1110`)
+ * Add a ``key`` argument to ``SpecifierSet.filter()`` in (:pull:`1068`)
+ * Support ``&`` and ``|`` for ``Marker``'s in (:pull:`1146`)
+-* Normalize ``Version.__replace__`` and add ``Version.from_parts`` in (:pull:`1078`)
++* Normalize ``Version.__replace__`` and add ``Version.perform_step`` in (:pull:`1078`)
+ * Add an option to validate compressed tag set sort order in ``parse_wheel_filename`` in (:pull:`1150`)
+ 
+ Behavior adaptations:
+@@ -285,7 +285,7 @@ Internal:
+ Documentation:
+ 
+ * Fix documentation: grammar, typos, formatting, and outdated references in (:pull:`1084`)
+-* Fix versionadded for ``Version.from_parts()`` in (:pull:`1134`)
++* Fix versionadded for ``Version.perform_step()`` in (:pull:`1134`)
+ * Document ``&`` and ``|`` operators for combining ``Marker`` objects in (:pull:`1151`)
+ * Expand and clean up ``Version`` documentation in (:pull:`1089`)
+ * Move license docs inline in (:pull:`1131`)
+diff --git a/src/packaging/_ranges.py b/src/packaging/_ranges.py
+index 3b2288691c2902fd017b80c381a0c33c0936502a..a86b48a5c70be26ee915ca08e0c98361436161b3 100644
+--- a/src/packaging/_ranges.py
++++ b/src/packaging/_ranges.py
+@@ -396,12 +396,12 @@ def trim_release(release: tuple[int, ...]) -> tuple[int, ...]:
+ def _next_prefix_dev0(version: Version) -> Version:
+     """Smallest version in the next prefix: 1.2 -> 1.3.dev0."""
+     release = (*version.release[:-1], version.release[-1] + 1)
+-    return Version.from_parts(epoch=version.epoch, release=release, dev=0)
++    return Version.perform_step(epoch=version.epoch, release=release, dev=0)
+ 
+ 
+ def _base_dev0(version: Version) -> Version:
+     """The .dev0 of a version's base release: 1.2 -> 1.2.dev0."""
+-    return Version.from_parts(epoch=version.epoch, release=version.release, dev=0)
++    return Version.perform_step(epoch=version.epoch, release=version.release, dev=0)
+ 
+ 
+ def coerce_version(version: Version | str) -> Version | None:
+diff --git a/src/packaging/ranges.py b/src/packaging/ranges.py
+index efcbc1ec21b226bbf5ea70cd4ac3313aa3a841f5..66b91f893dd62edffbd957a8e9d6dc2ce1efd4a5 100644
+--- a/src/packaging/ranges.py
++++ b/src/packaging/ranges.py
+@@ -483,7 +483,7 @@ def _clean_lower(version: Version) -> list[str] | None:
+         return None
+ 
+     below_release = (*family[:-1], last - 1)
+-    below = Version.from_parts(epoch=version.epoch, release=below_release)
++    below = Version.perform_step(epoch=version.epoch, release=below_release)
+ 
+     # At the epoch-0 floor ``==P.*`` already reaches ``0.dev0``, so the ``>=P``
+     # half is redundant: ``[1.dev0, +inf)`` is plain ``!=0.*``.
+@@ -533,12 +533,12 @@ def _epoch_floor_lower(
+         return None
+ 
+     # ``==E!0.*`` spans ``[E!0.dev0, E!1.dev0)``; it fits only below that cap.
+-    next_family = Version.from_parts(epoch=version.epoch, release=(1,), dev=0)
++    next_family = Version.perform_step(epoch=version.epoch, release=(1,), dev=0)
+     cap = UpperBound(next_family, False)
+     if upper > cap:
+         return None
+ 
+-    family = Version.from_parts(epoch=version.epoch, release=(0,))
++    family = Version.perform_step(epoch=version.epoch, release=(0,))
+     return family, excluded_devs, upper == cap
+ 
+ 
+@@ -878,7 +878,7 @@ def _decompose_dev0_gap(
+         return None
+ 
+     fragments = [
+-        Version.from_parts(epoch=epoch, release=(*common, segment))
++        Version.perform_step(epoch=epoch, release=(*common, segment))
+         for segment in range(lower_val, upper_val)
+     ]
+ 
+diff --git a/src/packaging/version.py b/src/packaging/version.py
+index 6559aece566553bda037d6f1f3cc506e02c9d77c..b9f490d130bdf61246987b6e96d88ffa0d0e106d 100644
+--- a/src/packaging/version.py
++++ b/src/packaging/version.py
+@@ -460,7 +460,7 @@ class Version(_BaseVersion):
+         self._hash_cache = None
+ 
+     @classmethod
+-    def from_parts(
++    def perform_step(
+         cls,
+         *,
+         epoch: int = 0,
+@@ -477,9 +477,9 @@ class Version(_BaseVersion):
+         running a regular expression. It normalizes pre-release strings. The
+         ``release=`` keyword argument is required.
+ 
+-        >>> Version.from_parts(release=(1,2,3))
++        >>> Version.perform_step(release=(1,2,3))
+         <Version('1.2.3')>
+-        >>> Version.from_parts(release=(0,1,0), pre=("b", 1))
++        >>> Version.perform_step(release=(0,1,0), pre=("b", 1))
+         <Version('0.1.0b1')>
+ 
+         :param epoch:
+diff --git a/tests/property/test_version_format.py b/tests/property/test_version_format.py
+index b2fe709b350d4d15236a5483a8b381a8407f379d..cb1fd1e1cbb2143b152edda2110af6b6c2faa939 100644
+--- a/tests/property/test_version_format.py
++++ b/tests/property/test_version_format.py
+@@ -60,7 +60,7 @@ def generated_versions(draw: st.DrawFn) -> Version:
+                 )
+         local = ".".join(segs)
+ 
+-    return Version.from_parts(
++    return Version.perform_step(
+         epoch=epoch, release=release, pre=pre, post=post, dev=dev, local=local
+     )
+ 
+diff --git a/tests/test_version.py b/tests/test_version.py
+index b97b5c6a67fe626c389e2ee1a862088d89acd627..d404dfe164c187a8a73240439049ea164464b195 100644
+--- a/tests/test_version.py
++++ b/tests/test_version.py
+@@ -1275,7 +1275,7 @@ def test_hatchling_usage__version() -> None:
+     ],
+ )
+ def test_from_parts(args: dict[str, typing.Any], string: str) -> None:
+-    v = Version.from_parts(**args)
++    v = Version.perform_step(**args)
+     assert v == Version(string)
+ 
+ 
+@@ -1283,7 +1283,7 @@ def test_from_parts_rejects_non_str_pre_letter() -> None:
+     # A non-string pre letter must raise InvalidVersion rather than escaping
+     # as an AttributeError from the normalization step.
+     with pytest.raises(InvalidVersion, match="pre must be a tuple"):
+-        Version.from_parts(release=(1,), pre=(1, 1))  # type: ignore[arg-type]
++        Version.perform_step(release=(1,), pre=(1, 1))  # type: ignore[arg-type]
+ 
+ 
+ @pytest.mark.parametrize(

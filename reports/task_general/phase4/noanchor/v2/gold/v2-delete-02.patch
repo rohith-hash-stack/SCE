@@ -1,0 +1,722 @@
+diff --git a/src/fastmcp/server/auth/__init__.py b/src/fastmcp/server/auth/__init__.py
+index a6da4b7be..c0b25e049 100644
+--- a/src/fastmcp/server/auth/__init__.py
++++ b/src/fastmcp/server/auth/__init__.py
+@@ -1,4 +1,4 @@
+-from .auth import OAuthProvider, TokenVerifier
++from .auth import OAuthProvider, TokenVerifier, RemoteAuthProvider
+ from .providers.jwt import JWTVerifier, StaticTokenVerifier
+ 
+ 
+@@ -7,6 +7,7 @@ __all__ = [
+     "TokenVerifier",
+     "JWTVerifier",
+     "StaticTokenVerifier",
++    "RemoteAuthProvider",
+ ]
+ 
+ 
+diff --git a/src/fastmcp/server/auth/auth.py b/src/fastmcp/server/auth/auth.py
+index 9fee9a2ee..d1e1271c5 100644
+--- a/src/fastmcp/server/auth/auth.py
++++ b/src/fastmcp/server/auth/auth.py
+@@ -1,7 +1,5 @@
+ from __future__ import annotations
+ 
+-from typing import TYPE_CHECKING
+-
+ from mcp.server.auth.provider import (
+     AccessToken,
+     AuthorizationCode,
+@@ -11,6 +9,10 @@ from mcp.server.auth.provider import (
+ from mcp.server.auth.provider import (
+     TokenVerifier as TokenVerifierProtocol,
+ )
++from mcp.server.auth.routes import (
++    create_auth_routes,
++    create_protected_resource_routes,
++)
+ from mcp.server.auth.settings import (
+     ClientRegistrationOptions,
+     RevocationOptions,
+@@ -18,11 +20,8 @@ from mcp.server.auth.settings import (
+ from pydantic import AnyHttpUrl
+ from starlette.routing import Route
+ 
+-if TYPE_CHECKING:
+-    pass
+-
+ 
+-class AuthProvider:
++class AuthProvider(TokenVerifierProtocol):
+     """Base class for all FastMCP authentication providers.
+ 
+     This class provides a unified interface for all authentication providers,
+@@ -31,9 +30,18 @@ class AuthProvider:
+     custom authentication routes.
+     """
+ 
+-    def __init__(self, required_scopes: list[str] | None = None):
+-        """Initialize the auth provider."""
+-        self.required_scopes: list[str] = required_scopes or []
++    def __init__(self, resource_server_url: AnyHttpUrl | str | None = None):
++        """
++        Initialize the auth provider.
++
++        Args:
++            resource_server_url: The URL of this resource server. This is used
++            for RFC 8707 resource indicators, including creating the WWW-Authenticate
++            header.
++        """
++        if isinstance(resource_server_url, str):
++            resource_server_url = AnyHttpUrl(resource_server_url)
++        self.resource_server_url = resource_server_url
+ 
+     async def verify_token(self, token: str) -> AccessToken | None:
+         """Verify a bearer token and return access info if valid.
+@@ -48,22 +56,34 @@ class AuthProvider:
+         """
+         raise NotImplementedError("Subclasses must implement verify_token")
+ 
+-    def customize_auth_routes(self, routes: list[Route]) -> list[Route]:
+-        """Customize authentication routes after standard creation.
++    def get_routes(self) -> list[Route]:
++        """Get the routes for this authentication provider.
+ 
+-        This method allows providers to modify or add to the standard OAuth routes.
+-        The default implementation returns the routes unchanged.
+-
+-        Args:
+-            routes: List of standard routes (may be empty for token-only providers)
++        Each provider is responsible for creating whatever routes it needs:
++        - TokenVerifier: typically no routes (default implementation)
++        - RemoteAuthProvider: protected resource metadata routes
++        - OAuthProvider: full OAuth authorization server routes
++        - Custom providers: whatever routes they need
+ 
+         Returns:
+-            List of routes (potentially modified or extended)
++            List of routes for this provider
+         """
+-        return routes
++        return []
++
++    def get_resource_metadata_url(self) -> AnyHttpUrl | None:
++        """Get the resource metadata URL for RFC 9728 compliance."""
++        if self.resource_server_url is None:
++            return None
+ 
++        # Add .well-known path for RFC 9728 compliance
++        resource_metadata_url = AnyHttpUrl(
++            str(self.resource_server_url).rstrip("/")
++            + "/.well-known/oauth-protected-resource"
++        )
++        return resource_metadata_url
+ 
+-class TokenVerifier(AuthProvider, TokenVerifierProtocol):
++
++class TokenVerifier(AuthProvider):
+     """Base class for token verifiers (Resource Servers).
+ 
+     This class provides token verification capability without OAuth server functionality.
+@@ -79,26 +99,71 @@ class TokenVerifier(AuthProvider, TokenVerifierProtocol):
+         Initialize the token verifier.
+ 
+         Args:
+-            resource_server_url: The URL of this resource server (for RFC 8707 resource indicators)
++            resource_server_url: The URL of this resource server. This is used
++            for RFC 8707 resource indicators, including creating the WWW-Authenticate
++            header.
+             required_scopes: Scopes that are required for all requests
+         """
+-        # Initialize AuthProvider (no args needed)
+-        AuthProvider.__init__(self, required_scopes=required_scopes)
+-
+-        # Handle our own resource_server_url and required_scopes
+-        self.resource_server_url: AnyHttpUrl | None
+-        if resource_server_url is None:
+-            self.resource_server_url = None
+-        elif isinstance(resource_server_url, str):
+-            self.resource_server_url = AnyHttpUrl(resource_server_url)
+-        else:
+-            self.resource_server_url = resource_server_url
++        super().__init__(resource_server_url=resource_server_url)
++        self.required_scopes = required_scopes or []
+ 
+     async def verify_token(self, token: str) -> AccessToken | None:
+         """Verify a bearer token and return access info if valid."""
+         raise NotImplementedError("Subclasses must implement verify_token")
+ 
+ 
++class RemoteAuthProvider(AuthProvider):
++    """Authentication provider for resource servers that verify tokens from known authorization servers.
++
++    This provider composes a TokenVerifier with authorization server metadata to create
++    standardized OAuth 2.0 Protected Resource endpoints (RFC 9728). Perfect for:
++    - JWT verification with known issuers
++    - Remote token introspection services
++    - Any resource server that knows where its tokens come from
++
++    Use this when you have token verification logic and want to advertise
++    the authorization servers that issue valid tokens.
++    """
++
++    def __init__(
++        self,
++        token_verifier: TokenVerifier,
++        authorization_servers: list[AnyHttpUrl],
++        resource_server_url: AnyHttpUrl | str,
++    ):
++        """Initialize the remote auth provider.
++
++        Args:
++            token_verifier: TokenVerifier instance for token validation
++            authorization_servers: List of authorization servers that issue valid tokens
++            resource_server_url: URL of this resource server. This is used
++            for RFC 8707 resource indicators, including creating the WWW-Authenticate
++            header.
++        """
++        super().__init__(resource_server_url=resource_server_url)
++        self.token_verifier = token_verifier
++        self.authorization_servers = authorization_servers
++
++    async def verify_token(self, token: str) -> AccessToken | None:
++        """Verify token using the configured token verifier."""
++        return await self.token_verifier.verify_token(token)
++
++    def get_routes(self) -> list[Route]:
++        """Get OAuth routes for this provider.
++
++        By default, returns only the standardized OAuth 2.0 Protected Resource routes.
++        Subclasses can override this method to add additional routes by calling
++        super().get_routes() and extending the returned list.
++        """
++        assert self.resource_server_url is not None
++
++        return create_protected_resource_routes(
++            resource_url=self.resource_server_url,
++            authorization_servers=self.authorization_servers,
++            scopes_supported=self.token_verifier.required_scopes,
++        )
++
++
+ class OAuthProvider(
+     AuthProvider,
+     OAuthAuthorizationServerProvider[AuthorizationCode, RefreshToken, AccessToken],
+@@ -181,17 +246,33 @@ class OAuthProvider(
+         """
+         return await self.load_access_token(token)
+ 
+-    def customize_auth_routes(self, routes: list[Route]) -> list[Route]:
+-        """Customize OAuth authentication routes after standard creation.
++    def get_routes(self) -> list[Route]:
++        """Get OAuth authorization server routes and optional protected resource routes.
+ 
+-        This method allows providers to modify the standard OAuth routes
+-        returned by create_auth_routes. The default implementation returns
+-        the routes unchanged.
+-
+-        Args:
+-            routes: List of standard OAuth routes from create_auth_routes
++        This method creates the full set of OAuth routes including:
++        - Standard OAuth authorization server routes (/.well-known/oauth-authorization-server, /authorize, /token, etc.)
++        - Optional protected resource routes if resource_server_url is configured
+ 
+         Returns:
+-            List of routes (potentially modified)
++            List of OAuth routes
+         """
+-        return routes
++
++        # Create standard OAuth authorization server routes
++        oauth_routes = create_auth_routes(
++            provider=self,
++            issuer_url=self.issuer_url,
++            service_documentation_url=self.service_documentation_url,
++            client_registration_options=self.client_registration_options,
++            revocation_options=self.revocation_options,
++        )
++
++        # Add protected resource routes if this server is also acting as a resource server
++        if self.resource_server_url:
++            protected_routes = create_protected_resource_routes(
++                resource_url=self.resource_server_url,
++                authorization_servers=[self.issuer_url],
++                scopes_supported=self.required_scopes,
++            )
++            oauth_routes.extend(protected_routes)
++
++        return oauth_routes
+diff --git a/src/fastmcp/server/auth/providers/jwt.py b/src/fastmcp/server/auth/providers/jwt.py
+index 30cfb1ded..0a213099b 100644
+--- a/src/fastmcp/server/auth/providers/jwt.py
++++ b/src/fastmcp/server/auth/providers/jwt.py
+@@ -16,7 +16,7 @@ from pydantic import AnyHttpUrl, SecretStr
+ from pydantic_settings import BaseSettings, SettingsConfigDict
+ from typing_extensions import TypedDict
+ 
+-from fastmcp.server.auth.auth import TokenVerifier
++from fastmcp.server.auth import TokenVerifier
+ from fastmcp.server.auth.registry import register_provider
+ from fastmcp.utilities.logging import get_logger
+ from fastmcp.utilities.types import NotSet, NotSetT
+diff --git a/src/fastmcp/server/auth/providers/workos.py b/src/fastmcp/server/auth/providers/workos.py
+index ff38b275c..21ad5f60c 100644
+--- a/src/fastmcp/server/auth/providers/workos.py
++++ b/src/fastmcp/server/auth/providers/workos.py
+@@ -1,15 +1,12 @@
+ from __future__ import annotations
+ 
+ import httpx
+-from mcp.server.auth.provider import (
+-    AccessToken,
+-)
+ from pydantic import AnyHttpUrl
+ from pydantic_settings import BaseSettings, SettingsConfigDict
+ from starlette.responses import JSONResponse
+-from starlette.routing import BaseRoute, Route
++from starlette.routing import Route
+ 
+-from fastmcp.server.auth.auth import AuthProvider, TokenVerifier
++from fastmcp.server.auth import RemoteAuthProvider, TokenVerifier
+ from fastmcp.server.auth.providers.jwt import JWTVerifier
+ from fastmcp.server.auth.registry import register_provider
+ from fastmcp.utilities.logging import get_logger
+@@ -31,7 +28,7 @@ class AuthKitProviderSettings(BaseSettings):
+ 
+ 
+ @register_provider("AUTHKIT")
+-class AuthKitProvider(AuthProvider):
++class AuthKitProvider(RemoteAuthProvider):
+     """AuthKit metadata provider for DCR (Dynamic Client Registration).
+ 
+     This provider implements AuthKit integration using metadata forwarding
+@@ -83,8 +80,6 @@ class AuthKitProvider(AuthProvider):
+             required_scopes: Optional list of scopes to require for all requests
+             token_verifier: Optional token verifier. If None, creates JWT verifier for AuthKit
+         """
+-        super().__init__()
+-
+         settings = AuthKitProviderSettings.model_validate(
+             {
+                 k: v
+@@ -109,19 +104,21 @@ class AuthKitProvider(AuthProvider):
+                 required_scopes=settings.required_scopes,
+             )
+ 
+-        self.token_verifier = token_verifier
+-
+-    async def verify_token(self, token: str) -> AccessToken | None:
+-        """Verify an AuthKit token using the configured token verifier."""
+-        return await self.token_verifier.verify_token(token)
++        # Initialize RemoteAuthProvider with AuthKit as the authorization server
++        super().__init__(
++            token_verifier=token_verifier,
++            authorization_servers=[AnyHttpUrl(self.authkit_domain)],
++            resource_server_url=self.base_url,
++        )
+ 
+-    def customize_auth_routes(self, routes: list[BaseRoute]) -> list[BaseRoute]:
+-        """Add AuthKit metadata endpoints.
++    def get_routes(self) -> list[Route]:
++        """Get OAuth routes including AuthKit authorization server metadata forwarding.
+ 
+-        This adds:
+-        - /.well-known/oauth-authorization-server (forwards AuthKit metadata)
+-        - /.well-known/oauth-protected-resource (returns FastMCP resource info)
++        This returns the standard protected resource routes plus an authorization server
++        metadata endpoint that forwards AuthKit's OAuth metadata to clients.
+         """
++        # Get the standard protected resource routes from RemoteAuthProvider
++        routes = super().get_routes()
+ 
+         async def oauth_authorization_server_metadata(request):
+             """Forward AuthKit OAuth authorization server metadata with FastMCP customizations."""
+@@ -142,29 +139,13 @@ class AuthKitProvider(AuthProvider):
+                     status_code=500,
+                 )
+ 
+-        async def oauth_protected_resource_metadata(request):
+-            """Return FastMCP resource server metadata."""
+-            return JSONResponse(
+-                {
+-                    "resource": self.base_url,
+-                    "authorization_servers": [self.authkit_domain],
+-                    "bearer_methods_supported": ["header"],
+-                }
++        # Add AuthKit authorization server metadata forwarding
++        routes.append(
++            Route(
++                "/.well-known/oauth-authorization-server",
++                endpoint=oauth_authorization_server_metadata,
++                methods=["GET"],
+             )
+-
+-        routes.extend(
+-            [
+-                Route(
+-                    "/.well-known/oauth-authorization-server",
+-                    endpoint=oauth_authorization_server_metadata,
+-                    methods=["GET"],
+-                ),
+-                Route(
+-                    "/.well-known/oauth-protected-resource",
+-                    endpoint=oauth_protected_resource_metadata,
+-                    methods=["GET"],
+-                ),
+-            ]
+         )
+ 
+         return routes
+diff --git a/src/fastmcp/server/http.py b/src/fastmcp/server/http.py
+index 2192ac459..53c539d42 100644
+--- a/src/fastmcp/server/http.py
++++ b/src/fastmcp/server/http.py
+@@ -11,12 +11,10 @@ from mcp.server.auth.middleware.bearer_auth import (
+     RequireAuthMiddleware,
+ )
+ from mcp.server.auth.provider import TokenVerifier as TokenVerifierProtocol
+-from mcp.server.auth.routes import create_auth_routes
+ from mcp.server.lowlevel.server import LifespanResultT
+ from mcp.server.sse import SseServerTransport
+ from mcp.server.streamable_http import EventStore
+ from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
+-from pydantic import AnyHttpUrl
+ from starlette.applications import Starlette
+ from starlette.middleware import Middleware
+ from starlette.middleware.authentication import AuthenticationMiddleware
+@@ -25,7 +23,7 @@ from starlette.responses import Response
+ from starlette.routing import BaseRoute, Mount, Route
+ from starlette.types import Lifespan, Receive, Scope, Send
+ 
+-from fastmcp.server.auth.auth import AuthProvider, OAuthProvider, TokenVerifier
++from fastmcp.server.auth.auth import AuthProvider
+ from fastmcp.utilities.logging import get_logger
+ 
+ if TYPE_CHECKING:
+@@ -71,51 +69,6 @@ class RequestContextMiddleware:
+             await self.app(scope, receive, send)
+ 
+ 
+-def setup_auth_middleware_and_routes(
+-    auth: AuthProvider,
+-) -> tuple[list[Middleware], list[Route], list[str]]:
+-    """Set up authentication middleware and routes if auth is enabled.
+-
+-    Args:
+-        auth: An AuthProvider for authentication (TokenVerifier or OAuthProvider)
+-
+-    Returns:
+-        Tuple of (middleware, auth_routes, required_scopes)
+-    """
+-    middleware: list[Middleware] = [
+-        Middleware(
+-            AuthenticationMiddleware,
+-            backend=BearerAuthBackend(cast(TokenVerifierProtocol, auth)),
+-        ),
+-        Middleware(AuthContextMiddleware),
+-    ]
+-
+-    auth_routes: list[Route] = []
+-    required_scopes: list[str] = auth.required_scopes or []
+-
+-    # Check if it's an OAuthProvider (has OAuth server capability)
+-    if isinstance(auth, OAuthProvider):
+-        # OAuthProvider: create standard OAuth routes first
+-        standard_routes = list(
+-            create_auth_routes(
+-                provider=auth,
+-                issuer_url=auth.issuer_url,
+-                service_documentation_url=auth.service_documentation_url,
+-                client_registration_options=auth.client_registration_options,
+-                revocation_options=auth.revocation_options,
+-            )
+-        )
+-
+-        # Allow provider to customize routes (e.g., for proxy behavior or metadata endpoints)
+-        auth_routes = auth.customize_auth_routes(standard_routes)
+-    else:
+-        # Simple AuthProvider or TokenVerifier: start with empty routes
+-        # Allow provider to add custom routes (e.g., metadata endpoints)
+-        auth_routes = auth.customize_auth_routes([])
+-
+-    return middleware, auth_routes, required_scopes
+-
+-
+ def create_base_app(
+     routes: list[BaseRoute],
+     middleware: list[Middleware],
+@@ -183,24 +136,27 @@ def create_sse_app(
+             )
+         return Response()
+ 
+-    # Get auth middleware and routes
++    # Set up auth if enabled
+     if auth:
+-        auth_middleware, auth_routes, required_scopes = (
+-            setup_auth_middleware_and_routes(auth)
+-        )
++        # Create auth middleware
++        auth_middleware = [
++            Middleware(
++                AuthenticationMiddleware,
++                backend=BearerAuthBackend(auth),
++            ),
++            Middleware(AuthContextMiddleware),
++        ]
++
++        # Get auth routes and scopes
++        auth_routes = auth.get_routes()
++        required_scopes = getattr(auth, "required_scopes", None) or []
++
++        # Get resource metadata URL for WWW-Authenticate header
++        resource_metadata_url = auth.get_resource_metadata_url()
+ 
+         server_routes.extend(auth_routes)
+         server_middleware.extend(auth_middleware)
+ 
+-        # Determine resource_metadata_url for TokenVerifier
+-        resource_metadata_url = None
+-        if isinstance(auth, TokenVerifier) and auth.resource_server_url:
+-            # Add .well-known path for RFC 9728 compliance
+-            resource_metadata_url = AnyHttpUrl(
+-                str(auth.resource_server_url).rstrip("/")
+-                + "/.well-known/oauth-protected-resource"
+-            )
+-
+         # Auth is enabled, wrap endpoints with RequireAuthMiddleware
+         server_routes.append(
+             Route(
+@@ -328,22 +284,25 @@ def create_streamable_http_app(
+ 
+     # Add StreamableHTTP routes with or without auth
+     if auth:
+-        auth_middleware, auth_routes, required_scopes = (
+-            setup_auth_middleware_and_routes(auth)
+-        )
++        # Create auth middleware
++        auth_middleware = [
++            Middleware(
++                AuthenticationMiddleware,
++                backend=BearerAuthBackend(cast(TokenVerifierProtocol, auth)),
++            ),
++            Middleware(AuthContextMiddleware),
++        ]
++
++        # Get auth routes and scopes
++        auth_routes = auth.get_routes()
++        required_scopes = getattr(auth, "required_scopes", None) or []
++
++        # Get resource metadata URL for WWW-Authenticate header
++        resource_metadata_url = auth.get_resource_metadata_url()
+ 
+         server_routes.extend(auth_routes)
+         server_middleware.extend(auth_middleware)
+ 
+-        # Determine resource_metadata_url for TokenVerifier
+-        resource_metadata_url = None
+-        if isinstance(auth, TokenVerifier) and auth.resource_server_url:
+-            # Add .well-known path for RFC 9728 compliance
+-            resource_metadata_url = AnyHttpUrl(
+-                str(auth.resource_server_url).rstrip("/")
+-                + "/.well-known/oauth-protected-resource"
+-            )
+-
+         # Auth is enabled, wrap endpoint with RequireAuthMiddleware
+         server_routes.append(
+             Mount(
+diff --git a/tests/server/http/test_auth_setup.py b/tests/server/http/test_auth_setup.py
+deleted file mode 100644
+index 695f05423..000000000
+--- a/tests/server/http/test_auth_setup.py
++++ /dev/null
+@@ -1,189 +0,0 @@
+-"""Tests for authentication setup in HTTP apps."""
+-
+-import pytest
+-from mcp.server.auth.middleware.bearer_auth import BearerAuthBackend
+-from mcp.server.auth.provider import AccessToken
+-from starlette.middleware import Middleware
+-from starlette.middleware.authentication import AuthenticationMiddleware
+-
+-from fastmcp.server.auth.providers.in_memory import InMemoryOAuthProvider
+-from fastmcp.server.auth.providers.jwt import JWTVerifier, RSAKeyPair
+-from fastmcp.server.http import setup_auth_middleware_and_routes
+-
+-
+-class TestSetupAuthMiddlewareAndRoutes:
+-    """Test setup_auth_middleware_and_routes with TokenVerifier providers."""
+-
+-    @pytest.fixture
+-    def jwt_verifier(self) -> JWTVerifier:
+-        """Create JWTVerifier for testing."""
+-        key_pair = RSAKeyPair.generate()
+-        return JWTVerifier(
+-            public_key=key_pair.public_key,
+-            issuer="https://test.example.com",
+-            audience="https://api.example.com",
+-            required_scopes=["read", "write"],
+-        )
+-
+-    @pytest.fixture
+-    def in_memory_provider(self) -> InMemoryOAuthProvider:
+-        """Create InMemoryOAuthProvider for testing."""
+-        return InMemoryOAuthProvider(
+-            base_url="https://test.example.com",
+-            required_scopes=["user"],
+-        )
+-
+-    def test_setup_with_jwt_verifier(self, jwt_verifier: JWTVerifier):
+-        """Test that setup works with JWTVerifier as TokenVerifier."""
+-        middleware, auth_routes, required_scopes = setup_auth_middleware_and_routes(
+-            jwt_verifier
+-        )
+-
+-        # Should return middleware list
+-        assert isinstance(middleware, list)
+-        assert len(middleware) == 2  # AuthenticationMiddleware + AuthContextMiddleware
+-
+-        # First middleware should be AuthenticationMiddleware with BearerAuthBackend
+-        auth_middleware = middleware[0]
+-        assert isinstance(auth_middleware, Middleware)
+-        assert auth_middleware.cls == AuthenticationMiddleware
+-        assert "backend" in auth_middleware.kwargs
+-
+-        backend = auth_middleware.kwargs["backend"]
+-        assert isinstance(backend, BearerAuthBackend)
+-        assert backend.token_verifier is jwt_verifier  # type: ignore[attr-defined]
+-
+-        # Should return auth routes
+-        assert isinstance(auth_routes, list)
+-        assert len(auth_routes) == 0  # TokenVerifier should not have OAuth routes
+-
+-        # Should return required scopes
+-        assert required_scopes == ["read", "write"]
+-
+-    def test_setup_with_in_memory_provider(
+-        self, in_memory_provider: InMemoryOAuthProvider
+-    ):
+-        """Test that setup works with InMemoryOAuthProvider as TokenVerifier."""
+-        middleware, auth_routes, required_scopes = setup_auth_middleware_and_routes(
+-            in_memory_provider
+-        )
+-
+-        # Should return middleware list
+-        assert isinstance(middleware, list)
+-        assert len(middleware) == 2
+-
+-        # Backend should use the provider as token verifier
+-        auth_middleware = middleware[0]
+-        backend = auth_middleware.kwargs["backend"]
+-        assert isinstance(backend, BearerAuthBackend)
+-        assert backend.token_verifier is in_memory_provider  # type: ignore[attr-defined]
+-
+-        # Should return required scopes
+-        assert required_scopes == ["user"]
+-
+-    def test_setup_preserves_provider_functionality(self, jwt_verifier: JWTVerifier):
+-        """Test that setup doesn't break the provider's functionality."""
+-        # Setup should not modify the provider
+-        original_issuer = jwt_verifier.issuer
+-        original_scopes = jwt_verifier.required_scopes
+-
+-        middleware, auth_routes, required_scopes = setup_auth_middleware_and_routes(
+-            jwt_verifier
+-        )
+-
+-        # Provider should be unchanged
+-        assert jwt_verifier.issuer == original_issuer
+-        assert jwt_verifier.required_scopes == original_scopes
+-
+-        # Provider should still work as TokenVerifier
+-        assert hasattr(jwt_verifier, "verify_token")
+-        assert callable(jwt_verifier.verify_token)
+-
+-
+-class MockOAuthProvider:
+-    """Mock OAuth provider that implements TokenVerifier."""
+-
+-    def __init__(self, required_scopes=None, issuer_url="http://localhost:8000"):
+-        from pydantic import AnyHttpUrl
+-
+-        from fastmcp.server.auth.auth import (
+-            ClientRegistrationOptions,
+-            RevocationOptions,
+-        )
+-
+-        self.required_scopes = required_scopes or []
+-        self.issuer_url = AnyHttpUrl(issuer_url)
+-        self.service_documentation_url = None
+-        self.client_registration_options = ClientRegistrationOptions(enabled=False)
+-        self.revocation_options = RevocationOptions(enabled=False)
+-
+-    async def verify_token(self, token: str) -> AccessToken | None:
+-        """Mock verify_token implementation."""
+-        if token == "valid-token":
+-            return AccessToken(
+-                token=token,
+-                client_id="mock-client",
+-                scopes=self.required_scopes,
+-                expires_at=None,
+-            )
+-        return None
+-
+-    def customize_auth_routes(self, routes):
+-        """Mock customize_auth_routes implementation."""
+-        return routes
+-
+-
+-class TestSetupWithMockProvider:
+-    """Test setup function with mock provider."""
+-
+-    def test_setup_with_mock_token_verifier(self):
+-        """Test that setup works with any TokenVerifier implementation."""
+-        mock_provider = MockOAuthProvider(required_scopes=["mock-scope"])
+-
+-        middleware, auth_routes, required_scopes = setup_auth_middleware_and_routes(
+-            mock_provider  # type: ignore[arg-type]
+-        )
+-
+-        # Should work with any TokenVerifier
+-        assert len(middleware) == 2
+-        auth_middleware = middleware[0]
+-        backend = auth_middleware.kwargs["backend"]
+-        assert isinstance(backend, BearerAuthBackend)
+-        assert backend.token_verifier is mock_provider  # type: ignore[attr-defined]
+-
+-        assert required_scopes == ["mock-scope"]
+-
+-    async def test_setup_middleware_can_authenticate(self):
+-        """Test that the setup middleware can actually authenticate requests."""
+-        mock_provider = MockOAuthProvider()
+-
+-        middleware, _, _ = setup_auth_middleware_and_routes(mock_provider)  # type: ignore[arg-type]
+-
+-        # Extract the BearerAuthBackend
+-        auth_middleware = middleware[0]
+-        backend = auth_middleware.kwargs["backend"]
+-
+-        # Test authentication with valid token
+-        from starlette.requests import HTTPConnection
+-
+-        scope = {
+-            "type": "http",
+-            "headers": [(b"authorization", b"Bearer valid-token")],
+-        }
+-        conn = HTTPConnection(scope)
+-
+-        result = await backend.authenticate(conn)  # type: ignore[attr-defined]
+-        assert result is not None
+-
+-        credentials, user = result
+-        assert user.username == "mock-client"
+-
+-        # Test authentication with invalid token
+-        scope = {
+-            "type": "http",
+-            "headers": [(b"authorization", b"Bearer invalid-token")],
+-        }
+-        conn = HTTPConnection(scope)
+-
+-        result = await backend.authenticate(conn)  # type: ignore[attr-defined]
+-        assert result is None

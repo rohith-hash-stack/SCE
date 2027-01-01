@@ -1,0 +1,262 @@
+diff --git a/docs/development/upgrade-guide.mdx b/docs/development/upgrade-guide.mdx
+index 0fcf5ab47cc3f46fcdd5cef36406dce3533c577f..29d8ce4faa5a51b39e6295f7c2e9393c57e58d11 100644
+--- a/docs/development/upgrade-guide.mdx
++++ b/docs/development/upgrade-guide.mdx
+@@ -374,7 +374,7 @@ Context state has changed from request-scoped to session-scoped, persisting acro
+ @mcp.tool
+ def my_tool(ctx: Context) -> str:
+     ctx.set_state("key", "value")
+-    value = ctx.get_state("key")
++    value = ctx.get_state(key="key")
+     return value
+ ```
+ 
+@@ -382,7 +382,7 @@ def my_tool(ctx: Context) -> str:
+ @mcp.tool
+ async def my_tool(ctx: Context) -> str:
+     await ctx.set_state("key", "value")
+-    value = await ctx.get_state("key")
++    value = await ctx.get_state(key="key")
+     return value
+ ```
+ </CodeGroup>
+diff --git a/docs/development/v3-notes/v3-features.mdx b/docs/development/v3-notes/v3-features.mdx
+index 86a78afdd7a533ea01bab66e516c352b97a09492..92e628984513fc9e387372194a2c103c3196f84a 100644
+--- a/docs/development/v3-notes/v3-features.mdx
++++ b/docs/development/v3-notes/v3-features.mdx
+@@ -208,7 +208,7 @@ v3.0 changes context state from request-scoped to session-scoped. State now pers
+ ```python
+ @mcp.tool
+ async def increment_counter(ctx: Context) -> int:
+-    count = await ctx.get_state("counter") or 0
++    count = await ctx.get_state(key="counter") or 0
+     await ctx.set_state("counter", count + 1)
+     return count + 1
+ ```
+@@ -1052,11 +1052,11 @@ Now applies to all server startup methods, not just the CLI.
+ ```python
+ # v2.x
+ ctx.set_state("key", "value")
+-value = ctx.get_state("key")
++value = ctx.get_state(key="key")
+ 
+ # v3.0
+ await ctx.set_state("key", "value")
+-value = await ctx.get_state("key")
++value = await ctx.get_state(key="key")
+ ```
+ 
+ State now persists across requests within a session. See "Session-Scoped State" above.
+diff --git a/docs/python-sdk/fastmcp-server-context.mdx b/docs/python-sdk/fastmcp-server-context.mdx
+index 85688d54fc2fc4f62662195b51636a5dfb4a2517..6d91ddba51f7300537e2964c644a98ce98c56d70 100644
+--- a/docs/python-sdk/fastmcp-server-context.mdx
++++ b/docs/python-sdk/fastmcp-server-context.mdx
+@@ -75,7 +75,7 @@ async def my_tool(x: int, ctx: Context) -> str:
+ 
+     # Manage state across the session (persists across requests)
+     await ctx.set_state("key", "value")
+-    value = await ctx.get_state("key")
++    value = await ctx.get_state(key="key")
+ 
+     return str(x)
+ ```
+diff --git a/docs/servers/context.mdx b/docs/servers/context.mdx
+index 5dcea7f67b7ca2e699e8868d5edbdbcf167d9711..9fe830e890e23bb16e65f65eba3631404daf76e8 100644
+--- a/docs/servers/context.mdx
++++ b/docs/servers/context.mdx
+@@ -224,14 +224,14 @@ mcp = FastMCP("stateful-app")
+ @mcp.tool
+ async def increment_counter(ctx: Context) -> int:
+     """Increment a counter that persists across tool calls."""
+-    count = await ctx.get_state("counter") or 0
++    count = await ctx.get_state(key="counter") or 0
+     await ctx.set_state("counter", count + 1)
+     return count + 1
+ 
+ @mcp.tool
+ async def get_counter(ctx: Context) -> int:
+     """Get the current counter value."""
+-    return await ctx.get_state("counter") or 0
++    return await ctx.get_state(key="counter") or 0
+ ```
+ 
+ Each client session has its own isolated state—two different clients calling `increment_counter` will each have their own counter.
+diff --git a/examples/persistent_state/server.py b/examples/persistent_state/server.py
+index df44cd94c3bd34f5ee97077f21fe744525086d59..2aa44599e134ac7b2d71bdda91b32b14f2d9a17a 100644
+--- a/examples/persistent_state/server.py
++++ b/examples/persistent_state/server.py
+@@ -23,7 +23,7 @@ async def set_value(key: str, value: str, ctx: Context) -> str:
+ @server.tool
+ async def get_value(key: str, ctx: Context) -> str:
+     """Retrieve a value from session state."""
+-    value = await ctx.get_state(key)
++    value = await ctx.get_state(key=key)
+     if value is None:
+         return f"Key '{key}' not found"
+     return f"'{key}' = '{value}'"
+diff --git a/src/fastmcp/server/context.py b/src/fastmcp/server/context.py
+index 9dbc9376cfb476260d6ba18085573b0126cbf455..c16e7d03ab639775e1a6f66005244d126a276c94 100644
+--- a/src/fastmcp/server/context.py
++++ b/src/fastmcp/server/context.py
+@@ -158,7 +158,7 @@ class Context:
+ 
+         # Manage state across the session (persists across requests)
+         await ctx.set_state("key", "value")
+-        value = await ctx.get_state("key")
++        value = await ctx.get_state(key="key")
+ 
+         return str(x)
+     ```
+@@ -968,7 +968,7 @@ class Context:
+             ttl=self._STATE_TTL_SECONDS,
+         )
+ 
+-    async def get_state(self, key: str) -> Any:
++    async def get_state(self, *, key: str) -> Any:
+         """Get a value from the session-scoped state store.
+ 
+         Returns None if the key is not found.
+diff --git a/src/fastmcp/server/transforms/enabled.py b/src/fastmcp/server/transforms/enabled.py
+index faf9aeaaad74a18bf986d0f230e1293d3f08f294..5263787f9d2bdc03e8f2bfbac36f790a4a50806f 100644
+--- a/src/fastmcp/server/transforms/enabled.py
++++ b/src/fastmcp/server/transforms/enabled.py
+@@ -297,7 +297,7 @@ if TYPE_CHECKING:
+ 
+ async def get_visibility_rules(context: Context) -> list[dict[str, Any]]:
+     """Load visibility rule dicts from session state."""
+-    return await context.get_state("_visibility_rules") or []
++    return await context.get_state(key="_visibility_rules") or []
+ 
+ 
+ async def save_visibility_rules(
+diff --git a/tests/server/middleware/test_initialization_middleware.py b/tests/server/middleware/test_initialization_middleware.py
+index 4716af5f07c70076a5803713edd1ea315ea21e16..adbeb173cbefb54d2f1cfa725611abdb30e70978 100644
+--- a/tests/server/middleware/test_initialization_middleware.py
++++ b/tests/server/middleware/test_initialization_middleware.py
+@@ -223,7 +223,7 @@ async def test_session_state_persists_across_tool_calls():
+ 
+             if context.fastmcp_context:
+                 # Read existing state
+-                counter = await context.fastmcp_context.get_state("call_counter")
++                counter = await context.fastmcp_context.get_state(key="call_counter")
+                 self.state_values.append(counter)
+ 
+                 # Increment and save
+@@ -394,7 +394,7 @@ async def test_state_isolation_between_streamable_http_clients():
+     @server.tool
+     async def store_and_read(value: str, ctx: Context) -> dict:
+         """Store a value and return session info."""
+-        existing = await ctx.get_state("client_value")
++        existing = await ctx.get_state(key="client_value")
+         await ctx.set_state("client_value", value)
+         return {
+             "existing": existing,
+diff --git a/tests/server/test_context.py b/tests/server/test_context.py
+index 373286d8a8d0ecda893382eea451e401cd04fca0..1ffe598dde3a361cdcb5ee95a9022b2fbc93a09b 100644
+--- a/tests/server/test_context.py
++++ b/tests/server/test_context.py
+@@ -104,24 +104,24 @@ class TestContextState:
+ 
+         async with Context(fastmcp=server, session=mock_session) as context:
+             # Initially empty
+-            assert await context.get_state("test1") is None
+-            assert await context.get_state("test2") is None
++            assert await context.get_state(key="test1") is None
++            assert await context.get_state(key="test2") is None
+ 
+             # Set values
+-            await context.set_state("test1", "value")
+-            await context.set_state("test2", 2)
++            await context.set_state(key="test1", value="value")
++            await context.set_state(key="test2", value=2)
+ 
+             # Retrieve values
+-            assert await context.get_state("test1") == "value"
+-            assert await context.get_state("test2") == 2
++            assert await context.get_state(key="test1") == "value"
++            assert await context.get_state(key="test2") == 2
+ 
+             # Update value
+-            await context.set_state("test1", "new_value")
+-            assert await context.get_state("test1") == "new_value"
++            await context.set_state(key="test1", value="new_value")
++            assert await context.get_state(key="test1") == "new_value"
+ 
+             # Delete value
+-            await context.delete_state("test1")
+-            assert await context.get_state("test1") is None
++            await context.delete_state(key="test1")
++            assert await context.get_state(key="test1") is None
+ 
+     async def test_context_state_session_isolation(self):
+         """Test that different sessions have isolated state."""
+@@ -134,13 +134,13 @@ class TestContextState:
+ 
+         async with Context(fastmcp=server, session=session_b) as context2:
+             # Session B should not see session A's state
+-            assert await context2.get_state("key") is None
+-            await context2.set_state("key", "value-from-B")
+-            assert await context2.get_state("key") == "value-from-B"
++            assert await context2.get_state(key="key") is None
++            await context2.set_state(key="key", value="value-from-B")
++            assert await context2.get_state(key="key") == "value-from-B"
+ 
+         # Verify session A's state is still intact
+         async with Context(fastmcp=server, session=session_a) as context3:
+-            assert await context3.get_state("key") == "value-from-A"
++            assert await context3.get_state(key="key") == "value-from-A"
+ 
+     async def test_context_state_persists_across_requests(self):
+         """Test that state persists across multiple context instances (requests)."""
+@@ -153,13 +153,13 @@ class TestContextState:
+ 
+         # Second request in same session sees the state
+         async with Context(fastmcp=server, session=mock_session) as context2:
+-            counter = await context2.get_state("counter")
++            counter = await context2.get_state(key="counter")
+             assert counter == 1
+-            await context2.set_state("counter", counter + 1)
++            await context2.set_state(key="counter", value=counter + 1)
+ 
+         # Third request sees updated state
+         async with Context(fastmcp=server, session=mock_session) as context3:
+-            assert await context3.get_state("counter") == 2
++            assert await context3.get_state(key="counter") == 2
+ 
+     async def test_context_state_nested_contexts_share_state(self):
+         """Test that nested contexts within the same session share state."""
+@@ -167,17 +167,17 @@ class TestContextState:
+         mock_session = MagicMock()
+ 
+         async with Context(fastmcp=server, session=mock_session) as context1:
+-            await context1.set_state("key", "outer-value")
++            await context1.set_state(key="key", value="outer-value")
+ 
+             async with Context(fastmcp=server, session=mock_session) as context2:
+                 # Nested context sees same state (same session)
+-                assert await context2.get_state("key") == "outer-value"
++                assert await context2.get_state(key="key") == "outer-value"
+ 
+                 # Nested context can modify shared state
+-                await context2.set_state("key", "inner-value")
++                await context2.set_state(key="key", value="inner-value")
+ 
+             # Outer context sees the modification
+-            assert await context1.get_state("key") == "inner-value"
++            assert await context1.get_state(key="key") == "inner-value"
+ 
+     async def test_two_clients_same_key_isolated_by_session(self):
+         """Test that two different clients can store the same key independently.
+@@ -195,9 +195,9 @@ class TestContextState:
+         async def store_and_read(value: str, ctx: Context) -> dict:
+             """Store a value and return all state info."""
+             stored_session_ids.append(ctx.session_id)
+-            existing = await ctx.get_state("shared_key")
+-            await ctx.set_state("shared_key", value)
+-            new_value = await ctx.get_state("shared_key")
++            existing = await ctx.get_state(key="shared_key")
++            await ctx.set_state(key="shared_key", value=value)
++            new_value = await ctx.get_state(key="shared_key")
+             return {
+                 "session_id": ctx.session_id,
+                 "existing_value": existing,

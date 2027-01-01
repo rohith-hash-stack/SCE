@@ -1,0 +1,181 @@
+diff --git a/src/cattrs/_compat.py b/src/cattrs/_compat.py
+index 45ed2e526cc8fddb844542e9e695055e2f908631..92531df0b4190a78eab199d948cdd994a20f2a3a 100644
+--- a/src/cattrs/_compat.py
++++ b/src/cattrs/_compat.py
+@@ -181,12 +181,7 @@ def adapted_fields(cl: type) -> list[Attribute]:
+     return attribs
+ 
+ 
+-def is_subclass(obj: type, bases) -> bool:
+-    """A safe version of issubclass (won't raise)."""
+-    try:
+-        return issubclass(obj, bases)
+-    except TypeError:
+-        return False
++
+ 
+ 
+ def is_hetero_tuple(type: Any) -> bool:
+diff --git a/src/cattrs/cols.py b/src/cattrs/cols.py
+index bd1e9631e82dd93d6ceec2fedf1fabdc4959b5dc..277c3eb8c273b0062e957035e8259eb853e28dd0 100644
+--- a/src/cattrs/cols.py
++++ b/src/cattrs/cols.py
+@@ -20,8 +20,8 @@ from ._compat import (
+     is_mapping,
+     is_mutable_sequence,
+     is_sequence,
+-    is_subclass,
+ )
++from .type_checking import is_subclass
+ from ._compat import is_mutable_set as is_set
+ from .dispatch import StructureHook, UnstructureHook
+ from .errors import IterableValidationError, IterableValidationNote
+diff --git a/src/cattrs/converters.py b/src/cattrs/converters.py
+index 70c19b449fe1b2e3c0f0b43f3b73c21fbbe31e48..9a41a594ecd56a6a21d253bef630bd3e00f59abd 100644
+--- a/src/cattrs/converters.py
++++ b/src/cattrs/converters.py
+@@ -53,13 +53,13 @@ from ._compat import (
+     is_mutable_set,
+     is_optional,
+     is_protocol,
+-    is_subclass,
+     is_tuple,
+     is_typeddict,
+     is_union_type,
+     sentinel,
+-    signature,
+ )
++from .type_checking import is_subclass
++from .types import signature
+ from .cols import (
+     defaultdict_structure_factory,
+     homogenous_tuple_structure_factory,
+diff --git a/src/cattrs/preconf/__init__.py b/src/cattrs/preconf/__init__.py
+index 493a8f5f189fdcd6eaf8ef132f6c2e357a0d1b33..37563fe5addce469dabe71ad35a5dbb2acf2e1ad 100644
+--- a/src/cattrs/preconf/__init__.py
++++ b/src/cattrs/preconf/__init__.py
+@@ -3,7 +3,7 @@ from datetime import datetime, timezone
+ from enum import Enum
+ from typing import Any, ParamSpec, TypeVar, get_args
+ 
+-from .._compat import is_subclass
++from ..type_checking import is_subclass
+ from ..converters import Converter, UnstructureHook
+ from ..errors import CattrsError
+ from ..fns import identity
+diff --git a/src/cattrs/preconf/bson.py b/src/cattrs/preconf/bson.py
+index f4b1ab92bb5f3b681ef111ba9e04613a9c44567f..46062a85facf2c0caf073588f60335289fddd16d 100644
+--- a/src/cattrs/preconf/bson.py
++++ b/src/cattrs/preconf/bson.py
+@@ -8,7 +8,8 @@ from typing import Any, TypeVar, Union
+ from bson import DEFAULT_CODEC_OPTIONS, CodecOptions, Int64, ObjectId, decode, encode
+ from typing_extensions import TypeForm
+ 
+-from .._compat import is_mapping, is_subclass
++from .._compat import is_mapping
++from ..type_checking import is_subclass
+ from ..cols import mapping_structure_factory
+ from ..converters import BaseConverter, Converter
+ from ..dispatch import StructureHook
+diff --git a/src/cattrs/preconf/msgspec.py b/src/cattrs/preconf/msgspec.py
+index 0623fda619746a7da46affe9f9410d492e5939a7..84f567fe92f0beec73a0da56a10a64fe2a414a34 100644
+--- a/src/cattrs/preconf/msgspec.py
++++ b/src/cattrs/preconf/msgspec.py
+@@ -25,8 +25,8 @@ from .._compat import (
+     is_bare,
+     is_mapping,
+     is_sequence,
+-    is_subclass,
+ )
++from ..type_checking import is_subclass
+ from ..cols import is_namedtuple
+ from ..converters import BaseConverter, Converter
+ from ..dispatch import UnstructureHook
+diff --git a/src/cattrs/preconf/orjson.py b/src/cattrs/preconf/orjson.py
+index 27b0bc4a6d62dcdfbf424bd4523acd2adafb4148..3499ed5d2da979c1e2ef6233ca99b3b952d81dc8 100644
+--- a/src/cattrs/preconf/orjson.py
++++ b/src/cattrs/preconf/orjson.py
+@@ -10,7 +10,7 @@ from typing import Any, TypeVar, Union
+ from orjson import dumps, loads
+ from typing_extensions import TypeForm
+ 
+-from .._compat import is_subclass
++from ..type_checking import is_subclass
+ from ..cols import is_mapping, is_namedtuple, namedtuple_unstructure_factory
+ from ..converters import Converter
+ from ..fns import identity
+diff --git a/src/cattrs/preconf/tomlkit.py b/src/cattrs/preconf/tomlkit.py
+index a573511741deeb425600fbb9f256ca7a7644a268..87437320359e7713a59bba8c794a633efe09656f 100644
+--- a/src/cattrs/preconf/tomlkit.py
++++ b/src/cattrs/preconf/tomlkit.py
+@@ -11,7 +11,8 @@ from tomlkit import dumps, loads
+ from tomlkit.items import Float, Integer, String
+ from typing_extensions import TypeForm
+ 
+-from .._compat import is_mapping, is_subclass
++from .._compat import is_mapping
++from ..type_checking import is_subclass
+ from ..converters import BaseConverter, Converter
+ from ..fns import identity
+ from ..strategies import configure_union_passthrough
+diff --git a/src/cattrs/preconf/tomllib.py b/src/cattrs/preconf/tomllib.py
+index 4fc1ce5ba15e761939d1ac8ffb5c7c1ba13902d1..13e9aa9a0d5148f861980dcd18fdd0af6f92ea48 100644
+--- a/src/cattrs/preconf/tomllib.py
++++ b/src/cattrs/preconf/tomllib.py
+@@ -19,7 +19,8 @@ try:
+ except ImportError:  # pragma: nocover
+     dumps = None
+ 
+-from .._compat import is_mapping, is_subclass
++from .._compat import is_mapping
++from ..type_checking import is_subclass
+ from ..converters import BaseConverter, Converter
+ from ..fns import identity
+ from ..strategies import configure_union_passthrough
+diff --git a/src/cattrs/strategies/_unions.py b/src/cattrs/strategies/_unions.py
+index 52ac6a95417b4298a97e0f71b1a70bd09ef64e6a..63f4c14f9719ea3c85eaefc272a54439de791915 100644
+--- a/src/cattrs/strategies/_unions.py
++++ b/src/cattrs/strategies/_unions.py
+@@ -4,7 +4,8 @@ from typing import Any, Callable, Union
+ from attrs import NOTHING, NothingType
+ 
+ from .. import BaseConverter
+-from .._compat import get_newtype_base, is_literal, is_subclass, is_union_type
++from .._compat import get_newtype_base, is_literal, is_union_type
++from ..type_checking import is_subclass
+ from ..sentinels import is_sentinel
+ from ..typealiases import get_type_alias_base, is_type_alias
+ 
+diff --git a/src/cattrs/type_checking.py b/src/cattrs/type_checking.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..abdf2c5af05d2e2812ad698b03ffe773f36184a9
+--- /dev/null
++++ b/src/cattrs/type_checking.py
+@@ -0,0 +1,27 @@
++"""Type-checking utilities that have been moved from other parts of the library."""
++
++from typing import Any, TypeVar
++
++T = TypeVar("T")
++
++
++def is_subclass(obj: type, bases) -> bool:
++    """Check if obj is a subclass of any of the bases.
++
++    This function is a compatibility layer for older Python versions
++    and provides consistent behavior across different Python versions.
++
++    Args:
++        obj: The type to check.
++        bases: A type or tuple of types to check against.
++
++    Returns:
++        bool: True if obj is a subclass of any of the bases, False otherwise.
++    """
++    if isinstance(bases, type):
++        bases = (bases,)
++
++    try:
++        return issubclass(obj, bases)
++    except TypeError:
++        return False

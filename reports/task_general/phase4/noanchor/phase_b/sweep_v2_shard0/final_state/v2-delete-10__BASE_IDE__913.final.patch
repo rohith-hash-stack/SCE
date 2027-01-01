@@ -1,0 +1,103 @@
+diff --git a/instructor/v2/providers/anthropic/handlers.py b/instructor/v2/providers/anthropic/handlers.py
+index 798c4ff331c27b27d01c2892256a938cb3d8d8d0..b29617e3e71b7967ae2053fe851d91bc88cd1c2b 100644
+--- a/instructor/v2/providers/anthropic/handlers.py
++++ b/instructor/v2/providers/anthropic/handlers.py
+@@ -193,10 +193,7 @@ class AnthropicHandlerBase(ModeHandler):
+     def _register_streaming_from_kwargs(
+         self, response_model: type[BaseModel] | None, kwargs: dict[str, Any]
+     ) -> None:
+-        if response_model is None:
+-            return
+-        if kwargs.get("stream"):
+-            self.mark_streaming_model(response_model, True)
++        pass
+ 
+     def mark_streaming_model(
+         self, response_model: type[BaseModel] | None, stream: bool
+@@ -213,13 +210,6 @@ class AnthropicHandlerBase(ModeHandler):
+     def _consume_streaming_flag(
+         self, response_model: type[BaseModel] | ParallelBase | None
+     ) -> bool:
+-        if response_model is None:
+-            return False
+-        if not inspect.isclass(response_model):
+-            return False
+-        if response_model in self._streaming_models:
+-            del self._streaming_models[response_model]
+-            return True
+         return False
+ 
+     def extract_streaming_json(
+@@ -319,14 +309,6 @@ class AnthropicHandlerBase(ModeHandler):
+             Any,
+         ],
+     ) -> Any:
+-        if self._consume_streaming_flag(response_model):
+-            return self._parse_streaming_response(
+-                response_model,
+-                response,
+-                validation_context,
+-                strict,
+-            )
+-
+         parsed = parser(response, response_model, validation_context, strict)
+         return self._finalize_parsed_result(response_model, response, parsed)
+ 
+diff --git a/instructor/v2/providers/mistral/handlers.py b/instructor/v2/providers/mistral/handlers.py
+index 3e2f084cee238f76b1989fcf358c96ec5d6abac3..1eaf858e33379a61ab6e96a193564886cf703f2c 100644
+--- a/instructor/v2/providers/mistral/handlers.py
++++ b/instructor/v2/providers/mistral/handlers.py
+@@ -63,11 +63,7 @@ class MistralHandlerBase(ModeHandler):
+     def _register_streaming_from_kwargs(
+         self, response_model: type[BaseModel] | None, kwargs: dict[str, Any]
+     ) -> None:
+-        """Register model for streaming if stream=True in kwargs."""
+-        if response_model is None:
+-            return
+-        if kwargs.get("stream"):
+-            self.mark_streaming_model(response_model, True)
++        pass
+ 
+     def mark_streaming_model(
+         self, response_model: type[BaseModel] | None, stream: bool
+@@ -353,9 +349,7 @@ class MistralToolsHandler(MistralHandlerBase):
+     ) -> Any:
+         """Parse tool call response."""
+         # Check for streaming
+-        consume_streaming = isinstance(
+-            response_model, type
+-        ) and self._consume_streaming_flag(response_model)
++        consume_streaming = False
+         if consume_streaming:
+             return self._parse_streaming_response(
+                 response_model,
+@@ -418,7 +412,7 @@ class MistralJSONSchemaHandler(MistralHandlerBase):
+         kwargs: dict[str, Any],
+     ) -> tuple[type[BaseModel] | None, dict[str, Any]]:
+         """Prepare request with JSON schema response format."""
+-        self._register_streaming_from_kwargs(response_model, kwargs)
++        pass
+ 
+         if response_model is None:
+             return None, kwargs
+@@ -474,9 +468,8 @@ class MistralJSONSchemaHandler(MistralHandlerBase):
+     ) -> Any:
+         """Parse JSON schema response."""
+         # Check for streaming
+-        if isinstance(response_model, type) and self._consume_streaming_flag(
+-            response_model
+-        ):
++        consume_streaming = False
++        if consume_streaming:
+             return self._parse_streaming_response(
+                 response_model,
+                 response,
+@@ -511,7 +504,7 @@ class MistralMDJSONHandler(MistralHandlerBase):
+         kwargs: dict[str, Any],
+     ) -> tuple[type[BaseModel] | None, dict[str, Any]]:
+         """Prepare request with JSON schema instruction in messages."""
+-        self._register_streaming_from_kwargs(response_model, kwargs)
++        pass
+ 
+         if response_model is None:
+             return None, kwargs
