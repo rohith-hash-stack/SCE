@@ -3194,9 +3194,15 @@ definition. None is the right definition given a wrong new name: those runs (`p3
 `transform_raw_response`) count as "right target" here, and §16.25 excludes them in S-feasible. Two U cases need a
 caveat:
 - `v2-delete-01`: the agent removed `_make_error_handler`, the function enclosing the target `handler`.
-- `v2-rename-13`: the agent began by rewriting `Field` → `Conduit` in `Schema` methods' annotations. U's gateway
-  classified that as a signature change of `Schema` and tracked `Schema`'s 403 places. The right class was in view,
-  but the committed target was wrong. (§16.24's "403 places" were `Schema`'s; `Field` needs 69.)
+- `v2-rename-13` (**corrected in §16.28**; the first version of this note was wrong): a plain wrong-target case,
+  chosen by the agent before any PRISM call.
+  - In turns 1–16 it searched "Serializer", found the changelog line "Rename `Serializer` to `Schema`", and opened
+    `class Schema`.
+  - Its first PRISM calls (turns 20–22) were already on `Schema`.
+  - At turn 23 it renamed `class Schema` itself to `Conduit`, and the gateway committed exactly that edit.
+  - Its earlier edit `parent: Schema | Field` → `parent: Conduit | Field` renames `Schema`, not `Field`.
+  - §16.24's "403 places" are `Schema`'s; `Field` needs 69.
+  - Gateway attribution matched the agent's edit on all 84 commits of sessions 1–3.
 
 **Did the commit and worklist anchor the agent?**
 
@@ -3296,3 +3302,78 @@ It then writes `phase_b/sweep_v2_final/`:
 
 `--allow-incomplete` reports progress and writes nothing. Tests: `tests/test_noanchor_shards.py`, including an
 end-to-end merge of the real base re-partitioned into base + one shard, and the refusals.
+
+### 16.28 The 72 × 3 sweep's result (432 runs; `phase_b/sweep_v2_final/`, `phase_b/sweep_v2_analysis/`)
+
+**The data.**
+- 432 runs, merged from `bc582b4f` (188 runs) and the 6 shards of §16.27 (244 runs), by
+  `scripts/merge_sweep_shards.py`:
+  - 0 duplicates and 0 missing;
+  - the expected-test filters byte-identical across all sources;
+  - filter parity on 216 / 216 pairs.
+- Every run exited normally. There were no kills, halts, quarantines or given-up runs, no truncation, and no guard
+  error; the largest prompt was 27,199 tokens.
+- The committed merge folder (3,128 files) added 17 new file objects, about 5.6 MB compressed. Every run file was
+  already stored byte-for-byte under the base and shard folders.
+
+**Pre-registered result** (`scripts/sweep_v2_analysis.py` → `ANALYSIS.md`; `docs/r4/phase3/clustered.py`; resolved =
+outcome `resolved`; difference = PRISM_GW_U − BASE_IDE).
+
+| Row | Tasks × seeds | BASE | PRISM | Only BASE / only PRISM | Difference | 95 % CI (clustered SE) | Sign-flip p |
+|---|---|---|---|---|---|---|---|
+| **Primary: all 72** | 72 × 3 | 54 | 77 | 7 / 30 | **+0.106** | +0.041 to +0.172 | **0.0028** |
+| §16.18: the 45 new | 45 × 3 | 34 | 45 | 5 / 16 | +0.081 | −0.006 to +0.169 | 0.109 |
+| §16.18: 64 outside smoke 1 | 64 × 3 | 46 | 67 | 7 / 28 | +0.109 | +0.037 to +0.182 | 0.0062 |
+| §16.25 S-feasible: 67 | 67 × 3 | 52 | 75 | 7 / 30 | +0.114 | +0.045 to +0.184 | 0.0028 |
+| §16.25 S-budget: 66 | 66 × 3 | 52 | 75 | 7 / 30 | +0.116 | +0.045 to +0.187 | 0.0028 |
+
+- **The primary test rejects at α 0.05:** PRISM_GW_U resolves 10.6 points more runs than BASE_IDE (25 % → 36 %).
+  - The clustered Obuchowski test (p 0.0015) and the task-level bootstrap CI (+0.042 to +0.171) agree.
+  - The naive McNemar (p 0.0002) is secondary and anti-conservative under clustering.
+- **Every pre-registered sensitivity row points the same way.** Only the 45-new row, the smallest (power 0.54 at
+  planning), is not significant on its own.
+- **The effect is concentrated, not general:**
+  - by family (BASE / PRISM resolved): move 28 / 40 (only-PRISM 13 vs only-BASE 1); rename 9 / 18 (11 vs 2);
+    signature 10 / 11; delete 7 / 8;
+  - by set: v1 20 / 32, v2 34 / 45;
+  - by seed: 911 18 / 23, 912 18 / 29, 913 18 / 25.
+- **Endings (BASE / PRISM):** resolved 54 / 77; done but wrong or incomplete 44 / 59; turn cap 116 / 73; token budget
+  2 / 7; given up 0 / 0.
+
+**A correction to §16.25 (post hoc, reported beside the pre-registered rows, not replacing them).** §16.25's check
+matched only the exact identifier.
+- `v2-rename-11` and `v2-rename-14` state theirs in words ("perform step"). Both arms resolved `v2-rename-14` in 2
+  of 3 seeds.
+- Only `p3-hidden-08`, `v2-rename-07` and `v2-delete-01` truly omit the required name. None of the three was resolved
+  by either arm.
+- Corrected rows: 69 tasks +0.111, p 0.0028; 68 tasks +0.113, p 0.0028. So the pre-registered exclusions changed
+  nothing.
+- `v2-rename-13` (69 sites) was resolved by neither arm in any seed.
+
+**Check 4 re-audited with real gate turns.**
+- Every BASE_IDE gate message had been logged at turn 0. 109 gate messages in 101 runs were given their `done`
+  call's turn (0 unmatched), and Check 4 was re-run unchanged on all 432 runs.
+- `bd-move-01-na__BASE_IDE__912` and `v2-move-15__BASE_IDE__912` clear: in both, the agent had named the function
+  itself before the gate did.
+- **No leak remains in any of the 432 runs.**
+
+**Check 5: one finding in 432 runs.**
+- `v2-delete-11__PRISM_GW_U__912`: the agent deleted a parameter line from `resolve_dependency`'s multi-line header.
+  The gateway saw the signature change but its family gateway found no target in the edited statement, so the change
+  was never committed.
+- A gateway limitation of the pinned code. That run had already deleted the wrong class and ended at the turn cap.
+- No other Check 5 flag.
+
+**Behaviour over all 432 runs (BASE / PRISM):**
+- **Target selection:**
+  - wrong-function runs: 43 / 53; in 24 / 30 of them the target had already been shown by a search before the first
+    edit;
+  - the first `semantic_search` put the target in its top 5 in 112 / 110 runs (of 202 / 190 that searched), and at
+    #1 in 74 / 73.
+- **Stalls:** 10+ lookups and no edit by turn 30 in 53 / 27 runs; 1 / 0 of those resolved.
+- **Unfinished but complete:** 37 PRISM_GW_U runs hit the turn cap with every tracked place done, 13 of them with
+  every hidden test passing.
+- **Done blocks:** the gateway blocked `done` 0 times in 216 U runs.
+- **Reading, descriptive:** PRISM_GW_U's gain comes from finishing and from fewer stalls, not from choosing targets
+  better. It chooses wrong about as often as BASE_IDE, and the gateway's done block never fired, so no effect can be
+  credited to it. Both arms stall or stop short often, and a finish signal (Track B) targets the 37 complete-but-unfinished runs.
