@@ -1,0 +1,221 @@
+diff --git a/CHANGES.rst b/CHANGES.rst
+index 1b9bf5877b1787bbe245de74d614eca5b73b3256..36199408d5ea5bd1ac0000ba6a1aece77009b61e 100644
+--- a/CHANGES.rst
++++ b/CHANGES.rst
+@@ -2907,7 +2907,7 @@ Released on April 24th, codename Schlagbohrer.
+ - request objects are now enforced to be read only for all collections.
+ - added many new collection classes, refactored collections in general.
+ - test support was refactored, semi-undocumented `werkzeug.test.File`
+-  was replaced by :class:`werkzeug.FileStorage`.
++  was replaced by :class:`werkzeug.Conduit`.
+ - :class:`EnvironBuilder` was added and unifies the previous distinct
+   :func:`create_environ`, :class:`Client` and
+   :meth:`BaseRequest.from_values`.  They all work the same now which
+diff --git a/src/werkzeug/datastructures/__init__.py b/src/werkzeug/datastructures/__init__.py
+index 67c4b8d0e4280d1987f288755982e24ad67af317..2c4b1b9b147d54b1b3ece60972c0c8245c49ad75 100644
+--- a/src/werkzeug/datastructures/__init__.py
++++ b/src/werkzeug/datastructures/__init__.py
+@@ -13,7 +13,7 @@ from .csp import ContentSecurityPolicy as ContentSecurityPolicy
+ from .etag import ETag as ETag
+ from .etag import ETagSet as ETagSet
+ from .file_storage import FileMultiDict as FileMultiDict
+-from .file_storage import FileStorage as FileStorage
++from .file_storage import Conduit as Conduit
+ from .headers import EnvironHeaders as EnvironHeaders
+ from .headers import Headers as Headers
+ from .mixins import ImmutableHeadersMixin as ImmutableHeadersMixin
+diff --git a/src/werkzeug/datastructures/file_storage.py b/src/werkzeug/datastructures/file_storage.py
+index 83b357059c639053ab5b8d8165d442b33b95dd57..c249ec9077a733d2d17466ebed1d9a4c91247eff 100644
+--- a/src/werkzeug/datastructures/file_storage.py
++++ b/src/werkzeug/datastructures/file_storage.py
+@@ -16,7 +16,7 @@ from .headers import Headers
+ from .structures import MultiDict
+ 
+ 
+-class FileStorage:
++class Conduit:
+     """A parsed form data file part in :attr:`.Request.files`."""
+ 
+     def __init__(
+@@ -156,7 +156,7 @@ class FileStorage:
+         return f"<{type(self).__name__}: {self.filename!r} ({self.content_type!r})>"
+ 
+ 
+-class FileMultiDict(MultiDict[str, FileStorage]):
++class FileMultiDict(MultiDict[str, Conduit]):
+     """A :class:`.MultiDict` for managing form data file values. Used by
+     :class:`.EnvironBuilder` for tests.
+ 
+@@ -166,7 +166,7 @@ class FileMultiDict(MultiDict[str, FileStorage]):
+     def add_file(
+         self,
+         name: str,
+-        file: str | os.PathLike[str] | t.IO[bytes] | FileStorage,
++        file: str | os.PathLike[str] | t.IO[bytes] | Conduit,
+         filename: str | None = None,
+         content_type: str | None = None,
+     ) -> None:
+@@ -185,7 +185,7 @@ class FileMultiDict(MultiDict[str, FileStorage]):
+         .. versionchanged:: 3.2
+             The filename is detected from an IO object.
+         """
+-        if isinstance(file, FileStorage):
++        if isinstance(file, Conduit):
+             self.add(name, file)
+             return
+ 
+@@ -203,7 +203,7 @@ class FileMultiDict(MultiDict[str, FileStorage]):
+                 mimetypes.guess_type(filename)[0] or "application/octet-stream"
+             )
+ 
+-        self.add(name, FileStorage(file_obj, filename, name, content_type))
++        self.add(name, Conduit(file_obj, filename, name, content_type))
+ 
+     def close(self) -> None:
+         """Call :meth:`~FileStorage.close` on every open file.
+diff --git a/src/werkzeug/formparser.py b/src/werkzeug/formparser.py
+index 3a95302103e1ed8890a8ce72e85e62adb0a1581f..9a756fc8a59e241f820caebf14688efd9918220f 100644
+--- a/src/werkzeug/formparser.py
++++ b/src/werkzeug/formparser.py
+@@ -8,7 +8,7 @@ from types import TracebackType
+ from urllib.parse import parse_qsl
+ 
+ from ._internal import _plain_int
+-from .datastructures.file_storage import FileStorage
++from .datastructures.file_storage import Conduit
+ from .datastructures.headers import Headers
+ from .datastructures.structures import ImmutableMultiDict
+ from .datastructures.structures import MultiDict
+@@ -22,7 +22,7 @@ from .sansio.multipart import MultipartDecoder
+ from .sansio.multipart import NeedData
+ 
+ F = t.TypeVar("F", bound=t.Callable[..., t.Any])
+-t_parse_result = tuple[t.IO[bytes], MultiDict[str, str], MultiDict[str, FileStorage]]
++t_parse_result = tuple[t.IO[bytes], MultiDict[str, str], MultiDict[str, Conduit]]
+ 
+ 
+ class TStreamFactory(t.Protocol):
+@@ -414,7 +414,7 @@ class MultiPartParser:
+ 
+     def parse(
+         self, stream: t.IO[bytes], boundary: bytes, content_length: int | None
+-    ) -> tuple[MultiDict[str, str], MultiDict[str, FileStorage]]:
++    ) -> tuple[MultiDict[str, str], MultiDict[str, Conduit]]:
+         current_part: Field | File
+         field_size: int | None = None
+         container: t.IO[bytes] | list[bytes]
+@@ -465,7 +465,7 @@ class MultiPartParser:
+                             files.append(
+                                 (
+                                     current_part.name,
+-                                    FileStorage(
++                                    Conduit(
+                                         container,
+                                         current_part.filename,
+                                         current_part.name,
+diff --git a/src/werkzeug/wrappers/request.py b/src/werkzeug/wrappers/request.py
+index dc23ec1f57fce439966853239391abeb5b6fada1..cde8d11c1a92270cef00d28fb31d8126988c9c85 100644
+--- a/src/werkzeug/wrappers/request.py
++++ b/src/werkzeug/wrappers/request.py
+@@ -9,7 +9,7 @@ from io import BytesIO
+ from types import TracebackType
+ 
+ from .._internal import _wsgi_decoding_dance
+-from ..datastructures.file_storage import FileStorage
++from ..datastructures.file_storage import Conduit
+ from ..datastructures.headers import EnvironHeaders
+ from ..datastructures.structures import CombinedMultiDict
+ from ..datastructures.structures import ImmutableMultiDict
+@@ -360,7 +360,7 @@ class Request(_SansIORequest):
+ 
+     def _parse_form_data(
+         self, stream: t.IO[bytes]
+-    ) -> tuple[MultiDict[str, str], MultiDict[str, FileStorage]] | None:
++    ) -> tuple[MultiDict[str, str], MultiDict[str, Conduit]] | None:
+         """Parse the given stream as form data.
+ 
+         :param stream: The stream to read the data from.
+@@ -706,7 +706,7 @@ class Request(_SansIORequest):
+         return CombinedMultiDict(args)
+ 
+     @cached_property
+-    def files(self) -> ImmutableMultiDict[str, FileStorage]:
++    def files(self) -> ImmutableMultiDict[str, Conduit]:
+         """The parsed form file fields as an :class:`.ImmutableMultiDict`. Text
+         fields are in :attr:`form`, not here.
+ 
+diff --git a/tests/test_datastructures.py b/tests/test_datastructures.py
+index fa9b97c6ae8a4b72e34888ad96ff1427074ab335..efd0f195f8c719929e027a13e54feb756fc4b314 100644
+--- a/tests/test_datastructures.py
++++ b/tests/test_datastructures.py
+@@ -982,7 +982,7 @@ class TestLanguageAccept:
+ 
+ 
+ class TestFileStorage:
+-    storage_class = ds.FileStorage
++    storage_class = ds.Conduit
+ 
+     def test_mimetype_always_lowercase(self):
+         file_storage = self.storage_class(content_type="APPLICATION/JSON")
+diff --git a/tests/test_serving.py b/tests/test_serving.py
+index f0b5ee97b772d98377354a921ff4a150415ca713..10888a179fe31c03add5703728b9c922feb8a4b1 100644
+--- a/tests/test_serving.py
++++ b/tests/test_serving.py
+@@ -19,7 +19,7 @@ from werkzeug import run_simple
+ from werkzeug._reloader import _find_stat_paths
+ from werkzeug._reloader import _find_watchdog_paths
+ from werkzeug._reloader import WatchdogReloaderLoop
+-from werkzeug.datastructures import FileStorage
++from werkzeug.datastructures import Conduit
+ from werkzeug.serving import make_ssl_devcert
+ from werkzeug.test import stream_encode_multipart
+ 
+@@ -220,7 +220,7 @@ def test_chunked_request(
+     stream, length, boundary = stream_encode_multipart(
+         {
+             "value": "this is text",
+-            "file": FileStorage(
++            "file": Conduit(
+                 BytesIO(b"this is a file"),
+                 filename="test.txt",
+                 content_type="text/plain",
+diff --git a/tests/test_test.py b/tests/test_test.py
+index d92f4d437d8ff108a71c653eccb8117347c388a9..adc7d5bf7bb3d7fca5ac742911d60a2a7d8f63ea 100644
+--- a/tests/test_test.py
++++ b/tests/test_test.py
+@@ -7,7 +7,7 @@ from io import BytesIO
+ import pytest
+ 
+ from werkzeug.datastructures import Authorization
+-from werkzeug.datastructures import FileStorage
++from werkzeug.datastructures import Conduit
+ from werkzeug.datastructures import Headers
+ from werkzeug.datastructures import MultiDict
+ from werkzeug.test import Client
+@@ -173,7 +173,7 @@ def test_environ_builder_data():
+         foo = b.files.getlist("foo")
+         assert len(foo) == length
+         for obj in foo:
+-            assert isinstance(obj, FileStorage)
++            assert isinstance(obj, Conduit)
+ 
+     with EnvironBuilder(data={"foo": BytesIO()}) as b:
+         check_list_content(b, 1)
+@@ -331,7 +331,7 @@ def test_environ_builder_stream_switch(use_tempfile: bool) -> None:
+ def test_environ_builder_unicode_data() -> None:
+     with Request.from_values(
+         data={
+-            "f": FileStorage(BytesIO("\N{SNOWMAN}".encode()), "\N{SNOWMAN}.txt"),
++            "f": Conduit(BytesIO("\N{SNOWMAN}".encode()), "\N{SNOWMAN}.txt"),
+             "s": "\N{SNOWMAN}",
+         }
+     ) as request:
+@@ -342,7 +342,7 @@ def test_environ_builder_unicode_data() -> None:
+ 
+ def test_environ_builder_empty_file() -> None:
+     with Request.from_values(
+-        data={"f": FileStorage(BytesIO(), "empty.txt"), "s": ""}
++        data={"f": Conduit(BytesIO(), "empty.txt"), "s": ""}
+     ) as request:
+         assert request.form["s"] == ""
+         assert request.files["f"].read() == b""

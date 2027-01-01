@@ -1,0 +1,218 @@
+diff --git a/docs/examples/request_data/custom_request.py b/docs/examples/request_data/custom_request.py
+index 059288f1e760eceb15df97ca846f0d56fba9b1b4..c6b320bc05257d7429fc7f257fbdac80d6512933 100644
+--- a/docs/examples/request_data/custom_request.py
++++ b/docs/examples/request_data/custom_request.py
+@@ -1,5 +1,5 @@
+ from litestar import Litestar, Request, get
+-from litestar.connection.base import empty_receive, empty_send
++from litestar.connection.relocated import empty_receive, empty_send
+ from litestar.enums import HttpMethod
+ from litestar.types import Receive, Scope, Send
+ 
+diff --git a/litestar/connection/base.py b/litestar/connection/base.py
+index 100fcd460b91464dfba05ea9a84d188cfbd301b6..08e05cbd8fcaa39a68105c597da56d02ee570412 100644
+--- a/litestar/connection/base.py
++++ b/litestar/connection/base.py
+@@ -21,7 +21,7 @@ if TYPE_CHECKING:
+     from litestar.types.asgi_types import Message, Receive, Scope, Send
+ 
+ 
+-__all__ = ("ASGIConnection", "empty_receive", "empty_send")
++__all__ = ("ASGIConnection",)
+ 
+ UserT = TypeVar("UserT")
+ AuthT = TypeVar("AuthT")
+@@ -29,31 +29,6 @@ HandlerT = TypeVar("HandlerT")
+ StateT = TypeVar("StateT", bound=State)
+ 
+ 
+-async def empty_receive() -> NoReturn:  # pragma: no cover
+-    """Raise a ``RuntimeError``.
+-
+-    Serves as a placeholder ``send`` function.
+-
+-    Raises:
+-        RuntimeError
+-    """
+-    raise RuntimeError()
+-
+-
+-async def empty_send(_: Message) -> NoReturn:  # pragma: no cover
+-    """Raise a ``RuntimeError``.
+-
+-    Serves as a placeholder ``send`` function.
+-
+-    Args:
+-        _: An ASGI message
+-
+-    Raises:
+-        RuntimeError
+-    """
+-    raise RuntimeError()
+-
+-
+ class ASGIConnection(Generic[HandlerT, UserT, AuthT, StateT]):
+     """The base ASGI connection container."""
+ 
+@@ -76,7 +51,7 @@ class ASGIConnection(Generic[HandlerT, UserT, AuthT, StateT]):
+     send: Send
+     """The ASGI send function."""
+ 
+-    def __init__(self, scope: Scope, receive: Receive = empty_receive, send: Send = empty_send) -> None:
++    def __init__(self, scope: Scope, receive: Receive, send: Send) -> None:
+         """Initialize ``ASGIConnection``.
+ 
+         Args:
+diff --git a/litestar/connection/relocated.py b/litestar/connection/relocated.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..b7f0e045be34d75511904eb6224d8c59fabab454
+--- /dev/null
++++ b/litestar/connection/relocated.py
+@@ -0,0 +1,33 @@
++from __future__ import annotations
++
++from typing import TYPE_CHECKING, NoReturn
++
++if TYPE_CHECKING:
++    from litestar.types.asgi_types import Message
++
++__all__ = ("empty_receive", "empty_send")
++
++
++async def empty_receive() -> NoReturn:  # pragma: no cover
++    """Raise a ``RuntimeError``.
++
++    Serves as a placeholder ``receive`` function.
++
++    Raises:
++        RuntimeError
++    """
++    raise RuntimeError()
++
++
++async def empty_send(_: Message) -> NoReturn:  # pragma: no cover
++    """Raise a ``RuntimeError``.
++
++    Serves as a placeholder ``send`` function.
++
++    Args:
++        _: An ASGI message
++
++    Raises:
++        RuntimeError
++    """
++    raise RuntimeError()
+diff --git a/litestar/connection/request.py b/litestar/connection/request.py
+index f4c4a0f21bf5d0040c159030b8e0cc082dcb21c0..82421c720f1352ae614c1876de604cee3a4eecc8 100644
+--- a/litestar/connection/request.py
++++ b/litestar/connection/request.py
+@@ -13,9 +13,8 @@ from litestar.connection.base import (
+     AuthT,
+     StateT,
+     UserT,
+-    empty_receive,
+-    empty_send,
+ )
++from litestar.connection.relocated import empty_receive, empty_send
+ from litestar.datastructures.headers import Accept
+ from litestar.datastructures.multi_dicts import FormMultiDict
+ from litestar.enums import ASGIExtension, RequestEncodingType
+@@ -71,7 +70,7 @@ class Request(Generic[UserT, AuthT, StateT], ASGIConnection["HTTPRouteHandler",
+     send: Send
+     """The ASGI send function."""
+ 
+-    def __init__(self, scope: Scope, receive: Receive = empty_receive, send: Send = empty_send) -> None:
++    def __init__(self, scope: Scope, receive: Receive, send: Send) -> None:
+         """Initialize ``Request``.
+ 
+         Args:
+diff --git a/litestar/connection/websocket.py b/litestar/connection/websocket.py
+index 1461e62aa45b0436a49666c256de10e7c8a24be3..dc3bf92a6fece5694939398801641b9792e34560 100644
+--- a/litestar/connection/websocket.py
++++ b/litestar/connection/websocket.py
+@@ -7,9 +7,8 @@ from litestar.connection.base import (
+     AuthT,
+     StateT,
+     UserT,
+-    empty_receive,
+-    empty_send,
+ )
++from litestar.connection.relocated import empty_receive, empty_send
+ from litestar.datastructures.headers import Headers
+ from litestar.exceptions import WebSocketDisconnect
+ from litestar.serialization import decode_json, decode_msgpack, default_serializer, encode_json, encode_msgpack
+@@ -51,7 +50,7 @@ class WebSocket(Generic[UserT, AuthT, StateT], ASGIConnection["WebsocketRouteHan
+     send: Send
+     """The ASGI send function."""
+ 
+-    def __init__(self, scope: Scope, receive: Receive = empty_receive, send: Send = empty_send) -> None:
++    def __init__(self, scope: Scope, receive: Receive, send: Send) -> None:
+         """Initialize ``WebSocket``.
+ 
+         Args:
+diff --git a/litestar/testing/request_factory.py b/litestar/testing/request_factory.py
+index cda4870c438ce7e3f40520e4258050f48516d5f9..106ab50b1b775b2e0ce3806736b50188566f5aa2 100644
+--- a/litestar/testing/request_factory.py
++++ b/litestar/testing/request_factory.py
+@@ -307,7 +307,9 @@ class RequestFactory:
+         scope_state.exception_handlers = scope["route_handler"].exception_handlers
+         self._create_cookie_header(headers, cookies)
+         scope["headers"] = self._build_headers(headers)
+-        return Request(scope=scope)
++        from litestar.connection.relocated import empty_receive, empty_send
++
++        return Request(scope=scope, receive=empty_receive, send=empty_send)
+ 
+     def get(
+         self,
+@@ -356,7 +358,9 @@ class RequestFactory:
+         )
+ 
+         scope["headers"] = self._build_headers(headers, cookies)
+-        return Request(scope=scope)
++        from litestar.connection.relocated import empty_receive, empty_send
++
++        return Request(scope=scope, receive=empty_receive, send=empty_send)
+ 
+     def post(
+         self,
+diff --git a/tests/unit/test_connection/test_request.py b/tests/unit/test_connection/test_request.py
+index 39a89733f6ba557e48539d12d0314da908420604..792603f775c5915d768bab0fdc39cfa2a26c0008 100644
+--- a/tests/unit/test_connection/test_request.py
++++ b/tests/unit/test_connection/test_request.py
+@@ -13,7 +13,8 @@ from unittest.mock import MagicMock, call, patch
+ import pytest
+ 
+ from litestar import Request, asgi, get, post
+-from litestar.connection.base import AuthT, StateT, UserT, empty_send
++from litestar.connection.base import AuthT, StateT, UserT
++from litestar.connection.relocated import empty_send
+ from litestar.datastructures import Address, Cookie, State
+ from litestar.exceptions import (
+     InternalServerException,
+diff --git a/tests/unit/test_data_extractors.py b/tests/unit/test_data_extractors.py
+index 99f24ba4134dd5a79228c6620755909337581ddd..88fe31a2fd0b9e471264687df841559df662ac50 100644
+--- a/tests/unit/test_data_extractors.py
++++ b/tests/unit/test_data_extractors.py
+@@ -5,7 +5,7 @@ import pytest
+ from pytest_mock import MockFixture
+ 
+ from litestar import Request
+-from litestar.connection.base import empty_receive
++from litestar.connection.relocated import empty_receive
+ from litestar.data_extractors import ConnectionDataExtractor, ResponseDataExtractor
+ from litestar.datastructures import Cookie
+ from litestar.enums import RequestEncodingType
+diff --git a/tests/unit/test_response/test_file_response.py b/tests/unit/test_response/test_file_response.py
+index ba882676d5ad6a1a500a95762dedff9ec9f7947c..69e9a98c4bc9c03b3be2982dda05b68345b0cb67 100644
+--- a/tests/unit/test_response/test_file_response.py
++++ b/tests/unit/test_response/test_file_response.py
+@@ -15,7 +15,7 @@ from fsspec.implementations.local import LocalFileSystem
+ from pytest_mock import MockerFixture
+ 
+ from litestar import get
+-from litestar.connection.base import empty_send
++from litestar.connection.relocated import empty_send
+ from litestar.datastructures import ETag
+ from litestar.exceptions import ImproperlyConfiguredException
+ from litestar.file_system import BaseFileSystem, BaseLocalFileSystem, FileInfo, FileSystemRegistry

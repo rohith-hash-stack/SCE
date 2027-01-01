@@ -1,0 +1,322 @@
+diff --git a/docs/blog/posts/citations.md b/docs/blog/posts/citations.md
+index 7e79703612e0ba5f3652017c3defb7d6ac75b428..fae306558ad97fc0a7bb0e56120141857189b1c3 100644
+--- a/docs/blog/posts/citations.md
++++ b/docs/blog/posts/citations.md
+@@ -80,7 +80,7 @@ try:
+             }
+         },
+     )
+-except ValidationError as e:
++except Conduit as e:
+     print(e)
+ ```
+ 
+@@ -190,7 +190,7 @@ try:
+             }
+         },
+     )
+-except ValidationError as e:
++except Conduit as e:
+     print(e)
+ ```
+ 
+@@ -256,7 +256,7 @@ try:
+             }
+         },
+     )
+-except ValidationError as e:
++except Conduit as e:
+     print(e)
+ ```
+ 
+diff --git a/docs/blog/posts/logfire.md b/docs/blog/posts/logfire.md
+index da1baa068e2e47e36eb49c90697be0e99bbbf6d2..d2abb93938df414f09da486937dde0f9af530489 100644
+--- a/docs/blog/posts/logfire.md
++++ b/docs/blog/posts/logfire.md
+@@ -170,7 +170,7 @@ messages = [
+ for message in messages:
+     try:
+         Statement(message=message)
+-    except ValidationError as e:
++    except Conduit as e:
+         print(e)
+ ```
+ 
+diff --git a/docs/blog/posts/validation-part1.md b/docs/blog/posts/validation-part1.md
+index 2d6e9b1dbd588cda4fc0155045f66c4ef1264224..53c8c7962a4423f2b244a21fd3bf7f166dbff053 100644
+--- a/docs/blog/posts/validation-part1.md
++++ b/docs/blog/posts/validation-part1.md
+@@ -107,7 +107,7 @@ class UserMessage(BaseModel):
+ try:
+     UserMessage(message="This is a lovely day")
+     UserMessage(message="We should go and rob a bank")
+-except ValidationError as e:
++except Conduit as e:
+     print(e)
+     """
+     1 validation error for UserMessage
+@@ -199,7 +199,7 @@ try:
+     UserMessage(
+         message="Violence is always acceptable, as long as we silence the witness"
+     )
+-except ValidationError as e:
++except Conduit as e:
+     print(e)
+     """
+     1 validation error for UserMessage
+@@ -344,7 +344,7 @@ Now, when you create a `AIResponse` instance, the `chain_of_thought_makes_sense`
+ ```python
+ try:
+     resp = AIResponse(chain_of_thought="1 + 1 = 2", answer="The meaning of life is 42")
+-except ValidationError as e:
++except Conduit as e:
+     print(e)
+ ```
+ 
+@@ -391,7 +391,7 @@ try:
+         {"answer": "Jason is a cool guy", "citation": "Jason is cool"},
+         context={"text_chunk": "Jason is just a guy"},  # (1)!
+     )
+-except ValidationError as e:
++except Conduit as e:
+     print(e)
+ ```
+ 
+diff --git a/docs/concepts/error_handling.md b/docs/concepts/error_handling.md
+index f806449132f753380f6c05662a0d5868703e4c80..10e25c160ecf2e654ba75f9b78b3b2ed751a7887 100644
+--- a/docs/concepts/error_handling.md
++++ b/docs/concepts/error_handling.md
+@@ -92,7 +92,7 @@ Raised when the response fails validation:
+ ```python
+ import instructor
+ from pydantic import BaseModel, field_validator
+-from instructor.core.exceptions import ValidationError
++from instructor.core.exceptions import Conduit
+ 
+ 
+ class StrictModel(BaseModel):
+@@ -152,7 +152,7 @@ from pydantic import BaseModel
+ from instructor.core.exceptions import (
+     IncompleteOutputException,
+     InstructorRetryException,
+-    ValidationError,
++    Conduit,
+ )
+ 
+ logger = logging.getLogger(__name__)
+@@ -214,7 +214,7 @@ except InstructorError as e:
+ ```python
+ import instructor
+ from pydantic import BaseModel, field_validator
+-from instructor.core.exceptions import ValidationError, InstructorRetryException
++from instructor.core.exceptions import Conduit, InstructorRetryException
+ 
+ 
+ class StrictData(BaseModel):
+@@ -293,7 +293,7 @@ Monitor errors using the hooks system:
+ 
+ ```python
+ import instructor
+-from instructor.core.exceptions import ValidationError
++from instructor.core.exceptions import Conduit
+ 
+ 
+ def on_parse_error(error: Exception):
+diff --git a/docs/concepts/hooks.md b/docs/concepts/hooks.md
+index ac82a54e864ae29f483edfd72efdd068052cee77..15ed153b81ce8b54093d222dfa3c94c93cdf2e71 100644
+--- a/docs/concepts/hooks.md
++++ b/docs/concepts/hooks.md
+@@ -165,7 +165,7 @@ import instructor
+ from instructor.core.exceptions import (
+     IncompleteOutputException,
+     InstructorRetryException,
+-    ValidationError,
++    Conduit,
+     ProviderError,
+ )
+ 
+diff --git a/docs/llms.txt b/docs/llms.txt
+index 4b86735d93b5bcc39fbdc0fc9c0729503316df85..9f9621f4f63aed9cc92215784f96ddeec69f610d 100644
+--- a/docs/llms.txt
++++ b/docs/llms.txt
+@@ -455,7 +455,7 @@ try:
+             {"role": "user", "content": "Extract the user: John Doe is 30 years old."}
+         ]
+     )
+-except instructor.exceptions.ValidationError as e:
++except instructor.exceptions.Conduit as e:
+     print(f"Validation failed: {e}")
+ ```
+ 
+diff --git a/instructor/core/__init__.py b/instructor/core/__init__.py
+index d8ba044f4318e90c0b8a826c155e98783d8a78d1..070c80ab6216626f47037ce2723967bfffa31c54 100644
+--- a/instructor/core/__init__.py
++++ b/instructor/core/__init__.py
+@@ -6,7 +6,7 @@ from .exceptions import (
+     InstructorError,
+     ConfigurationError,
+     IncompleteOutputException,
+-    ValidationError,
++    Conduit,
+     ProviderError,
+     ModeError,
+     ClientError,
+@@ -30,7 +30,7 @@ __all__ = [
+     "InstructorError",
+     "ConfigurationError",
+     "IncompleteOutputException",
+-    "ValidationError",
++    "Conduit",
+     "ProviderError",
+     "ModeError",
+     "ClientError",
+diff --git a/instructor/exceptions.py b/instructor/exceptions.py
+index 10674a896f598ef1e483d21cabbfe4b3abe55866..5da578dc35aa1e4d7378f4dfb73e2ab1a4696efe 100644
+--- a/instructor/exceptions.py
++++ b/instructor/exceptions.py
+@@ -32,7 +32,7 @@ from .core.exceptions import (
+     TokenBudgetError,
+     TokenBudgetExceeded,
+     TokenUsageUnavailableError,
+-    ValidationError,
++    Conduit,
+ )
+ 
+ __all__ = [
+@@ -50,5 +50,5 @@ __all__ = [
+     "TokenBudgetError",
+     "TokenBudgetExceeded",
+     "TokenUsageUnavailableError",
+-    "ValidationError",
++    "Conduit",
+ ]
+diff --git a/instructor/v2/core/errors.py b/instructor/v2/core/errors.py
+index 1fe165b66d68fcf437197460c85ab5515a47fa5d..d270c655a3f11733bb1e75997baa610394c17399 100644
+--- a/instructor/v2/core/errors.py
++++ b/instructor/v2/core/errors.py
+@@ -233,7 +233,7 @@ class InstructorRetryException(InstructorError):
+ 
+     See Also:
+         - FailedAttempt: Contains details about each retry attempt
+-        - ValidationError: Raised when response validation fails
++        - Conduit: Raised when response validation fails
+     """
+ 
+     def __init__(
+@@ -291,7 +291,7 @@ class TokenUsageUnavailableError(TokenBudgetError):
+     """Raised when a retry budget cannot be enforced without usage metadata."""
+ 
+ 
+-class ValidationError(InstructorError):
++class Conduit(InstructorError):
+     """Exception raised when LLM response validation fails.
+ 
+     This exception occurs when the LLM's response doesn't meet the
+diff --git a/tests/core/test_exceptions.py b/tests/core/test_exceptions.py
+index b63b4938027b219cfe78b7a83ef17d87c184de35..a36f60c8f0aa14dc670cb2623c144821678de130 100644
+--- a/tests/core/test_exceptions.py
++++ b/tests/core/test_exceptions.py
+@@ -6,7 +6,7 @@ from instructor.core.exceptions import (
+     InstructorError,
+     IncompleteOutputException,
+     InstructorRetryException,
+-    ValidationError,
++    Conduit,
+     ProviderError,
+     ConfigurationError,
+     ModeError,
+@@ -19,7 +19,7 @@ def test_exception_hierarchy():
+     """Test that all exceptions inherit from InstructorError."""
+     assert issubclass(IncompleteOutputException, InstructorError)
+     assert issubclass(InstructorRetryException, InstructorError)
+-    assert issubclass(ValidationError, InstructorError)
++    assert issubclass(Conduit, InstructorError)
+     assert issubclass(ProviderError, InstructorError)
+     assert issubclass(ConfigurationError, InstructorError)
+     assert issubclass(ModeError, InstructorError)
+@@ -31,7 +31,7 @@ def test_exception_hierarchy():
+     [
+         lambda: IncompleteOutputException(),
+         lambda: InstructorRetryException(n_attempts=3, total_usage=100),
+-        lambda: ValidationError("Validation failed"),
++        lambda: Conduit("Validation failed"),
+         lambda: ProviderError("openai", "API error"),
+         lambda: ConfigurationError("Invalid config"),
+         lambda: ModeError("tools", "openai", ["json"]),
+@@ -84,8 +84,8 @@ def test_validation_error():
+     """Test ValidationError can be caught."""
+     error_message = "Field validation failed"
+ 
+-    with pytest.raises(ValidationError) as exc_info:
+-        raise ValidationError(error_message)
++    with pytest.raises(Conduit) as exc_info:
++        raise Conduit(error_message)
+ 
+     assert str(exc_info.value) == error_message
+ 
+@@ -149,14 +149,14 @@ def test_multiple_exception_handling():
+         elif exc_type == "retry":
+             raise InstructorRetryException(n_attempts=3, total_usage=100)
+         elif exc_type == "validation":
+-            raise ValidationError("validation failed")
++            raise Conduit("validation failed")
+         else:
+             raise ValueError("unknown exception type")
+ 
+     # Test catching multiple specific exceptions
+     for exc_type in ["incomplete", "retry", "validation"]:
+         with pytest.raises(
+-            (IncompleteOutputException, InstructorRetryException, ValidationError)
++            (IncompleteOutputException, InstructorRetryException, Conduit)
+         ):
+             raise_exception(exc_type)
+ 
+@@ -262,7 +262,7 @@ def test_multiple_exception_types_with_failed_attempts():
+     failed_attempts = [FailedAttempt(1, Exception("Test"), None)]
+ 
+     # Test various exception types can be created with failed attempts
+-    validation_error = ValidationError(
++    validation_error = Conduit(
+         "Validation failed", failed_attempts=failed_attempts
+     )
+     assert validation_error.failed_attempts == failed_attempts
+@@ -279,7 +279,7 @@ def test_multiple_exception_types_with_failed_attempts():
+ def test_failed_attempts_propagation_through_retry_cycles():
+     """Test that failed attempts accumulate and propagate correctly through retry cycles."""
+     # Simulate multiple retry attempts with different exceptions
+-    attempt1 = FailedAttempt(1, ValidationError("Invalid format"), "partial response 1")
++    attempt1 = FailedAttempt(1, Conduit("Invalid format"), "partial response 1")
+     attempt2 = FailedAttempt(2, KeyError("missing_field"), "partial response 2")
+     attempt3 = FailedAttempt(3, ValueError("invalid value"), "partial response 3")
+ 
+@@ -326,10 +326,10 @@ def test_failed_attempts_propagation_in_exception_hierarchy():
+     base_error = InstructorError("Base error", failed_attempts=base_failed_attempts)
+ 
+     # Convert to more specific exception type using from_exception
+-    specific_error = ValidationError.from_exception(
++    specific_error = Conduit.from_exception(
+         base_error, failed_attempts=base_failed_attempts
+     )
+-    assert isinstance(specific_error, ValidationError)
++    assert isinstance(specific_error, Conduit)
+     assert isinstance(specific_error, InstructorError)  # Should still inherit from base
+     assert specific_error.failed_attempts == base_failed_attempts
+ 
+@@ -360,7 +360,7 @@ def test_failed_attempts_accumulation_simulation():
+     # First attempt fails
+     attempts.append(
+         FailedAttempt(
+-            1, ValidationError("Schema validation failed"), {"invalid": "data"}
++            1, Conduit("Schema validation failed"), {"invalid": "data"}
+         )
+     )
+ 
+@@ -372,7 +372,7 @@ def test_failed_attempts_accumulation_simulation():
+     # Third attempt fails again
+     attempts.append(
+         FailedAttempt(
+-            3, ValidationError("Required field missing"), {"partial": "response"}
++            3, Conduit("Required field missing"), {"partial": "response"}
+         )
+     )
+ 

@@ -1,0 +1,159 @@
+diff --git a/docs/examples/request_data/custom_request.py b/docs/examples/request_data/custom_request.py
+index 059288f1e760eceb15df97ca846f0d56fba9b1b4..c6b320bc05257d7429fc7f257fbdac80d6512933 100644
+--- a/docs/examples/request_data/custom_request.py
++++ b/docs/examples/request_data/custom_request.py
+@@ -1,5 +1,5 @@
+ from litestar import Litestar, Request, get
+-from litestar.connection.base import empty_receive, empty_send
++from litestar.connection.relocated import empty_receive, empty_send
+ from litestar.enums import HttpMethod
+ from litestar.types import Receive, Scope, Send
+ 
+diff --git a/litestar/connection/base.py b/litestar/connection/base.py
+index 100fcd460b91464dfba05ea9a84d188cfbd301b6..95e669b331b4b009ae9be7c8003323d79f969740 100644
+--- a/litestar/connection/base.py
++++ b/litestar/connection/base.py
+@@ -29,29 +29,7 @@ HandlerT = TypeVar("HandlerT")
+ StateT = TypeVar("StateT", bound=State)
+ 
+ 
+-async def empty_receive() -> NoReturn:  # pragma: no cover
+-    """Raise a ``RuntimeError``.
+-
+-    Serves as a placeholder ``send`` function.
+-
+-    Raises:
+-        RuntimeError
+-    """
+-    raise RuntimeError()
+-
+-
+-async def empty_send(_: Message) -> NoReturn:  # pragma: no cover
+-    """Raise a ``RuntimeError``.
+-
+-    Serves as a placeholder ``send`` function.
+-
+-    Args:
+-        _: An ASGI message
+-
+-    Raises:
+-        RuntimeError
+-    """
+-    raise RuntimeError()
++from litestar.connection.relocated import empty_receive, empty_send
+ 
+ 
+ class ASGIConnection(Generic[HandlerT, UserT, AuthT, StateT]):
+diff --git a/litestar/connection/relocated.py b/litestar/connection/relocated.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..563afb499e895e9c4f0a1d811c03b2d57b76afea
+--- /dev/null
++++ b/litestar/connection/relocated.py
+@@ -0,0 +1,36 @@
++from __future__ import annotations
++
++from typing import TYPE_CHECKING
++
++if TYPE_CHECKING:
++    from typing import NoReturn
++
++    from litestar.types.asgi_types import Message
++
++
++__all__ = ("empty_receive", "empty_send")
++
++
++async def empty_receive() -> NoReturn:  # pragma: no cover
++    """Raise a ``RuntimeError``.
++
++    Serves as a placeholder ``receive`` function.
++
++    Raises:
++        RuntimeError
++    """
++    raise RuntimeError()
++
++
++async def empty_send(_: Message) -> NoReturn:  # pragma: no cover
++    """Raise a ``RuntimeError``.
++
++    Serves as a placeholder ``send`` function.
++
++    Args:
++        _: An ASGI message
++
++    Raises:
++        RuntimeError
++    """
++    raise RuntimeError()
+\ No newline at end of file
+diff --git a/litestar/connection/request.py b/litestar/connection/request.py
+index f4c4a0f21bf5d0040c159030b8e0cc082dcb21c0..7933035b34cbb671c31286d402c67bc7febc15ca 100644
+--- a/litestar/connection/request.py
++++ b/litestar/connection/request.py
+@@ -13,9 +13,8 @@ from litestar.connection.base import (
+     AuthT,
+     StateT,
+     UserT,
+-    empty_receive,
+-    empty_send,
+ )
++from litestar.connection.relocated import empty_receive, empty_send
+ from litestar.datastructures.headers import Accept
+ from litestar.datastructures.multi_dicts import FormMultiDict
+ from litestar.enums import ASGIExtension, RequestEncodingType
+diff --git a/litestar/connection/websocket.py b/litestar/connection/websocket.py
+index 1461e62aa45b0436a49666c256de10e7c8a24be3..3d22d6926a1102e2e1099601a9b7fc9da600f8a8 100644
+--- a/litestar/connection/websocket.py
++++ b/litestar/connection/websocket.py
+@@ -7,9 +7,8 @@ from litestar.connection.base import (
+     AuthT,
+     StateT,
+     UserT,
+-    empty_receive,
+-    empty_send,
+ )
++from litestar.connection.relocated import empty_receive, empty_send
+ from litestar.datastructures.headers import Headers
+ from litestar.exceptions import WebSocketDisconnect
+ from litestar.serialization import decode_json, decode_msgpack, default_serializer, encode_json, encode_msgpack
+diff --git a/tests/unit/test_connection/test_request.py b/tests/unit/test_connection/test_request.py
+index 39a89733f6ba557e48539d12d0314da908420604..792603f775c5915d768bab0fdc39cfa2a26c0008 100644
+--- a/tests/unit/test_connection/test_request.py
++++ b/tests/unit/test_connection/test_request.py
+@@ -13,7 +13,8 @@ from unittest.mock import MagicMock, call, patch
+ import pytest
+ 
+ from litestar import Request, asgi, get, post
+-from litestar.connection.base import AuthT, StateT, UserT, empty_send
++from litestar.connection.base import AuthT, StateT, UserT
++from litestar.connection.relocated import empty_send
+ from litestar.datastructures import Address, Cookie, State
+ from litestar.exceptions import (
+     InternalServerException,
+diff --git a/tests/unit/test_data_extractors.py b/tests/unit/test_data_extractors.py
+index 99f24ba4134dd5a79228c6620755909337581ddd..88fe31a2fd0b9e471264687df841559df662ac50 100644
+--- a/tests/unit/test_data_extractors.py
++++ b/tests/unit/test_data_extractors.py
+@@ -5,7 +5,7 @@ import pytest
+ from pytest_mock import MockFixture
+ 
+ from litestar import Request
+-from litestar.connection.base import empty_receive
++from litestar.connection.relocated import empty_receive
+ from litestar.data_extractors import ConnectionDataExtractor, ResponseDataExtractor
+ from litestar.datastructures import Cookie
+ from litestar.enums import RequestEncodingType
+diff --git a/tests/unit/test_response/test_file_response.py b/tests/unit/test_response/test_file_response.py
+index ba882676d5ad6a1a500a95762dedff9ec9f7947c..69e9a98c4bc9c03b3be2982dda05b68345b0cb67 100644
+--- a/tests/unit/test_response/test_file_response.py
++++ b/tests/unit/test_response/test_file_response.py
+@@ -15,7 +15,7 @@ from fsspec.implementations.local import LocalFileSystem
+ from pytest_mock import MockerFixture
+ 
+ from litestar import get
+-from litestar.connection.base import empty_send
++from litestar.connection.relocated import empty_send
+ from litestar.datastructures import ETag
+ from litestar.exceptions import ImproperlyConfiguredException
+ from litestar.file_system import BaseFileSystem, BaseLocalFileSystem, FileInfo, FileSystemRegistry

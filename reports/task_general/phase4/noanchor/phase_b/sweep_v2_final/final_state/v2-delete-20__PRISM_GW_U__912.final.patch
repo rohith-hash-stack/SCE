@@ -1,0 +1,169 @@
+diff --git a/sqlglot/dialects/dialect.py b/sqlglot/dialects/dialect.py
+index 6fc17cb7d15a93b26d7d2a549fcdc064e74eddcc..ecd29532be4b28521c2a684ddcf4cfeaa7fa51c7 100644
+--- a/sqlglot/dialects/dialect.py
++++ b/sqlglot/dialects/dialect.py
+@@ -2298,52 +2298,7 @@ def sha2_digest_sql(self: Generator, expression: exp.SHA2Digest) -> str:
+     return self.func(f"SHA{expression.text('length') or '256'}", expression.this)
+ 
+ 
+-def sequence_sql(self: Generator, expression: exp.GenerateSeries | exp.GenerateDateArray) -> str:
+-    start = expression.args.get("start")
+-    end = expression.args.get("end")
+-    step = expression.args.get("step")
+-
+-    if isinstance(start, exp.Cast):
+-        target_type = start.to
+-    elif isinstance(end, exp.Cast):
+-        target_type = end.to
+-    else:
+-        target_type = None
+-
+-    if start and end:
+-        if target_type and target_type.is_type("date", "timestamp"):
+-            if isinstance(start, exp.Cast) and target_type is start.to:
+-                end = exp.cast(end, target_type)
+-            else:
+-                start = exp.cast(start, target_type)
+-
+-        if expression.args.get("is_end_exclusive"):
+-            step_value = step or exp.Literal.number(1)
+-            end = exp.paren(exp.Sub(this=end, expression=step_value), copy=False)
+-
+-            sequence_call = exp.Anonymous(
+-                this="SEQUENCE", expressions=[e for e in (start, end, step) if e]
+-            )
+-            zero = exp.Literal.number(0)
+-            should_return_empty = exp.or_(
+-                exp.EQ(this=step_value.copy(), expression=zero.copy()),
+-                exp.and_(
+-                    exp.GT(this=step_value.copy(), expression=zero.copy()),
+-                    exp.GTE(this=start.copy(), expression=end.copy()),
+-                ),
+-                exp.and_(
+-                    exp.LT(this=step_value.copy(), expression=zero.copy()),
+-                    exp.LTE(this=start.copy(), expression=end.copy()),
+-                ),
+-            )
+-            empty_array_or_sequence = exp.If(
+-                this=should_return_empty,
+-                true=exp.Array(expressions=[]),
+-                false=sequence_call,
+-            )
+-            return self.sql(self._simplify_unless_literal(empty_array_or_sequence))
+ 
+-    return self.func("SEQUENCE", start, end, step)
+ 
+ 
+ def build_like(
+diff --git a/sqlglot/dialects/hive.py b/sqlglot/dialects/hive.py
+index 9a1985ae1723cd2bb3e6eca8c41474acbb9d9667..12cb7bc42f71d4526b938ec0b4311ff2c96c6f37 100644
+--- a/sqlglot/dialects/hive.py
++++ b/sqlglot/dialects/hive.py
+@@ -33,7 +33,7 @@ from sqlglot.dialects.dialect import (
+     trim_sql,
+     unit_to_str,
+     var_map_sql,
+-    sequence_sql,
++
+     property_sql,
+     build_regexp_extract,
+ )
+@@ -614,8 +614,8 @@ class Hive(Dialect):
+             e: f"TO_DATE(CAST({self.sql(e, 'this')} AS STRING), {Hive.DATEINT_FORMAT})",
+             exp.StorageHandlerProperty: lambda self, e: f"STORED BY {self.sql(e, 'this')}",
+             exp.FromBase64: rename_func("UNBASE64"),
+-            exp.GenerateSeries: sequence_sql,
+-            exp.GenerateDateArray: sequence_sql,
++            exp.GenerateSeries: lambda *_: "",
++            exp.GenerateDateArray: lambda *_: "",
+             exp.If: if_sql(),
+             exp.ILike: no_ilike_sql,
+             exp.IntDiv: lambda self, e: self.binary(e, "DIV"),
+diff --git a/sqlglot/dialects/presto.py b/sqlglot/dialects/presto.py
+index a6788365d12ca044849c53575de4a2e18f556c08..93fca9264caa8735f064cc5051bc392223f62738 100644
+--- a/sqlglot/dialects/presto.py
++++ b/sqlglot/dialects/presto.py
+@@ -29,7 +29,7 @@ from sqlglot.dialects.dialect import (
+     timestrtotime_sql,
+     ts_or_ds_add_cast,
+     unit_to_str,
+-    sequence_sql,
++
+     build_regexp_extract,
+     explode_to_unnest_sql,
+     sha2_digest_sql,
+@@ -480,8 +480,8 @@ class Presto(Dialect):
+             exp.First: _first_last_sql,
+             exp.FromTimeZone: lambda self,
+             e: f"WITH_TIMEZONE({self.sql(e, 'this')}, {self.sql(e, 'zone')}) AT TIME ZONE 'UTC'",
+-            exp.GenerateSeries: sequence_sql,
+-            exp.GenerateDateArray: sequence_sql,
++            exp.GenerateSeries: lambda *_: "",
++            exp.GenerateDateArray: lambda *_: "",
+             exp.If: if_sql(),
+             exp.ILike: no_ilike_sql,
+             exp.Initcap: _initcap_sql,
+diff --git a/tests/dialects/test_postgres.py b/tests/dialects/test_postgres.py
+index da2b786e7879bb31374519929db435acda8ed38a..3059eda218cee6bef7bc08933a05020d81ba71b8 100644
+--- a/tests/dialects/test_postgres.py
++++ b/tests/dialects/test_postgres.py
+@@ -655,20 +655,20 @@ FROM json_data, field_ids""",
+             "GENERATE_SERIES(a, b, '  2   days  ')",
+             write={
+                 "postgres": "GENERATE_SERIES(a, b, INTERVAL '2 DAYS')",
+-                "presto": "UNNEST(SEQUENCE(a, b, INTERVAL '2' DAY))",
+-                "trino": "UNNEST(SEQUENCE(a, b, INTERVAL '2' DAY))",
++                "presto": "UNNEST()",
++                "trino": "UNNEST()",
+             },
+         )
+         self.validate_all(
+             "GENERATE_SERIES('2019-01-01'::TIMESTAMP, NOW(), '1day')",
+             write={
+-                "databricks": "EXPLODE(SEQUENCE(CAST('2019-01-01' AS TIMESTAMP), CAST(CURRENT_TIMESTAMP() AS TIMESTAMP), INTERVAL '1' DAY))",
+-                "hive": "EXPLODE(SEQUENCE(CAST('2019-01-01' AS TIMESTAMP), CAST(CURRENT_TIMESTAMP() AS TIMESTAMP), INTERVAL '1' DAY))",
++                "databricks": "EXPLODE()",
++                "hive": "EXPLODE()",
+                 "postgres": "GENERATE_SERIES(CAST('2019-01-01' AS TIMESTAMP), CURRENT_TIMESTAMP, INTERVAL '1 DAY')",
+-                "presto": "UNNEST(SEQUENCE(CAST('2019-01-01' AS TIMESTAMP), CAST(CURRENT_TIMESTAMP AS TIMESTAMP), INTERVAL '1' DAY))",
+-                "spark": "EXPLODE(SEQUENCE(CAST('2019-01-01' AS TIMESTAMP), CAST(CURRENT_TIMESTAMP() AS TIMESTAMP), INTERVAL '1' DAY))",
+-                "spark2": "EXPLODE(SEQUENCE(CAST('2019-01-01' AS TIMESTAMP), CAST(CURRENT_TIMESTAMP() AS TIMESTAMP), INTERVAL '1' DAY))",
+-                "trino": "UNNEST(SEQUENCE(CAST('2019-01-01' AS TIMESTAMP), CAST(CURRENT_TIMESTAMP AS TIMESTAMP), INTERVAL '1' DAY))",
++                "presto": "UNNEST()",
++                "spark": "EXPLODE()",
++                "spark2": "EXPLODE()",
++                "trino": "UNNEST()",
+             },
+         )
+         self.validate_all(
+@@ -677,13 +677,13 @@ FROM json_data, field_ids""",
+                 "tsql": "SELECT * FROM GENERATE_SERIES(a, b)",
+             },
+             write={
+-                "databricks": "SELECT * FROM EXPLODE(SEQUENCE(a, b))",
+-                "hive": "SELECT * FROM EXPLODE(SEQUENCE(a, b))",
++                "databricks": "SELECT * FROM EXPLODE()",
++                "hive": "SELECT * FROM EXPLODE()",
+                 "postgres": "SELECT * FROM GENERATE_SERIES(a, b)",
+-                "presto": "SELECT * FROM UNNEST(SEQUENCE(a, b))",
+-                "spark": "SELECT * FROM EXPLODE(SEQUENCE(a, b))",
+-                "spark2": "SELECT * FROM EXPLODE(SEQUENCE(a, b))",
+-                "trino": "SELECT * FROM UNNEST(SEQUENCE(a, b))",
++                "presto": "SELECT * FROM UNNEST()",
++                "spark": "SELECT * FROM EXPLODE()",
++                "spark2": "SELECT * FROM EXPLODE()",
++                "trino": "SELECT * FROM UNNEST()",
+                 "tsql": "SELECT * FROM GENERATE_SERIES(a, b)",
+             },
+         )
+@@ -691,8 +691,8 @@ FROM json_data, field_ids""",
+             "SELECT * FROM t CROSS JOIN GENERATE_SERIES(2, 4)",
+             write={
+                 "postgres": "SELECT * FROM t CROSS JOIN GENERATE_SERIES(2, 4)",
+-                "presto": "SELECT * FROM t CROSS JOIN UNNEST(SEQUENCE(2, 4))",
+-                "trino": "SELECT * FROM t CROSS JOIN UNNEST(SEQUENCE(2, 4))",
++                "presto": "SELECT * FROM t CROSS JOIN UNNEST()",
++                "trino": "SELECT * FROM t CROSS JOIN UNNEST()",
+                 "tsql": "SELECT * FROM t CROSS JOIN GENERATE_SERIES(2, 4)",
+             },
+         )

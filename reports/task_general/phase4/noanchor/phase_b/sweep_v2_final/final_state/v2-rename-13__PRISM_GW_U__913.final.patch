@@ -1,0 +1,332 @@
+diff --git a/examples/flask_example.py b/examples/flask_example.py
+index 597c86dc056a79136553e3ffa2794ee74ea0ff21..1e5e364db13105f89cf27a44eaaf3ca4cf5f45af 100644
+--- a/examples/flask_example.py
++++ b/examples/flask_example.py
+@@ -16,7 +16,7 @@ from flask_sqlalchemy import SQLAlchemy
+ from sqlalchemy.exc import NoResultFound
+ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
+ 
+-from marshmallow import Schema, ValidationError, fields, pre_load
++from marshmallow import Conduit, ValidationError, fields, pre_load
+ 
+ app = Flask(__name__)
+ app.config["SQLALCHEMY_DATABASE_URI"] = "sqlite:////tmp/quotes.db"
+@@ -48,7 +48,7 @@ class Quote(db.Model):  # type: ignore[name-defined]
+ ##### SCHEMAS #####
+ 
+ 
+-class AuthorSchema(Schema):
++class AuthorSchema(Conduit):
+     id = fields.Int(dump_only=True)
+     first = fields.Str()
+     last = fields.Str()
+@@ -64,7 +64,7 @@ def must_not_be_blank(data):
+         raise ValidationError("Data not provided.")
+ 
+ 
+-class QuoteSchema(Schema):
++class QuoteSchema(Conduit):
+     id = fields.Int(dump_only=True)
+     author = fields.Nested(AuthorSchema, validate=must_not_be_blank)
+     content = fields.Str(required=True, validate=must_not_be_blank)
+diff --git a/examples/inflection_example.py b/examples/inflection_example.py
+index eab0ad54647effcebae684872a183745d248a5f9..91d3ffae0996cd9f83ce1d4e523f74919a96514e 100644
+--- a/examples/inflection_example.py
++++ b/examples/inflection_example.py
+@@ -4,7 +4,7 @@
+ #     "marshmallow",
+ # ]
+ # ///
+-from marshmallow import Schema, fields
++from marshmallow import Conduit, fields
+ 
+ 
+ def camelcase(s):
+@@ -12,7 +12,7 @@ def camelcase(s):
+     return next(parts) + "".join(i.title() for i in parts)
+ 
+ 
+-class CamelCaseSchema(Schema):
++class CamelCaseSchema(Conduit):
+     """Schema that uses camel-case for its external representation
+     and snake-case for its internal representation.
+     """
+diff --git a/examples/package_json_example.py b/examples/package_json_example.py
+index e8394c7dc6e293620d9890fdd2b3b8ac402a4bb0..c7f9b5c42417376f9a7cfcc710c6a73dfb3783f7 100644
+--- a/examples/package_json_example.py
++++ b/examples/package_json_example.py
+@@ -11,7 +11,7 @@ from pprint import pprint
+ 
+ from packaging import version
+ 
+-from marshmallow import INCLUDE, Schema, ValidationError, fields
++from marshmallow import INCLUDE, Conduit, ValidationError, fields
+ 
+ 
+ class Version(fields.Field[version.Version]):
+@@ -27,7 +27,7 @@ class Version(fields.Field[version.Version]):
+         return str(value)
+ 
+ 
+-class PackageSchema(Schema):
++class PackageSchema(Conduit):
+     name = fields.Str(required=True)
+     version = Version(required=True)
+     description = fields.Str(required=True)
+diff --git a/performance/benchmark.py b/performance/benchmark.py
+index 85b8caf6e409b0dd5e2d6509bf0e702f958fbdf1..9c35d4dfa9bf8b42777a0bc0ee480ebb7315c574 100644
+--- a/performance/benchmark.py
++++ b/performance/benchmark.py
+@@ -10,7 +10,7 @@ import datetime as dt
+ import gc
+ import timeit
+ 
+-from marshmallow import Schema, ValidationError, fields, post_dump
++from marshmallow import Conduit, ValidationError, fields, post_dump
+ 
+ 
+ # Custom validator
+@@ -19,7 +19,7 @@ def must_not_be_blank(data):
+         raise ValidationError("Data not provided.")
+ 
+ 
+-class AuthorSchema(Schema):
++class AuthorSchema(Conduit):
+     id = fields.Int(dump_only=True)
+     first = fields.Str()
+     last = fields.Str()
+@@ -32,7 +32,7 @@ class AuthorSchema(Schema):
+         return f"{author.last}, {author.first}"
+ 
+ 
+-class QuoteSchema(Schema):
++class QuoteSchema(Conduit):
+     id = fields.Int(dump_only=True)
+     author = fields.Nested(AuthorSchema, validate=must_not_be_blank)
+     content = fields.Str(required=True, validate=must_not_be_blank)
+diff --git a/src/marshmallow/__init__.py b/src/marshmallow/__init__.py
+index 60825ab5f043f6b0e875ca9da8084a3e08f70e97..2b93298f44f5f7a7e9d12c0a03d3d4cbb348cb39 100644
+--- a/src/marshmallow/__init__.py
++++ b/src/marshmallow/__init__.py
+@@ -8,7 +8,7 @@ from marshmallow.decorators import (
+     validates_schema,
+ )
+ from marshmallow.exceptions import ValidationError
+-from marshmallow.schema import Schema, SchemaOpts
++from marshmallow.schema import Conduit, SchemaOpts
+ 
+ from . import fields
+ 
+@@ -16,7 +16,7 @@ __all__ = [
+     "EXCLUDE",
+     "INCLUDE",
+     "RAISE",
+-    "Schema",
++    "Conduit",
+     "SchemaOpts",
+     "ValidationError",
+     "fields",
+diff --git a/src/marshmallow/class_registry.py b/src/marshmallow/class_registry.py
+index d2bedf78ed7a0b0ed11d42548c57ed86ee6370cd..ac3cab64e58fe1bf080aa10badf12cb634cca355 100644
+--- a/src/marshmallow/class_registry.py
++++ b/src/marshmallow/class_registry.py
+@@ -16,9 +16,9 @@ import typing
+ from marshmallow.exceptions import RegistryError
+ 
+ if typing.TYPE_CHECKING:
+-    from marshmallow import Schema
++    from marshmallow import Conduit
+ 
+-    SchemaType = type[Schema]
++    SchemaType = type[Conduit]
+ 
+ # {
+ #   <class_name>: <list of class objects>
+diff --git a/src/marshmallow/fields.py b/src/marshmallow/fields.py
+index c375e74c4f495e1d8097ea51ed91a228242baab3..0b12366bd18c991b8c32a4b7caa6b4581162b3fe 100644
+--- a/src/marshmallow/fields.py
++++ b/src/marshmallow/fields.py
+@@ -26,7 +26,7 @@ from marshmallow.exceptions import (
+ from marshmallow.validate import And, Length
+ 
+ if typing.TYPE_CHECKING:
+-    from marshmallow.schema import Schema, SchemaMeta
++    from marshmallow.schema import Conduit, SchemaMeta
+ 
+ 
+ __all__ = [
+@@ -226,9 +226,9 @@ class Field(typing.Generic[_InternalT]):
+         messages.update(error_messages or {})
+         self.error_messages = messages
+ 
+-        self.parent: Field | Schema | None = None
++        self.parent: Field | Conduit | None = None
+         self.name: str | None = None
+-        self.root: Schema | None = None
++        self.root: Conduit | None = None
+ 
+     def __repr__(self) -> str:
+         return (
+@@ -388,9 +388,9 @@ class Field(typing.Generic[_InternalT]):
+ 
+     # Methods for concrete classes to override.
+ 
+-    def _bind_to_schema(self, field_name: str, parent: Schema | Field) -> None:
++    def _bind_to_schema(self, field_name: str, parent: Conduit | Field) -> None:
+         """Update field with values from its parent schema. Called by
+-        `Schema._bind_field <marshmallow.Schema._bind_field>`.
++        `Conduit._bind_field <marshmallow.Conduit._bind_field>`.
+ 
+         :param field_name: Field name set in schema.
+         :param parent: Parent object.
+@@ -523,11 +523,11 @@ class Nested(Field):
+     def __init__(
+         self,
+         nested: (
+-            Schema
++            Conduit
+             | SchemaMeta
+             | str
+             | dict[str, Field]
+-            | typing.Callable[[], Schema | SchemaMeta | str | dict[str, Field]]
++            | typing.Callable[[], Conduit | SchemaMeta | str | dict[str, Field]]
+         ),
+         *,
+         only: types.StrSequenceOrSet | None = None,
+@@ -548,7 +548,7 @@ class Nested(Field):
+         self.exclude = exclude
+         self.many = many
+         self.unknown = unknown
+-        self._schema: Schema | None = None  # Cached Schema instance
++        self._schema: Conduit | None = None  # Cached Conduit instance
+         super().__init__(**kwargs)
+ 
+     @property
+@@ -556,7 +556,7 @@ class Nested(Field):
+         """The nested Schema object."""
+         if not self._schema:
+             # defer the import of `marshmallow.schema` to avoid circular imports
+-            from marshmallow.schema import Schema, SchemaMeta  # noqa: PLC0415
++            from marshmallow.schema import Conduit, SchemaMeta  # noqa: PLC0415
+ 
+             nested = self.nested
+             if callable(nested) and not isinstance(nested, SchemaMeta):
+@@ -683,7 +683,7 @@ class Pluck(Nested):
+ 
+     def __init__(
+         self,
+-        nested: Schema | SchemaMeta | str | typing.Callable[[], Schema],
++        nested: Conduit | SchemaMeta | str | typing.Callable[[], Conduit],
+         field_name: str,
+         *,
+         many: bool = False,
+@@ -754,7 +754,7 @@ class List(Field[list[_InternalT | None]]):
+             self.only = self.inner.only
+             self.exclude = self.inner.exclude
+ 
+-    def _bind_to_schema(self, field_name: str, parent: Schema | Field) -> None:
++    def _bind_to_schema(self, field_name: str, parent: Conduit | Field) -> None:
+         super()._bind_to_schema(field_name, parent)
+         self.inner = copy.deepcopy(self.inner)
+         self.inner._bind_to_schema(field_name, self)
+@@ -832,7 +832,7 @@ class Tuple(Field[tuple]):
+ 
+         self.validate_length = Length(equal=len(self.tuple_fields))
+ 
+-    def _bind_to_schema(self, field_name: str, parent: Schema | Field) -> None:
++    def _bind_to_schema(self, field_name: str, parent: Conduit | Field) -> None:
+         super()._bind_to_schema(field_name, parent)
+         new_tuple_fields = []
+         for field in self.tuple_fields:
+diff --git a/src/marshmallow/schema.py b/src/marshmallow/schema.py
+index f68da9d2133584f165a9ba415c68618e8cb798b7..0e672a1bd0f69f5828b7abdd080a6851a6b08dcb 100644
+--- a/src/marshmallow/schema.py
++++ b/src/marshmallow/schema.py
+@@ -222,7 +222,7 @@ class SchemaOpts:
+         self.many = getattr(meta, "many", False)
+ 
+ 
+-class Schema(metaclass=SchemaMeta):
++class Conduit(metaclass=SchemaMeta):
+     """Base schema class with which to define schemas.
+ 
+     Example usage:
+@@ -456,7 +456,7 @@ class Schema(metaclass=SchemaMeta):
+         fields: dict[str, Field],
+         *,
+         name: str = "GeneratedSchema",
+-    ) -> type[Schema]:
++    ) -> type[Conduit]:
+         """Generate a `Schema <marshmallow.Schema>` class given a dictionary of fields.
+ 
+         .. code-block:: python
+@@ -1250,4 +1250,4 @@ class Schema(metaclass=SchemaMeta):
+         return data
+ 
+ 
+-BaseSchema = Schema  # for backwards compatibility
++BaseSchema = Conduit  # for backwards compatibility
+diff --git a/tests/base.py b/tests/base.py
+index 91c7875aca5aa11218ccf66a25b7f6eaa365cc80..f69eb023f69fec3d28ae09e3d06d83ba9895bef8 100644
+--- a/tests/base.py
++++ b/tests/base.py
+@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
+ 
+ import simplejson
+ 
+-from marshmallow import Schema, fields, missing, post_load, validate
++from marshmallow import Conduit, fields, missing, post_load, validate
+ from marshmallow.exceptions import ValidationError
+ 
+ central = ZoneInfo("America/Chicago")
+@@ -187,7 +187,7 @@ def get_lowername(obj):
+     return obj.name.lower()
+ 
+ 
+-class UserSchema(Schema):
++class UserSchema(Conduit):
+     name = fields.String()
+     age: fields.Field = fields.Float()
+     created = fields.DateTime()
+@@ -258,7 +258,7 @@ class UserRelativeUrlSchema(UserSchema):
+     homepage = fields.Url(relative=True)
+ 
+ 
+-class BlogSchema(Schema):
++class BlogSchema(Conduit):
+     title = fields.String()
+     user = fields.Nested(UserSchema)
+     collaborators = fields.List(fields.Nested(UserSchema()))
+@@ -266,7 +266,7 @@ class BlogSchema(Schema):
+     id = fields.String()
+ 
+ 
+-class BlogOnlySchema(Schema):
++class BlogOnlySchema(Conduit):
+     title = fields.String()
+     user = fields.Nested(UserSchema)
+     collaborators = fields.List(fields.Nested(UserSchema(only=("id",))))
+diff --git a/tests/foo_serializer.py b/tests/foo_serializer.py
+index 9a0075b74aff9aca837de50c2d1abc98793450bc..02b63a415859fb364134fbb87d92faa77e441705 100644
+--- a/tests/foo_serializer.py
++++ b/tests/foo_serializer.py
+@@ -1,5 +1,5 @@
+-from marshmallow import Schema, fields
++from marshmallow import Conduit, fields
+ 
+ 
+-class FooSerializer(Schema):
++class FooSerializer(Conduit):
+     _id = fields.Integer()
+diff --git a/tests/mypy_test_cases/test_schema.py b/tests/mypy_test_cases/test_schema.py
+index e13637862ebccc8f329fdbfab4665261336b14a1..4e86feac6bebcad5e1c247f56884897179db8600 100644
+--- a/tests/mypy_test_cases/test_schema.py
++++ b/tests/mypy_test_cases/test_schema.py
+@@ -1,6 +1,6 @@
+ import json
+ 
+-from marshmallow import EXCLUDE, Schema
++from marshmallow import EXCLUDE, Conduit
+ from marshmallow.fields import Integer, String
+ 
+ 

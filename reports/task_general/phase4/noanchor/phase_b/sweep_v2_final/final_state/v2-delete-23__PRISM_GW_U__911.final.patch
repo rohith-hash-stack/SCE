@@ -1,0 +1,80 @@
+diff --git a/sqlglot/transforms.py b/sqlglot/transforms.py
+index 0769df3d004cd14b412aecd7ffaf4252122cf9fe..5dc4f3ee216b1e0b95f23a7263b2e0a86e8a2e24 100644
+--- a/sqlglot/transforms.py
++++ b/sqlglot/transforms.py
+@@ -146,21 +146,6 @@ def unalias_group(expression: exp.Expression) -> exp.Expression:
+     Returns:
+         The transformed expression.
+     """
+-    if isinstance(expression, exp.Group) and isinstance(expression.parent, exp.Select):
+-        aliased_selects = {
+-            e.alias: i
+-            for i, e in enumerate(expression.parent.expressions, start=1)
+-            if isinstance(e, exp.Alias)
+-        }
+-
+-        for group_by in expression.expressions:
+-            if (
+-                isinstance(group_by, exp.Column)
+-                and not group_by.table
+-                and group_by.name in aliased_selects
+-            ):
+-                group_by.replace(exp.Literal.number(aliased_selects.get(group_by.name)))
+-
+     return expression
+ 
+ 
+diff --git a/tests/dialects/test_dialect.py b/tests/dialects/test_dialect.py
+index d89a61ecbec4073563ef6637dfecf39dc21025ac..4575158ffe55da3cbfe08453a364f0f1e552bf0f 100644
+--- a/tests/dialects/test_dialect.py
++++ b/tests/dialects/test_dialect.py
+@@ -2501,11 +2501,11 @@ class TestDialect(Validator):
+             write={
+                 "drill": "SELECT a AS b FROM x GROUP BY b",
+                 "duckdb": "SELECT a AS b FROM x GROUP BY b",
+-                "presto": "SELECT a AS b FROM x GROUP BY 1",
+-                "hive": "SELECT a AS b FROM x GROUP BY 1",
+-                "oracle": "SELECT a AS b FROM x GROUP BY 1",
++                "presto": "SELECT a AS b FROM x GROUP BY b",
++                "hive": "SELECT a AS b FROM x GROUP BY b",
++                "oracle": "SELECT a AS b FROM x GROUP BY b",
+                 "spark": "SELECT a AS b FROM x GROUP BY b",
+-                "spark2": "SELECT a AS b FROM x GROUP BY 1",
++                "spark2": "SELECT a AS b FROM x GROUP BY b",
+             },
+         )
+         self.validate_all(
+diff --git a/tests/test_transforms.py b/tests/test_transforms.py
+index b2fe495505b9b9504528645ee0b3d78a574f8bc0..583c24f8f8cdd9de51f2fc99c378e66fc43e8023 100644
+--- a/tests/test_transforms.py
++++ b/tests/test_transforms.py
+@@ -25,12 +25,12 @@ class TestTransforms(unittest.TestCase):
+         self.validate(
+             unalias_group,
+             "SELECT a, b AS b, c AS c, 4 FROM x GROUP BY a, b, x.c, 4",
+-            "SELECT a, b AS b, c AS c, 4 FROM x GROUP BY a, 2, x.c, 4",
++            "SELECT a, b AS b, c AS c, 4 FROM x GROUP BY a, b, x.c, 4",
+         )
+         self.validate(
+             unalias_group,
+             "SELECT TO_DATE(the_date) AS the_date, CUSTOM_UDF(other_col) AS other_col, last_col AS aliased_last, COUNT(*) AS the_count FROM x GROUP BY TO_DATE(the_date), CUSTOM_UDF(other_col), aliased_last",
+-            "SELECT TO_DATE(the_date) AS the_date, CUSTOM_UDF(other_col) AS other_col, last_col AS aliased_last, COUNT(*) AS the_count FROM x GROUP BY TO_DATE(the_date), CUSTOM_UDF(other_col), 3",
++            "SELECT TO_DATE(the_date) AS the_date, CUSTOM_UDF(other_col) AS other_col, last_col AS aliased_last, COUNT(*) AS the_count FROM x GROUP BY TO_DATE(the_date), CUSTOM_UDF(other_col), aliased_last",
+         )
+         self.validate(
+             unalias_group,
+@@ -40,12 +40,12 @@ class TestTransforms(unittest.TestCase):
+         self.validate(
+             unalias_group,
+             "SELECT SOME_UDF(TO_DATE(the_date)) AS new_date, COUNT(*) AS the_count FROM x GROUP BY new_date",
+-            "SELECT SOME_UDF(TO_DATE(the_date)) AS new_date, COUNT(*) AS the_count FROM x GROUP BY 1",
++            "SELECT SOME_UDF(TO_DATE(the_date)) AS new_date, COUNT(*) AS the_count FROM x GROUP BY new_date",
+         )
+         self.validate(
+             unalias_group,
+             "SELECT the_date AS the_date, COUNT(*) AS the_count FROM x GROUP BY the_date",
+-            "SELECT the_date AS the_date, COUNT(*) AS the_count FROM x GROUP BY 1",
++            "SELECT the_date AS the_date, COUNT(*) AS the_count FROM x GROUP BY the_date",
+         )
+         self.validate(
+             unalias_group,

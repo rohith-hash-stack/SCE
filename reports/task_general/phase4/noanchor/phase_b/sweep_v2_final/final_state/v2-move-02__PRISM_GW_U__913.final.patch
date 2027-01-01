@@ -1,0 +1,51 @@
+diff --git a/src/cattrs/_compat.py b/src/cattrs/_compat.py
+index 45ed2e526cc8fddb844542e9e695055e2f908631..c369751a4eff29d5da7d5d30238769d04b78413b 100644
+--- a/src/cattrs/_compat.py
++++ b/src/cattrs/_compat.py
+@@ -431,6 +431,4 @@ def get_full_type_hints(obj, globalns=None, localns=None):
+     return get_type_hints(obj, globalns, localns, include_extras=True)
+ 
+ 
+-def is_generic_attrs(type) -> bool:
+-    """Return True for both specialized (A[int]) and unspecialized (A) generics."""
+-    return is_generic(type) and has(type.__origin__)
++
+diff --git a/src/cattrs/converters.py b/src/cattrs/converters.py
+index 70c19b449fe1b2e3c0f0b43f3b73c21fbbe31e48..d238e1704aac2d13492ff86fb0c49f34687bedfd 100644
+--- a/src/cattrs/converters.py
++++ b/src/cattrs/converters.py
+@@ -6,6 +6,7 @@ from collections.abc import Mapping as AbcMapping
+ from collections.abc import MutableMapping as AbcMutableMapping
+ from dataclasses import Field
+ from enum import Enum
++from .operations import is_generic_attrs
+ from inspect import Signature
+ from inspect import signature as inspect_signature
+ from pathlib import Path
+@@ -45,7 +46,7 @@ from ._compat import (
+     is_deque,
+     is_frozenset,
+     is_generic,
+-    is_generic_attrs,
++
+     is_hetero_tuple,
+     is_literal,
+     is_mapping,
+diff --git a/src/cattrs/operations.py b/src/cattrs/operations.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..6ca6e6514658a408aa8a8c917fdc83b15a034f11
+--- /dev/null
++++ b/src/cattrs/operations.py
+@@ -0,0 +1,12 @@
++"""Operations that have been relocated from other parts of the library."""
++
++from typing import Any
++
++from ._compat import is_generic, is_subclass, has
++
++__all__ = ["is_generic_attrs"]
++
++
++def is_generic_attrs(type) -> bool:
++    """Return True for both specialized (A[int]) and unspecialized (A) generics."""
++    return is_generic(type) and hasattr(type, "__origin__")

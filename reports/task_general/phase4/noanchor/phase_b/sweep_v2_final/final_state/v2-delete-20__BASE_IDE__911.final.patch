@@ -1,0 +1,117 @@
+diff --git a/sqlglot/dialects/bigquery.py b/sqlglot/dialects/bigquery.py
+index ce9e0b1f5a43860e4c495fd3609a51abe422ce33..af8d4a1939a78b80b182b39caa95ce28a954e474 100644
+--- a/sqlglot/dialects/bigquery.py
++++ b/sqlglot/dialects/bigquery.py
+@@ -1425,10 +1425,6 @@ class BigQuery(Dialect):
+             end = expression.args.get("end")
+             step = expression.args.get("step")
+ 
+-            if expression.args.get("is_end_exclusive"):
+-                adjusted_end = exp.Sub(this=end, expression=exp.Literal.number(1))
+-                return self.func("GENERATE_ARRAY", start, adjusted_end, step)
+-
+             return self.func("GENERATE_ARRAY", start, end, step)
+ 
+         def column_parts(self, expression: exp.Column) -> str:
+diff --git a/sqlglot/dialects/dialect.py b/sqlglot/dialects/dialect.py
+index 6fc17cb7d15a93b26d7d2a549fcdc064e74eddcc..ea0b963a7a016ea768ffa4206481ec623dada77b 100644
+--- a/sqlglot/dialects/dialect.py
++++ b/sqlglot/dialects/dialect.py
+@@ -2317,32 +2317,6 @@ def sequence_sql(self: Generator, expression: exp.GenerateSeries | exp.GenerateD
+             else:
+                 start = exp.cast(start, target_type)
+ 
+-        if expression.args.get("is_end_exclusive"):
+-            step_value = step or exp.Literal.number(1)
+-            end = exp.paren(exp.Sub(this=end, expression=step_value), copy=False)
+-
+-            sequence_call = exp.Anonymous(
+-                this="SEQUENCE", expressions=[e for e in (start, end, step) if e]
+-            )
+-            zero = exp.Literal.number(0)
+-            should_return_empty = exp.or_(
+-                exp.EQ(this=step_value.copy(), expression=zero.copy()),
+-                exp.and_(
+-                    exp.GT(this=step_value.copy(), expression=zero.copy()),
+-                    exp.GTE(this=start.copy(), expression=end.copy()),
+-                ),
+-                exp.and_(
+-                    exp.LT(this=step_value.copy(), expression=zero.copy()),
+-                    exp.LTE(this=start.copy(), expression=end.copy()),
+-                ),
+-            )
+-            empty_array_or_sequence = exp.If(
+-                this=should_return_empty,
+-                true=exp.Array(expressions=[]),
+-                false=sequence_call,
+-            )
+-            return self.sql(self._simplify_unless_literal(empty_array_or_sequence))
+-
+     return self.func("SEQUENCE", start, end, step)
+ 
+ 
+diff --git a/sqlglot/dialects/duckdb.py b/sqlglot/dialects/duckdb.py
+index d36cf8e725873de262ddf71e4ebb50ba22ec62f4..b42d9b1edd4d67f8512aa75170bb33b1e68cd22f 100644
+--- a/sqlglot/dialects/duckdb.py
++++ b/sqlglot/dialects/duckdb.py
+@@ -577,7 +577,7 @@ def _build_generate_series(end_exclusive: bool = False) -> t.Callable[[t.List],
+             args.insert(0, exp.Literal.number("0"))
+ 
+         gen_series = exp.GenerateSeries.from_arg_list(args)
+-        gen_series.set("is_end_exclusive", end_exclusive)
++
+ 
+         return gen_series
+ 
+@@ -3122,14 +3122,6 @@ class DuckDB(Dialect):
+             return super().join_sql(expression)
+ 
+         def generateseries_sql(self, expression: exp.GenerateSeries) -> str:
+-            # GENERATE_SERIES(a, b) -> [a, b] (inclusive), RANGE(a, b) -> [a, b) (exclusive)
+-            start = expression.args.get("start")
+-            end = expression.args.get("end")
+-            step = expression.args.get("step")
+-
+-            if expression.args.get("is_end_exclusive"):
+-                return self.func("RANGE", start, end, step)
+-
+             return self.function_fallback_sql(expression)
+ 
+         def countif_sql(self, expression: exp.CountIf) -> str:
+diff --git a/sqlglot/dialects/postgres.py b/sqlglot/dialects/postgres.py
+index 1205b11ad1d6fd8ac62bbfe189155d402d78238e..d7deea6e53767b5336f66d02bbc1915f9d51ffd0 100644
+--- a/sqlglot/dialects/postgres.py
++++ b/sqlglot/dialects/postgres.py
+@@ -714,10 +714,6 @@ class Postgres(Dialect):
+             end = expression.args.get("end")
+             step = expression.args.get("step")
+ 
+-            if expression.args.get("is_end_exclusive"):
+-                adjusted_end = exp.Sub(this=end, expression=exp.Literal.number(1))
+-                return self.func("GENERATE_SERIES", start, adjusted_end, step)
+-
+             return self.func("GENERATE_SERIES", start, end, step)
+ 
+         TYPE_MAPPING = {
+diff --git a/sqlglot/dialects/snowflake.py b/sqlglot/dialects/snowflake.py
+index 9a9189dd2456ae467f32c13e31da0290d4fae6ee..950504665a0a8765fe06c9b49ad964d3c531607e 100644
+--- a/sqlglot/dialects/snowflake.py
++++ b/sqlglot/dialects/snowflake.py
+@@ -842,7 +842,7 @@ class Snowflake(Dialect):
+                 start=seq_get(args, 0),
+                 end=seq_get(args, 1),
+                 step=seq_get(args, 2),
+-                is_end_exclusive=True,
++
+             ),
+             "ARRAY_SORT": exp.SortArray.from_arg_list,
+             "ARRAY_FLATTEN": exp.Flatten.from_arg_list,
+@@ -1702,7 +1702,7 @@ class Snowflake(Dialect):
+             exp.GenerateSeries: lambda self, e: self.func(
+                 "ARRAY_GENERATE_RANGE",
+                 e.args["start"],
+-                e.args["end"] if e.args.get("is_end_exclusive") else e.args["end"] + 1,
++                e.args["end"],
+                 e.args.get("step"),
+             ),
+             exp.GetExtract: rename_func("GET"),

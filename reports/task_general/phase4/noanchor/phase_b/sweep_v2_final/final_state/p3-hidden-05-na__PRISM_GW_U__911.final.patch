@@ -1,0 +1,465 @@
+diff --git a/examples/providers/sqlite/server.py b/examples/providers/sqlite/server.py
+index dd9f19ff623547789f2a2bc0affad1016f9432e0..18e87ab03daa02ee7bb5caa9d724cb6131ccb413 100644
+--- a/examples/providers/sqlite/server.py
++++ b/examples/providers/sqlite/server.py
+@@ -22,7 +22,7 @@ import aiosqlite
+ from rich import print
+ 
+ from fastmcp import Client, FastMCP
+-from fastmcp.server.providers import Provider
++from fastmcp.server.providers import Conduit
+ from fastmcp.tools.tool import Tool, ToolResult
+ 
+ DB_PATH = Path(__file__).parent / "tools.db"
+@@ -64,7 +64,7 @@ class ConfigurableTool(Tool):
+         )
+ 
+ 
+-class SQLiteToolProvider(Provider):
++class SQLiteToolProvider(Conduit):
+     """Queries SQLite for tool configurations.
+ 
+     Called on every list_tools/get_tool request, so database changes
+diff --git a/src/fastmcp/server/providers/__init__.py b/src/fastmcp/server/providers/__init__.py
+index 4c673be035817a51eaa931309e20c4210cbea62b..e309d6b8d2d6a7b7c90cef88db0ae86396570650 100644
+--- a/src/fastmcp/server/providers/__init__.py
++++ b/src/fastmcp/server/providers/__init__.py
+@@ -1,12 +1,12 @@
+ """Providers for dynamic MCP components.
+ 
+-This module provides the `Provider` abstraction for providing tools,
++This module provides the `Conduit` abstraction for providing tools,
+ resources, and prompts dynamically at runtime.
+ 
+ Example:
+     ```python
+     from fastmcp import FastMCP
+-    from fastmcp.server.providers import Provider
++    from fastmcp.server.providers import Conduit
+     from fastmcp.tools import Tool
+ 
+     class DatabaseProvider(Provider):
+@@ -28,7 +28,7 @@ Example:
+ from typing import TYPE_CHECKING
+ 
+ from fastmcp.server.providers.aggregate import AggregateProvider
+-from fastmcp.server.providers.base import Provider
++from fastmcp.server.providers.base import Conduit
+ from fastmcp.server.providers.fastmcp_provider import FastMCPProvider
+ from fastmcp.server.providers.filesystem import FileSystemProvider
+ from fastmcp.server.providers.local_provider import LocalProvider
+@@ -50,7 +50,7 @@ __all__ = [
+     "FileSystemProvider",
+     "LocalProvider",
+     "OpenAPIProvider",
+-    "Provider",
++    "Conduit",
+     "ProxyProvider",
+     "SkillProvider",
+     "SkillsDirectoryProvider",
+diff --git a/src/fastmcp/server/providers/aggregate.py b/src/fastmcp/server/providers/aggregate.py
+index 674e2b2c366f8161c25e48b78f31a940f74293dc..cdc5a5ac52e2c4dc2d728a67539ba946c84b0ea9 100644
+--- a/src/fastmcp/server/providers/aggregate.py
++++ b/src/fastmcp/server/providers/aggregate.py
+@@ -26,7 +26,7 @@ from contextlib import AsyncExitStack, asynccontextmanager
+ from typing import TYPE_CHECKING, TypeVar
+ 
+ from fastmcp.exceptions import NotFoundError
+-from fastmcp.server.providers.base import Provider
++from fastmcp.server.providers.base import Conduit
+ from fastmcp.server.transforms import Namespace
+ from fastmcp.utilities.async_utils import gather
+ from fastmcp.utilities.components import FastMCPComponent
+@@ -43,7 +43,7 @@ logger = logging.getLogger(__name__)
+ T = TypeVar("T")
+ 
+ 
+-class AggregateProvider(Provider):
++class AggregateProvider(Conduit):
+     """Utility provider that combines multiple providers into one.
+ 
+     Components are aggregated from all providers. For get_* operations,
+@@ -65,7 +65,7 @@ class AggregateProvider(Provider):
+         ```
+     """
+ 
+-    def __init__(self, providers: Sequence[Provider] | None = None) -> None:
++    def __init__(self, providers: Sequence[Conduit] | None = None) -> None:
+         """Initialize with an optional sequence of providers.
+ 
+         Args:
+@@ -73,9 +73,9 @@ class AggregateProvider(Provider):
+                 For namespaced providers, use add_provider() instead.
+         """
+         super().__init__()
+-        self.providers: list[Provider] = list(providers or [])
++        self.providers: list[Conduit] = list(providers or [])
+ 
+-    def add_provider(self, provider: Provider, *, namespace: str = "") -> None:
++    def add_provider(self, provider: Conduit, *, namespace: str = "") -> None:
+         """Add a provider with optional namespace.
+ 
+         If the provider is a FastMCP server, it's automatically wrapped in
+diff --git a/src/fastmcp/server/providers/base.py b/src/fastmcp/server/providers/base.py
+index 03c00a8a25b48482c4c9fd59374f8304fdf16fd8..c54c381b95a30da098192bf6f1ed488ad6865409 100644
+--- a/src/fastmcp/server/providers/base.py
++++ b/src/fastmcp/server/providers/base.py
+@@ -1,6 +1,6 @@
+-"""Base Provider class for dynamic MCP components.
++"""Base Conduit class for dynamic MCP components.
+ 
+-This module provides the `Provider` abstraction for providing tools,
++This module provides the `Conduit` abstraction for providing tools,
+ resources, and prompts dynamically at runtime.
+ 
+ Example:
+@@ -48,7 +48,7 @@ if TYPE_CHECKING:
+     from fastmcp.server.transforms import Transform
+ 
+ 
+-class Provider:
++class Conduit:
+     """Base class for dynamic component providers.
+ 
+     Subclass and override whichever methods you need. Default implementations
+@@ -97,7 +97,7 @@ class Provider:
+         """
+         self._transforms.append(transform)
+ 
+-    def wrap_transform(self, transform: Transform) -> Provider:
++    def wrap_transform(self, transform: Transform) -> Conduit:
+         """Return a new provider with this transform applied (immutable).
+ 
+         Unlike add_transform() which mutates this provider, wrap_transform()
+diff --git a/src/fastmcp/server/providers/fastmcp_provider.py b/src/fastmcp/server/providers/fastmcp_provider.py
+index 8cc40506c2f3da8cc4bc62942bda6944d9a45d61..c05ff7f58a7a19ba68e8830bdd9efb54ee39003f 100644
+--- a/src/fastmcp/server/providers/fastmcp_provider.py
++++ b/src/fastmcp/server/providers/fastmcp_provider.py
+@@ -21,7 +21,7 @@ from mcp.types import AnyUrl
+ from fastmcp.prompts.prompt import Prompt, PromptResult
+ from fastmcp.resources.resource import Resource, ResourceResult
+ from fastmcp.resources.template import ResourceTemplate
+-from fastmcp.server.providers.base import Provider
++from fastmcp.server.providers.base import Conduit
+ from fastmcp.server.tasks.config import TaskMeta
+ from fastmcp.server.telemetry import delegate_span
+ from fastmcp.tools.tool import Tool, ToolResult
+@@ -457,7 +457,7 @@ class FastMCPProviderResourceTemplate(ResourceTemplate):
+ # -----------------------------------------------------------------------------
+ 
+ 
+-class FastMCPProvider(Provider):
++class FastMCPProvider(Conduit):
+     """Provider that wraps a FastMCP server.
+ 
+     This provider enables mounting one FastMCP server onto another, exposing
+diff --git a/src/fastmcp/server/providers/local_provider/local_provider.py b/src/fastmcp/server/providers/local_provider/local_provider.py
+index a1b8fe584a35719a3976861d118463e8bc4848e6..fe000b23329e818d3b278a91fbdefd5c746d05ff 100644
+--- a/src/fastmcp/server/providers/local_provider/local_provider.py
++++ b/src/fastmcp/server/providers/local_provider/local_provider.py
+@@ -30,7 +30,7 @@ from typing import Literal, TypeVar
+ from fastmcp.prompts.prompt import Prompt
+ from fastmcp.resources.resource import Resource
+ from fastmcp.resources.template import ResourceTemplate
+-from fastmcp.server.providers.base import Provider
++from fastmcp.server.providers.base import Conduit
+ from fastmcp.server.providers.local_provider.decorators import (
+     PromptDecoratorMixin,
+     ResourceDecoratorMixin,
+diff --git a/src/fastmcp/server/providers/openapi/provider.py b/src/fastmcp/server/providers/openapi/provider.py
+index 7f13fb4da1d46f2d13eee27a9c30b141794d7757..f791a5a103e9d3102962fd6421e2fd1be20633c1 100644
+--- a/src/fastmcp/server/providers/openapi/provider.py
++++ b/src/fastmcp/server/providers/openapi/provider.py
+@@ -11,7 +11,7 @@ from jsonschema_path import SchemaPath
+ 
+ from fastmcp.prompts import Prompt
+ from fastmcp.resources import Resource, ResourceTemplate
+-from fastmcp.server.providers.base import Provider
++from fastmcp.server.providers.base import Conduit
+ from fastmcp.server.providers.openapi.components import (
+     OpenAPIResource,
+     OpenAPIResourceTemplate,
+@@ -45,7 +45,7 @@ __all__ = [
+ logger = get_logger(__name__)
+ 
+ 
+-class OpenAPIProvider(Provider):
++class OpenAPIProvider(Conduit):
+     """Provider that creates MCP components from an OpenAPI specification.
+ 
+     Components are created eagerly during initialization by parsing the OpenAPI
+diff --git a/src/fastmcp/server/providers/proxy.py b/src/fastmcp/server/providers/proxy.py
+index d063373961938bd0ffd6f91372576ca5cfee913a..fc5d58133916226d19c5c546575e8e7ac0b61ea1 100644
+--- a/src/fastmcp/server/providers/proxy.py
++++ b/src/fastmcp/server/providers/proxy.py
+@@ -40,7 +40,7 @@ from fastmcp.resources import Resource, ResourceTemplate
+ from fastmcp.resources.resource import ResourceContent, ResourceResult
+ from fastmcp.server.context import Context
+ from fastmcp.server.dependencies import get_context
+-from fastmcp.server.providers.base import Provider
++from fastmcp.server.providers.base import Conduit
+ from fastmcp.server.server import FastMCP
+ from fastmcp.server.tasks.config import TaskConfig
+ from fastmcp.tools.tool import Tool, ToolResult
+@@ -467,7 +467,7 @@ class ProxyPrompt(Prompt):
+ # -----------------------------------------------------------------------------
+ 
+ 
+-class ProxyProvider(Provider):
++class ProxyProvider(Conduit):
+     """Provider that proxies to a remote MCP server via a client factory.
+ 
+     This provider fetches components from a remote server and returns Proxy*
+@@ -701,7 +701,7 @@ class FastMCPProxy(FastMCP):
+         """
+         super().__init__(**kwargs)
+         self.client_factory = client_factory
+-        provider: Provider = ProxyProvider(client_factory)
++        provider: Conduit = ProxyProvider(client_factory)
+         self.add_provider(provider)
+ 
+ 
+diff --git a/src/fastmcp/server/providers/skills/skill_provider.py b/src/fastmcp/server/providers/skills/skill_provider.py
+index 5b8392e421c5fe51417dff5363060908cdc472a7..31a93953285f9905050f721d917346874dcf11f6 100644
+--- a/src/fastmcp/server/providers/skills/skill_provider.py
++++ b/src/fastmcp/server/providers/skills/skill_provider.py
+@@ -12,7 +12,7 @@ from pydantic import AnyUrl
+ 
+ from fastmcp.resources.resource import Resource, ResourceResult
+ from fastmcp.resources.template import ResourceTemplate
+-from fastmcp.server.providers.base import Provider
++from fastmcp.server.providers.base import Conduit
+ from fastmcp.server.providers.skills._common import (
+     SkillInfo,
+     parse_frontmatter,
+@@ -159,7 +159,7 @@ class SkillFileResource(Resource):
+ # -----------------------------------------------------------------------------
+ 
+ 
+-class SkillProvider(Provider):
++class SkillProvider(Conduit):
+     """Provider that exposes a single skill folder as MCP resources.
+ 
+     Each skill folder must contain a main file (default: SKILL.md) and may
+diff --git a/src/fastmcp/server/providers/wrapped_provider.py b/src/fastmcp/server/providers/wrapped_provider.py
+index 4f5c0df92b851a8ce1595d1a561cb6bdd41cf08e..cc86f4d49691dfb95b7a256199e9cb77b37ea08d 100644
+--- a/src/fastmcp/server/providers/wrapped_provider.py
++++ b/src/fastmcp/server/providers/wrapped_provider.py
+@@ -10,7 +10,7 @@ from collections.abc import AsyncIterator, Sequence
+ from contextlib import asynccontextmanager
+ from typing import TYPE_CHECKING
+ 
+-from fastmcp.server.providers.base import Provider
++from fastmcp.server.providers.base import Conduit
+ from fastmcp.utilities.versions import VersionSpec
+ 
+ if TYPE_CHECKING:
+@@ -22,7 +22,7 @@ if TYPE_CHECKING:
+     from fastmcp.utilities.components import FastMCPComponent
+ 
+ 
+-class _WrappedProvider(Provider):
++class _WrappedProvider(Conduit):
+     """Internal provider that wraps another provider with a transform.
+ 
+     Created by Provider.wrap_transform(). Delegates all component sourcing
+@@ -33,7 +33,7 @@ class _WrappedProvider(Provider):
+     unchanged, and the wrapper adds its transform layer.
+     """
+ 
+-    def __init__(self, inner: Provider, transform: Transform) -> None:
++    def __init__(self, inner: Conduit, transform: Transform) -> None:
+         """Initialize wrapped provider.
+ 
+         Args:
+diff --git a/src/fastmcp/server/server.py b/src/fastmcp/server/server.py
+index a1c328a0c68f1d9a481415472a9e04194d016d7f..49f0e0d42eafe52fac38c99e2a004e30361afed5 100644
+--- a/src/fastmcp/server/server.py
++++ b/src/fastmcp/server/server.py
+@@ -64,7 +64,7 @@ from fastmcp.server.lifespan import Lifespan
+ from fastmcp.server.low_level import LowLevelServer
+ from fastmcp.server.middleware import Middleware, MiddlewareContext
+ from fastmcp.server.mixins import LifespanMixin, MCPOperationsMixin, TransportMixin
+-from fastmcp.server.providers import LocalProvider, Provider
++from fastmcp.server.providers import LocalProvider, Conduit
+ from fastmcp.server.providers.aggregate import AggregateProvider
+ from fastmcp.server.tasks.config import TaskConfig, TaskMeta
+ from fastmcp.server.telemetry import server_span
+@@ -225,7 +225,7 @@ class FastMCP(
+         icons: list[mcp.types.Icon] | None = None,
+         auth: AuthProvider | None = None,
+         middleware: Sequence[Middleware] | None = None,
+-        providers: Sequence[Provider] | None = None,
++        providers: Sequence[Conduit] | None = None,
+         lifespan: LifespanCallable | Lifespan | None = None,
+         mask_error_details: bool | None = None,
+         tools: Sequence[Tool | Callable[..., Any]] | None = None,
+@@ -498,7 +498,7 @@ class FastMCP(
+     def add_middleware(self, middleware: Middleware) -> None:
+         self.middleware.append(middleware)
+ 
+-    def add_provider(self, provider: Provider, *, namespace: str = "") -> None:
++    def add_provider(self, provider: Conduit, *, namespace: str = "") -> None:
+         """Add a provider for dynamic tools, resources, and prompts.
+ 
+         Providers are queried in registration order. The first provider to return
+@@ -1821,7 +1821,7 @@ class FastMCP(
+                     server = FastMCP.as_proxy(server)
+ 
+         # Create provider and add it with namespace
+-        provider: Provider = FastMCPProvider(server)
++        provider: Conduit = FastMCPProvider(server)
+ 
+         # Apply tool renames first (scoped to this provider), then namespace
+         # So foo → bar with namespace="baz" becomes baz_bar
+@@ -1968,7 +1968,7 @@ class FastMCP(
+         """
+         from .providers.openapi import OpenAPIProvider
+ 
+-        provider: Provider = OpenAPIProvider(
++        provider: Conduit = OpenAPIProvider(
+             openapi_spec=openapi_spec,
+             client=client,
+             route_maps=route_maps,
+@@ -2025,7 +2025,7 @@ class FastMCP(
+ 
+         server_name = name or app.title
+ 
+-        provider: Provider = OpenAPIProvider(
++        provider: Conduit = OpenAPIProvider(
+             openapi_spec=app.openapi(),
+             client=client,
+             route_maps=route_maps,
+diff --git a/src/fastmcp/server/transforms/prompts_as_tools.py b/src/fastmcp/server/transforms/prompts_as_tools.py
+index 83ef30815dfc6c56db43a06adc89e8aa01098953..198235b42c20b3a86137b9e85cf81035b45b1218 100644
+--- a/src/fastmcp/server/transforms/prompts_as_tools.py
++++ b/src/fastmcp/server/transforms/prompts_as_tools.py
+@@ -27,7 +27,7 @@ from fastmcp.tools.tool import Tool
+ from fastmcp.utilities.versions import VersionSpec
+ 
+ if TYPE_CHECKING:
+-    from fastmcp.server.providers.base import Provider
++    from fastmcp.server.providers.base import Conduit
+ 
+ # Note: FastMCP imported inside tools to avoid circular import
+ 
+@@ -51,7 +51,7 @@ class PromptsAsTools(Transform):
+         ```
+     """
+ 
+-    def __init__(self, provider: Provider) -> None:
++    def __init__(self, provider: Conduit) -> None:
+         """Initialize the transform with a provider reference.
+ 
+         Args:
+diff --git a/src/fastmcp/server/transforms/resources_as_tools.py b/src/fastmcp/server/transforms/resources_as_tools.py
+index 00fc43822bb913a24b52cf9aee971ffc7a5a7102..93b870b546561601c3bbcbcfaba55c50e4cf9b49 100644
+--- a/src/fastmcp/server/transforms/resources_as_tools.py
++++ b/src/fastmcp/server/transforms/resources_as_tools.py
+@@ -26,7 +26,7 @@ from fastmcp.tools.tool import Tool
+ from fastmcp.utilities.versions import VersionSpec
+ 
+ if TYPE_CHECKING:
+-    from fastmcp.server.providers.base import Provider
++    from fastmcp.server.providers.base import Conduit
+ 
+ 
+ class ResourcesAsTools(Transform):
+@@ -48,7 +48,7 @@ class ResourcesAsTools(Transform):
+         ```
+     """
+ 
+-    def __init__(self, provider: Provider) -> None:
++    def __init__(self, provider: Conduit) -> None:
+         """Initialize the transform with a provider reference.
+ 
+         Args:
+diff --git a/tests/server/providers/test_base_provider.py b/tests/server/providers/test_base_provider.py
+index ed084c34dd8176b562327bfc914411829d972e62..870cb7d2ccb45842e1ba816861f4058998cde8af 100644
+--- a/tests/server/providers/test_base_provider.py
++++ b/tests/server/providers/test_base_provider.py
+@@ -2,7 +2,7 @@
+ 
+ from typing import Any
+ 
+-from fastmcp.server.providers.base import Provider
++from fastmcp.server.providers.base import Conduit
+ from fastmcp.server.tasks.config import TaskConfig
+ from fastmcp.server.transforms import Namespace
+ from fastmcp.tools.tool import Tool, ToolResult
+@@ -18,7 +18,7 @@ class CustomTool(Tool):
+         return ToolResult(content="custom result")
+ 
+ 
+-class SimpleProvider(Provider):
++class SimpleProvider(Conduit):
+     """Minimal provider that returns custom components from list methods."""
+ 
+     def __init__(self, tools: list[Tool] | None = None):
+diff --git a/tests/server/test_providers.py b/tests/server/test_providers.py
+index aa0ea267af545b55d299e095a0621557219b1e98..369ea52f7a951ded88340762d0ad1c62285a6ea2 100644
+--- a/tests/server/test_providers.py
++++ b/tests/server/test_providers.py
+@@ -12,7 +12,7 @@ from fastmcp.prompts.prompt import Prompt
+ from fastmcp.resources.function_resource import FunctionResource
+ from fastmcp.resources.resource import Resource
+ from fastmcp.resources.template import FunctionResourceTemplate, ResourceTemplate
+-from fastmcp.server.providers import Provider
++from fastmcp.server.providers import Conduit
+ from fastmcp.tools.tool import Tool, ToolResult
+ from fastmcp.utilities.versions import VersionSpec
+ 
+@@ -39,7 +39,7 @@ class SimpleTool(Tool):
+         )
+ 
+ 
+-class SimpleToolProvider(Provider):
++class SimpleToolProvider(Conduit):
+     """A simple provider that returns a configurable list of tools."""
+ 
+     def __init__(self, tools: list[Tool] | None = None):
+@@ -65,7 +65,7 @@ class SimpleToolProvider(Provider):
+         return matching[0] if matching else None
+ 
+ 
+-class ListOnlyProvider(Provider):
++class ListOnlyProvider(Conduit):
+     """A provider that only implements list_tools (uses default get_tool)."""
+ 
+     def __init__(self, tools: list[Tool]):
+@@ -289,7 +289,7 @@ class TestProviderClass:
+     async def test_subclass_is_instance(self):
+         """Test that subclasses are instances of Provider."""
+         provider = SimpleToolProvider(tools=[])
+-        assert isinstance(provider, Provider)
++        assert isinstance(provider, Conduit)
+ 
+     async def test_default_get_tool_works(self):
+         """Test that the default get_tool implementation works."""
+@@ -383,7 +383,7 @@ class TestProviderExecutionMethods:
+     async def test_read_resource_default_implementation(self):
+         """Test that default read_resource uses get_resource and reads it."""
+ 
+-        class ResourceProvider(Provider):
++        class ResourceProvider(Conduit):
+             async def _list_resources(self) -> Sequence[Resource]:
+                 return [
+                     FunctionResource(
+@@ -405,7 +405,7 @@ class TestProviderExecutionMethods:
+     async def test_read_resource_template_default(self):
+         """Test that read_resource_template handles template-based resources."""
+ 
+-        class TemplateProvider(Provider):
++        class TemplateProvider(Conduit):
+             async def _list_resource_templates(self) -> Sequence[ResourceTemplate]:
+                 return [
+                     FunctionResourceTemplate.from_function(
+@@ -427,7 +427,7 @@ class TestProviderExecutionMethods:
+     async def test_render_prompt_default_implementation(self):
+         """Test that default render_prompt uses get_prompt and renders it."""
+ 
+-        class PromptProvider(Provider):
++        class PromptProvider(Conduit):
+             async def _list_prompts(self) -> Sequence[Prompt]:
+                 return [
+                     FunctionPrompt.from_function(

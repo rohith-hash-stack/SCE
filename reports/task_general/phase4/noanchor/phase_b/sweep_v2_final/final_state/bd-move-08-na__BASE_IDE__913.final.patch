@@ -1,0 +1,152 @@
+diff --git a/sqlglot/expressions/__init__.py b/sqlglot/expressions/__init__.py
+index 00feba5728e4afd2e397109a1b499e6bfd38f2dc..af8f684e2193fdea5e24f130d1f2ae2280d07b95 100644
+--- a/sqlglot/expressions/__init__.py
++++ b/sqlglot/expressions/__init__.py
+@@ -14,6 +14,7 @@ SQL expressions, such as `sqlglot.expressions.select`.
+ from sqlglot.expressions.core import *  # noqa: F401,F403
+ from sqlglot.expressions.datatypes import *  # noqa: F401,F403
+ from sqlglot.expressions.constraints import *  # noqa: F401,F403
++from sqlglot.expressions.unique import UniqueColumnConstraint  # noqa: F401
+ from sqlglot.expressions.properties import *  # noqa: F401,F403
+ from sqlglot.expressions.query import *  # noqa: F401,F403
+ from sqlglot.expressions.ddl import *  # noqa: F401,F403
+diff --git a/sqlglot/expressions/constraints.py b/sqlglot/expressions/constraints.py
+index 984c3344bbfed177b6b9622410bf887ad73f6670..643c9c96a541b689e63782d20b9a1ae37dde37d9 100644
+--- a/sqlglot/expressions/constraints.py
++++ b/sqlglot/expressions/constraints.py
+@@ -168,15 +168,7 @@ class TitleColumnConstraint(Expression, ColumnConstraintKind):
+     pass
+ 
+ 
+-class UniqueColumnConstraint(Expression, ColumnConstraintKind):
+-    arg_types = {
+-        "this": False,
+-        "index_type": False,
+-        "on_conflict": False,
+-        "nulls": False,
+-        "options": False,
+-        "include": False,
+-    }
++
+ 
+ 
+ class UppercaseColumnConstraint(Expression, ColumnConstraintKind):
+diff --git a/sqlglot/expressions/unique.py b/sqlglot/expressions/unique.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..3ad75f10b838737db90732747ca2e29c8a1c87b4
+--- /dev/null
++++ b/sqlglot/expressions/unique.py
+@@ -0,0 +1,18 @@
++"""Unique column constraint expression."""
++
++from sqlglot.expressions import Expression
++from sqlglot.expressions.constraints import ColumnConstraintKind
++
++
++class UniqueColumnConstraint(Expression, ColumnConstraintKind):
++    """Unique column constraint (UNIQUE KEY)."""
++    key = "unique"
++    nullable_args = {"this", "index_type", "options", "nulls", "on_conflict"}
++    arg_types = {
++        "nulls": False,
++        "this": False,
++        "index_type": False,
++        "on_conflict": False,
++        "options": False,
++        "include": False,
++    }
+diff --git a/sqlglot/generator.py b/sqlglot/generator.py
+index 54877b43899d84b7ac9fd5bdacf71319c478c543..7f017a0eca15166ff260516cb771db87462ae20a 100644
+--- a/sqlglot/generator.py
++++ b/sqlglot/generator.py
+@@ -8,6 +8,7 @@ from decimal import Decimal
+ from functools import reduce, wraps
+ 
+ from sqlglot import exp
++from sqlglot.expressions.unique import UniqueColumnConstraint
+ from sqlglot.errors import ErrorLevel, UnsupportedError, concat_messages
+ from sqlglot.expressions import apply_index_offset
+ from sqlglot.expressions.core import maybe_parse
+diff --git a/sqlglot/parser.py b/sqlglot/parser.py
+index 2237d3dc4a1d613e54f7941cf9956c787aff41f3..301f6b46657c6dda25af8b6d8dafa74825177c9e 100644
+--- a/sqlglot/parser.py
++++ b/sqlglot/parser.py
+@@ -10,6 +10,7 @@ from collections.abc import Sequence
+ from enum import Enum, auto
+ 
+ from sqlglot import exp
++from sqlglot.expressions.unique import UniqueColumnConstraint
+ from sqlglot._typing import F
+ from sqlglot.errors import (
+     ErrorLevel,
+diff --git a/sqlglot/parsers/mysql.py b/sqlglot/parsers/mysql.py
+index f948450a6065997d234edf04d026fae74ac6255d..0e7423e08f0ccef57daa7c70ec1c949b7f54dddb 100644
+--- a/sqlglot/parsers/mysql.py
++++ b/sqlglot/parsers/mysql.py
+@@ -3,6 +3,7 @@ from __future__ import annotations
+ import typing as t
+ 
+ from sqlglot import exp, parser
++from sqlglot.expressions.unique import UniqueColumnConstraint
+ from sqlglot.trie import new_trie
+ from sqlglot.dialects.dialect import (
+     Dialect,
+diff --git a/sqlglot/parsers/postgres.py b/sqlglot/parsers/postgres.py
+index 7580942ce6a38c8e6d4251fcfb83fad6c9bd564c..45c47f5bb93817e42d8a9945a8cc757d78f89428 100644
+--- a/sqlglot/parsers/postgres.py
++++ b/sqlglot/parsers/postgres.py
+@@ -3,6 +3,7 @@ from __future__ import annotations
+ import typing as t
+ 
+ from sqlglot import exp, parser
++from sqlglot.expressions.unique import UniqueColumnConstraint
+ from sqlglot.dialects.dialect import (
+     DialectType,
+     binary_from_function,
+diff --git a/sqlglot/parsers/sqlite.py b/sqlglot/parsers/sqlite.py
+index 698476ca84e474e3a2b6470c8f4afbd1834f6c68..25575f26ac6cf60073c4655e29dfa8636e8ff9ef 100644
+--- a/sqlglot/parsers/sqlite.py
++++ b/sqlglot/parsers/sqlite.py
+@@ -3,6 +3,7 @@ from __future__ import annotations
+ import typing as t
+ 
+ from sqlglot import exp, parser
++from sqlglot.expressions.unique import UniqueColumnConstraint
+ from sqlglot.parser import IsPredicatePrecedence, binary_range_parser
+ from sqlglot.tokens import Token, TokenType
+ 
+diff --git a/sqlglot/parsers/tsql.py b/sqlglot/parsers/tsql.py
+index 04bb681ebcd1fae6f9ac468b7fde6aa8dd92fd0e..992efe0a448f27bdcf3b67367b462956a2ee64ce 100644
+--- a/sqlglot/parsers/tsql.py
++++ b/sqlglot/parsers/tsql.py
+@@ -5,6 +5,7 @@ import re
+ import typing as t
+ 
+ from sqlglot import exp, parser
++from sqlglot.expressions.unique import UniqueColumnConstraint
+ from sqlglot.dialects.dialect import (
+     Dialect,
+     build_date_delta,
+diff --git a/sqlglot/transforms.py b/sqlglot/transforms.py
+index 535c15435733597f10c966cfec73d2d3afbf8178..0746c1dd0f70ed269e60ee425dd07742eaf7ca4f 100644
+--- a/sqlglot/transforms.py
++++ b/sqlglot/transforms.py
+@@ -2,7 +2,8 @@ from __future__ import annotations
+ 
+ import typing as t
+ 
+-from sqlglot import expressions as exp
++from sqlglot import exp
++from sqlglot.expressions.unique import UniqueColumnConstraint
+ from sqlglot.errors import UnsupportedError
+ from sqlglot.helper import find_new_name, name_sequence, seq_get
+ 
+@@ -814,7 +815,7 @@ def unqualify_pivot_fields(expression: exp.Expr) -> exp.Expr:
+ 
+ def remove_unique_constraints(expression: exp.Expr) -> exp.Expr:
+     assert isinstance(expression, exp.Create)
+-    for constraint in expression.find_all(exp.UniqueColumnConstraint):
++    for constraint in expression.find_all(UniqueColumnConstraint):
+         parent = constraint.parent
+         (parent if isinstance(parent, (exp.ColumnConstraint, exp.Constraint)) else constraint).pop()
+ 

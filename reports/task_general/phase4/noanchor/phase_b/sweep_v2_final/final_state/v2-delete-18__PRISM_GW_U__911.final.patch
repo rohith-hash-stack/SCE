@@ -1,0 +1,76 @@
+diff --git a/pydantic_ai_slim/pydantic_ai/durable_exec/dbos/_model.py b/pydantic_ai_slim/pydantic_ai/durable_exec/dbos/_model.py
+index 6b5bc757e96b1b905fbf599a36a11b5a40f17ab2..11eec1119463e7c2eab0b498df9803057410c8f3 100644
+--- a/pydantic_ai_slim/pydantic_ai/durable_exec/dbos/_model.py
++++ b/pydantic_ai_slim/pydantic_ai/durable_exec/dbos/_model.py
+@@ -27,10 +27,7 @@ class DBOSStreamedResponse(StreamedResponse):
+         super().__init__(model_request_parameters)
+         self.response = response
+ 
+-    async def _get_event_iterator(self) -> AsyncIterator[ModelResponseStreamEvent]:
+-        return
+-        # noinspection PyUnreachableCode
+-        yield
++
+ 
+     def get(self) -> ModelResponse:
+         return self.response
+diff --git a/pydantic_ai_slim/pydantic_ai/durable_exec/prefect/_model.py b/pydantic_ai_slim/pydantic_ai/durable_exec/prefect/_model.py
+index bd6c5b2cd4e5e23d61c25fd6614eae682683e2b0..ccd71b92cb0e25313115e6ad519ca417b4d69c3c 100644
+--- a/pydantic_ai_slim/pydantic_ai/durable_exec/prefect/_model.py
++++ b/pydantic_ai_slim/pydantic_ai/durable_exec/prefect/_model.py
+@@ -35,11 +35,7 @@ class PrefectStreamedResponse(StreamedResponse):
+         super().__init__(model_request_parameters)
+         self.response = response
+ 
+-    async def _get_event_iterator(self) -> AsyncIterator[ModelResponseStreamEvent]:
+-        """Return an empty iterator since the stream has already been consumed."""
+-        return
+-        # noinspection PyUnreachableCode
+-        yield
++
+ 
+     def get(self) -> ModelResponse:
+         return self.response
+diff --git a/pydantic_ai_slim/pydantic_ai/durable_exec/temporal/_model.py b/pydantic_ai_slim/pydantic_ai/durable_exec/temporal/_model.py
+index 64189fe8d2e679d7b5234f57f51ebeaeafae3196..a431a41b13b8c265fe3b732921808c8e9730feac 100644
+--- a/pydantic_ai_slim/pydantic_ai/durable_exec/temporal/_model.py
++++ b/pydantic_ai_slim/pydantic_ai/durable_exec/temporal/_model.py
+@@ -46,10 +46,7 @@ class TemporalStreamedResponse(StreamedResponse):
+         super().__init__(model_request_parameters)
+         self.response = response
+ 
+-    async def _get_event_iterator(self) -> AsyncIterator[ModelResponseStreamEvent]:
+-        return
+-        # noinspection PyUnreachableCode
+-        yield
++
+ 
+     def get(self) -> ModelResponse:
+         return self.response
+diff --git a/pydantic_ai_slim/pydantic_ai/models/__init__.py b/pydantic_ai_slim/pydantic_ai/models/__init__.py
+index efb72ce2c2e6b0e2ce2359f24e231ae2ee1c14e5..ee6101834775c7f111876b741804a0d41f5a79ab 100644
+--- a/pydantic_ai_slim/pydantic_ai/models/__init__.py
++++ b/pydantic_ai_slim/pydantic_ai/models/__init__.py
+@@ -1021,21 +1021,10 @@ class StreamedResponse(ABC):
+                 if end_event:
+                     yield end_event
+ 
+-            self._event_iterator = iterator_with_part_end(iterator_with_final_event(self._get_event_iterator()))
++            raise NotImplementedError("StreamedResponse is abstract and should not be instantiated directly.")
+         return self._event_iterator
+ 
+-    @abstractmethod
+-    async def _get_event_iterator(self) -> AsyncIterator[ModelResponseStreamEvent]:
+-        """Return an async iterator of [`ModelResponseStreamEvent`][pydantic_ai.messages.ModelResponseStreamEvent]s.
+-
+-        This method should be implemented by subclasses to translate the vendor-specific stream of events into
+-        pydantic_ai-format events.
+ 
+-        It should use the `_parts_manager` to handle deltas, and should update the `_usage` attributes as it goes.
+-        """
+-        raise NotImplementedError()
+-        # noinspection PyUnreachableCode
+-        yield
+ 
+     def get(self) -> ModelResponse:
+         """Build a [`ModelResponse`][pydantic_ai.messages.ModelResponse] from the data received from the stream so far."""

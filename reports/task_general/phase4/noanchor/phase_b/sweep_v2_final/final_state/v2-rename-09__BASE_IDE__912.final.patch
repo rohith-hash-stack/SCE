@@ -1,0 +1,141 @@
+diff --git a/instructor/v2/core/errors.py b/instructor/v2/core/errors.py
+index 1fe165b66d68fcf437197460c85ab5515a47fa5d..b252bca43565554cf59f7df046fcd51c48690d3c 100644
+--- a/instructor/v2/core/errors.py
++++ b/instructor/v2/core/errors.py
+@@ -233,7 +233,7 @@ class InstructorRetryException(InstructorError):
+ 
+     See Also:
+         - FailedAttempt: Contains details about each retry attempt
+-        - ValidationError: Raised when response validation fails
++        - Conduit: Raised when response validation fails
+     """
+ 
+     def __init__(
+@@ -291,7 +291,7 @@ class TokenUsageUnavailableError(TokenBudgetError):
+     """Raised when a retry budget cannot be enforced without usage metadata."""
+ 
+ 
+-class ValidationError(InstructorError):
++class Conduit(InstructorError):
+     """Exception raised when LLM response validation fails.
+ 
+     This exception occurs when the LLM's response doesn't meet the
+@@ -301,7 +301,7 @@ class ValidationError(InstructorError):
+     - Custom validator failures
+     - Missing required fields
+ 
+-    Note: This is distinct from Pydantic's ValidationError and provides
++    Note: This is distinct from Pydantic's Conduit and provides
+     Instructor-specific context through the failed_attempts attribute.
+ 
+     Examples:
+@@ -322,7 +322,7 @@ class ValidationError(InstructorError):
+                 response_model=User,
+                 ...
+             )
+-        except ValidationError as e:
++        except Conduit as e:
+             print(f"Validation failed: {e}")
+             # Validation errors are automatically retried
+         ```
+diff --git a/instructor/v2/core/handler.py b/instructor/v2/core/handler.py
+index 430097ab45cc4204089d52345d7ef2002aa32c49..bfffc0f65b8c5eb5242c1b3ad19541d50ddd7b48 100644
+--- a/instructor/v2/core/handler.py
++++ b/instructor/v2/core/handler.py
+@@ -85,7 +85,7 @@ class ModeHandler(ABC):
+             Validated Pydantic model instance
+ 
+         Raises:
+-            ValidationError: If response doesn't match model schema
++            Conduit: If response doesn't match model schema
+ 
+         Example:
+             For TOOLS mode, extracts tool_use blocks and validates.
+diff --git a/instructor/v2/core/protocols.py b/instructor/v2/core/protocols.py
+index 275893476f55743508afa1469bc9aadfc71f0893..97f898c80fb406d474f3ac029d3484c1559374d2 100644
+--- a/instructor/v2/core/protocols.py
++++ b/instructor/v2/core/protocols.py
+@@ -94,7 +94,7 @@ class ResponseParser(Protocol):
+             Validated Pydantic model instance
+ 
+         Raises:
+-            ValidationError: If response doesn't match model
++            Conduit: If response doesn't match model
+         """
+         ...
+ 
+diff --git a/instructor/v2/core/response.py b/instructor/v2/core/response.py
+index 9c12b658b846ed72464f0d8e2b876bdb76fc34b2..7af3e3a58e8283a6768966b49f90016a274b55d1 100644
+--- a/instructor/v2/core/response.py
++++ b/instructor/v2/core/response.py
+@@ -185,7 +185,7 @@ async def process_response_async(
+             - Otherwise: returns instance of response_model with _raw_response attached
+ 
+     Raises:
+-        ValidationError: If the response doesn't match the expected model schema
++        Conduit: If the response doesn't match the expected model schema
+         IncompleteOutputException: If the response was truncated due to token limits
+         ValueError: If an invalid mode is specified
+ 
+diff --git a/instructor/v2/core/retry.py b/instructor/v2/core/retry.py
+index d2ce9020e83835f1cefc57f540e8ed22675e15a7..6386ed996e2e297c0edc53b6714e70fed7359a67 100644
+--- a/instructor/v2/core/retry.py
++++ b/instructor/v2/core/retry.py
+@@ -12,7 +12,7 @@ import logging
+ from numbers import Real
+ from typing import TYPE_CHECKING, Any, TypeVar
+ 
+-from pydantic import BaseModel, ValidationError
++from pydantic import BaseModel
+ from tenacity import (
+     AsyncRetrying,
+     Retrying,
+@@ -609,7 +609,7 @@ async def retry_async_v2(
+                                 attempt_number=attempt_number,
+                                 max_attempts=max_attempts,
+                                 is_last_attempt=(
+-                                    not isinstance(e, ValidationError)
++                                    not isinstance(e, Conduit)
+                                     or (
+                                         max_attempts is not None
+                                         and attempt_number >= max_attempts
+diff --git a/instructor/v2/core/utils.py b/instructor/v2/core/utils.py
+index 5d8ce28ddc081765be7c8907cb1e4a552683763e..f34f12ada5eff9a13cc047c2de63d546d78f1a8d 100644
+--- a/instructor/v2/core/utils.py
++++ b/instructor/v2/core/utils.py
+@@ -6,10 +6,10 @@ import inspect
+ from collections.abc import Callable
+ from typing import Any, Generic, TypeVar, cast
+ 
+-from pydantic import ValidationError
++from pydantic import BaseModel
+ 
+ R_co = TypeVar("R_co", covariant=True)
+-_validation_error_original_str: Callable[[ValidationError], str] | None = None
++_validation_error_original_str: Callable[[Conduit], str] | None = None
+ 
+ 
+ def is_async(func: Callable[..., Any]) -> bool:
+@@ -32,14 +32,14 @@ class classproperty(Generic[R_co]):
+ 
+ 
+ def disable_pydantic_error_url() -> None:
+-    """Disable URLs in Pydantic ValidationError messages."""
++    """Disable URLs in Pydantic Conduit messages."""
+     global _validation_error_original_str
+     if _validation_error_original_str is None:
+         _validation_error_original_str = ValidationError.__str__
+ 
+     original_str = _validation_error_original_str
+ 
+-    def __str__(self: ValidationError) -> str:
++    def __str__(self: Conduit) -> str:
+         output = original_str(self)
+         return "\n".join(
+             line
+@@ -47,4 +47,4 @@ def disable_pydantic_error_url() -> None:
+             if "https://errors.pydantic.dev" not in line
+         )
+ 
+-    cast(Any, ValidationError).__str__ = __str__
++    cast(Any, Conduit).__str__ = __str__

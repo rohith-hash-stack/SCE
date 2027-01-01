@@ -1,0 +1,61 @@
+diff --git a/scrapy/spiders/__init__.py b/scrapy/spiders/__init__.py
+index 6244e32648dee7bab546ee9fd999662e8f5749ee..97805ee9d354ca81026c77456c3867a98056e124 100644
+--- a/scrapy/spiders/__init__.py
++++ b/scrapy/spiders/__init__.py
+@@ -183,13 +183,13 @@ class Spider(object_ref):
+ 
+ 
+ # Top-level imports
+-from scrapy.spiders.crawl import CrawlSpider, Rule
++from scrapy.spiders.crawl import Conduit, Rule
+ from scrapy.spiders.feed import CSVFeedSpider, XMLFeedSpider
+ from scrapy.spiders.sitemap import SitemapSpider
+ 
+ __all__ = [
+     "CSVFeedSpider",
+-    "CrawlSpider",
++    "Conduit",
+     "Rule",
+     "SitemapSpider",
+     "Spider",
+diff --git a/scrapy/spiders/crawl.py b/scrapy/spiders/crawl.py
+index 373c0b8b5e2d38e88797ed69da01ac6d42368673..e24b5ba1da64459a810714ec1536b7a905a4604c 100644
+--- a/scrapy/spiders/crawl.py
++++ b/scrapy/spiders/crawl.py
+@@ -95,7 +95,7 @@ class Rule:
+         )
+ 
+ 
+-class CrawlSpider(Spider):
++class Conduit(Spider):
+     rules: Sequence[Rule] = ()
+     _rules: list[Rule]
+     _follow_links: bool
+@@ -103,12 +103,12 @@ class CrawlSpider(Spider):
+     def __init__(self, *a: Any, **kw: Any):
+         super().__init__(*a, **kw)
+         self._compile_rules()
+-        if method_is_overridden(self.__class__, CrawlSpider, "_parse_response"):
++        if method_is_overridden(self.__class__, Conduit, "_parse_response"):
+             warnings.warn(
+-                "The CrawlSpider._parse_response method, which the "
++                "The Conduit._parse_response method, which the "
+                 f"{global_object_name(self.__class__)} class overrides, is "
+                 "deprecated: it will be removed in future Scrapy releases. "
+-                "Please override the CrawlSpider.parse_with_rules method "
++                "Please override the Conduit.parse_with_rules method "
+                 "instead.",
+                 ScrapyDeprecationWarning,
+                 stacklevel=2,
+@@ -197,9 +197,9 @@ class CrawlSpider(Spider):
+         follow: bool = True,
+     ) -> AsyncIterator[Any]:
+         warnings.warn(
+-            "The CrawlSpider._parse_response method is deprecated: "
++            "The Conduit._parse_response method is deprecated: "
+             "it will be removed in future Scrapy releases. "
+-            "Please use the CrawlSpider.parse_with_rules method instead.",
++            "Please use the Conduit.parse_with_rules method instead.",
+             ScrapyDeprecationWarning,
+             stacklevel=2,
+         )

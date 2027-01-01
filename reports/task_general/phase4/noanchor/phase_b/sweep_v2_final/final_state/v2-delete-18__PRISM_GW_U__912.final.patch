@@ -1,0 +1,566 @@
+diff --git a/pydantic_ai_slim/pydantic_ai/durable_exec/dbos/_model.py b/pydantic_ai_slim/pydantic_ai/durable_exec/dbos/_model.py
+index 6b5bc757e96b1b905fbf599a36a11b5a40f17ab2..11eec1119463e7c2eab0b498df9803057410c8f3 100644
+--- a/pydantic_ai_slim/pydantic_ai/durable_exec/dbos/_model.py
++++ b/pydantic_ai_slim/pydantic_ai/durable_exec/dbos/_model.py
+@@ -27,10 +27,7 @@ class DBOSStreamedResponse(StreamedResponse):
+         super().__init__(model_request_parameters)
+         self.response = response
+ 
+-    async def _get_event_iterator(self) -> AsyncIterator[ModelResponseStreamEvent]:
+-        return
+-        # noinspection PyUnreachableCode
+-        yield
++
+ 
+     def get(self) -> ModelResponse:
+         return self.response
+diff --git a/pydantic_ai_slim/pydantic_ai/durable_exec/prefect/_model.py b/pydantic_ai_slim/pydantic_ai/durable_exec/prefect/_model.py
+index bd6c5b2cd4e5e23d61c25fd6614eae682683e2b0..ccd71b92cb0e25313115e6ad519ca417b4d69c3c 100644
+--- a/pydantic_ai_slim/pydantic_ai/durable_exec/prefect/_model.py
++++ b/pydantic_ai_slim/pydantic_ai/durable_exec/prefect/_model.py
+@@ -35,11 +35,7 @@ class PrefectStreamedResponse(StreamedResponse):
+         super().__init__(model_request_parameters)
+         self.response = response
+ 
+-    async def _get_event_iterator(self) -> AsyncIterator[ModelResponseStreamEvent]:
+-        """Return an empty iterator since the stream has already been consumed."""
+-        return
+-        # noinspection PyUnreachableCode
+-        yield
++
+ 
+     def get(self) -> ModelResponse:
+         return self.response
+diff --git a/pydantic_ai_slim/pydantic_ai/durable_exec/temporal/_model.py b/pydantic_ai_slim/pydantic_ai/durable_exec/temporal/_model.py
+index 64189fe8d2e679d7b5234f57f51ebeaeafae3196..a431a41b13b8c265fe3b732921808c8e9730feac 100644
+--- a/pydantic_ai_slim/pydantic_ai/durable_exec/temporal/_model.py
++++ b/pydantic_ai_slim/pydantic_ai/durable_exec/temporal/_model.py
+@@ -46,10 +46,7 @@ class TemporalStreamedResponse(StreamedResponse):
+         super().__init__(model_request_parameters)
+         self.response = response
+ 
+-    async def _get_event_iterator(self) -> AsyncIterator[ModelResponseStreamEvent]:
+-        return
+-        # noinspection PyUnreachableCode
+-        yield
++
+ 
+     def get(self) -> ModelResponse:
+         return self.response
+diff --git a/pydantic_ai_slim/pydantic_ai/models/__init__.py b/pydantic_ai_slim/pydantic_ai/models/__init__.py
+index efb72ce2c2e6b0e2ce2359f24e231ae2ee1c14e5..b0d10803254ae296b090698aba73d91977157483 100644
+--- a/pydantic_ai_slim/pydantic_ai/models/__init__.py
++++ b/pydantic_ai_slim/pydantic_ai/models/__init__.py
+@@ -1021,21 +1021,10 @@ class StreamedResponse(ABC):
+                 if end_event:
+                     yield end_event
+ 
+-            self._event_iterator = iterator_with_part_end(iterator_with_final_event(self._get_event_iterator()))
++            self._event_iterator = iterator_with_part_end(iterator_with_final_event(self._iter_events()))
+         return self._event_iterator
+ 
+-    @abstractmethod
+-    async def _get_event_iterator(self) -> AsyncIterator[ModelResponseStreamEvent]:
+-        """Return an async iterator of [`ModelResponseStreamEvent`][pydantic_ai.messages.ModelResponseStreamEvent]s.
+-
+-        This method should be implemented by subclasses to translate the vendor-specific stream of events into
+-        pydantic_ai-format events.
+ 
+-        It should use the `_parts_manager` to handle deltas, and should update the `_usage` attributes as it goes.
+-        """
+-        raise NotImplementedError()
+-        # noinspection PyUnreachableCode
+-        yield
+ 
+     def get(self) -> ModelResponse:
+         """Build a [`ModelResponse`][pydantic_ai.messages.ModelResponse] from the data received from the stream so far."""
+diff --git a/pydantic_ai_slim/pydantic_ai/models/anthropic.py b/pydantic_ai_slim/pydantic_ai/models/anthropic.py
+index 417bb95df302782d4ff1e8bfc5ba1b2b736d2699..46d3d0e1059ed967c8dbe92e2f6627ca178a3bd7 100644
+--- a/pydantic_ai_slim/pydantic_ai/models/anthropic.py
++++ b/pydantic_ai_slim/pydantic_ai/models/anthropic.py
+@@ -1249,148 +1249,7 @@ class AnthropicStreamedResponse(StreamedResponse):
+     _provider_url: str
+     _timestamp: datetime = field(default_factory=_utils.now_utc)
+ 
+-    async def _get_event_iterator(self) -> AsyncIterator[ModelResponseStreamEvent]:  # noqa: C901
+-        current_block: BetaContentBlock | None = None
+ 
+-        builtin_tool_calls: dict[str, BuiltinToolCallPart] = {}
+-        async for event in self._response:
+-            if isinstance(event, BetaRawMessageStartEvent):
+-                self._usage = _map_usage(event, self._provider_name, self._provider_url, self._model_name)
+-                self.provider_response_id = event.message.id
+-                if event.message.container:
+-                    self.provider_details = self.provider_details or {}
+-                    self.provider_details['container_id'] = event.message.container.id
+-
+-            elif isinstance(event, BetaRawContentBlockStartEvent):
+-                current_block = event.content_block
+-                if isinstance(current_block, BetaTextBlock) and current_block.text:
+-                    for event_ in self._parts_manager.handle_text_delta(
+-                        vendor_part_id=event.index, content=current_block.text
+-                    ):
+-                        yield event_
+-                elif isinstance(current_block, BetaThinkingBlock):
+-                    for event_ in self._parts_manager.handle_thinking_delta(
+-                        vendor_part_id=event.index,
+-                        content=current_block.thinking,
+-                        signature=current_block.signature,
+-                        provider_name=self.provider_name,
+-                    ):
+-                        yield event_
+-                elif isinstance(current_block, BetaRedactedThinkingBlock):
+-                    for event_ in self._parts_manager.handle_thinking_delta(
+-                        vendor_part_id=event.index,
+-                        id='redacted_thinking',
+-                        signature=current_block.data,
+-                        provider_name=self.provider_name,
+-                    ):
+-                        yield event_
+-                elif isinstance(current_block, BetaToolUseBlock):
+-                    maybe_event = self._parts_manager.handle_tool_call_delta(
+-                        vendor_part_id=event.index,
+-                        tool_name=current_block.name,
+-                        args=cast(dict[str, Any], current_block.input) or None,
+-                        tool_call_id=current_block.id,
+-                    )
+-                    if maybe_event is not None:  # pragma: no branch
+-                        yield maybe_event
+-                elif isinstance(current_block, BetaServerToolUseBlock):
+-                    call_part = _map_server_tool_use_block(current_block, self.provider_name)
+-                    builtin_tool_calls[call_part.tool_call_id] = call_part
+-                    yield self._parts_manager.handle_part(
+-                        vendor_part_id=event.index,
+-                        part=call_part,
+-                    )
+-                elif isinstance(current_block, BetaWebSearchToolResultBlock):
+-                    yield self._parts_manager.handle_part(
+-                        vendor_part_id=event.index,
+-                        part=_map_web_search_tool_result_block(current_block, self.provider_name),
+-                    )
+-                elif isinstance(current_block, BetaCodeExecutionToolResultBlock):
+-                    yield self._parts_manager.handle_part(
+-                        vendor_part_id=event.index,
+-                        part=_map_code_execution_tool_result_block(current_block, self.provider_name),
+-                    )
+-                elif isinstance(current_block, BetaWebFetchToolResultBlock):  # pragma: lax no cover
+-                    yield self._parts_manager.handle_part(
+-                        vendor_part_id=event.index,
+-                        part=_map_web_fetch_tool_result_block(current_block, self.provider_name),
+-                    )
+-                elif isinstance(current_block, BetaMCPToolUseBlock):
+-                    call_part = _map_mcp_server_use_block(current_block, self.provider_name)
+-                    builtin_tool_calls[call_part.tool_call_id] = call_part
+-
+-                    args_json = call_part.args_as_json_str()
+-                    # Drop the final `{}}` so that we can add tool args deltas
+-                    args_json_delta = args_json[:-3]
+-                    assert args_json_delta.endswith('"tool_args":'), (
+-                        f'Expected {args_json_delta!r} to end in `"tool_args":`'
+-                    )
+-
+-                    yield self._parts_manager.handle_part(
+-                        vendor_part_id=event.index, part=replace(call_part, args=None)
+-                    )
+-                    maybe_event = self._parts_manager.handle_tool_call_delta(
+-                        vendor_part_id=event.index,
+-                        args=args_json_delta,
+-                    )
+-                    if maybe_event is not None:  # pragma: no branch
+-                        yield maybe_event
+-                elif isinstance(current_block, BetaMCPToolResultBlock):
+-                    call_part = builtin_tool_calls.get(current_block.tool_use_id)
+-                    yield self._parts_manager.handle_part(
+-                        vendor_part_id=event.index,
+-                        part=_map_mcp_server_result_block(current_block, call_part, self.provider_name),
+-                    )
+-
+-            elif isinstance(event, BetaRawContentBlockDeltaEvent):
+-                if isinstance(event.delta, BetaTextDelta):
+-                    for event_ in self._parts_manager.handle_text_delta(
+-                        vendor_part_id=event.index, content=event.delta.text
+-                    ):
+-                        yield event_
+-                elif isinstance(event.delta, BetaThinkingDelta):
+-                    for event_ in self._parts_manager.handle_thinking_delta(
+-                        vendor_part_id=event.index,
+-                        content=event.delta.thinking,
+-                        provider_name=self.provider_name,
+-                    ):
+-                        yield event_
+-                elif isinstance(event.delta, BetaSignatureDelta):
+-                    for event_ in self._parts_manager.handle_thinking_delta(
+-                        vendor_part_id=event.index,
+-                        signature=event.delta.signature,
+-                        provider_name=self.provider_name,
+-                    ):
+-                        yield event_
+-                elif isinstance(event.delta, BetaInputJSONDelta):
+-                    maybe_event = self._parts_manager.handle_tool_call_delta(
+-                        vendor_part_id=event.index,
+-                        args=event.delta.partial_json,
+-                    )
+-                    if maybe_event is not None:  # pragma: no branch
+-                        yield maybe_event
+-                # TODO(Marcelo): We need to handle citations.
+-                elif isinstance(event.delta, BetaCitationsDelta):
+-                    pass
+-
+-            elif isinstance(event, BetaRawMessageDeltaEvent):
+-                self._usage = _map_usage(event, self._provider_name, self._provider_url, self._model_name, self._usage)
+-                if raw_finish_reason := event.delta.stop_reason:  # pragma: no branch
+-                    self.provider_details = self.provider_details or {}
+-                    self.provider_details['finish_reason'] = raw_finish_reason
+-                    self.finish_reason = _FINISH_REASON_MAP.get(raw_finish_reason)
+-
+-            elif isinstance(event, BetaRawContentBlockStopEvent):  # pragma: no branch
+-                if isinstance(current_block, BetaMCPToolUseBlock):
+-                    maybe_event = self._parts_manager.handle_tool_call_delta(
+-                        vendor_part_id=event.index,
+-                        args='}',
+-                    )
+-                    if maybe_event is not None:  # pragma: no branch
+-                        yield maybe_event
+-                current_block = None
+-            elif isinstance(event, BetaRawMessageStopEvent):  # pragma: no branch
+-                current_block = None
+ 
+     @property
+     def model_name(self) -> AnthropicModelName:
+diff --git a/pydantic_ai_slim/pydantic_ai/models/bedrock.py b/pydantic_ai_slim/pydantic_ai/models/bedrock.py
+index 931b77b0eee0a7a0bd06ed1c2eb66dc8cff3e9fc..6b12ab93ceacfe46e7460e97f4c4679514992ea3 100644
+--- a/pydantic_ai_slim/pydantic_ai/models/bedrock.py
++++ b/pydantic_ai_slim/pydantic_ai/models/bedrock.py
+@@ -1034,70 +1034,6 @@ class BedrockStreamedResponse(StreamedResponse):
+     _provider_url: str
+     _timestamp: datetime = field(default_factory=_utils.now_utc)
+     _provider_response_id: str | None = None
+-
+-    async def _get_event_iterator(self) -> AsyncIterator[ModelResponseStreamEvent]:  # noqa: C901
+-        """Return an async iterator of [`ModelResponseStreamEvent`][pydantic_ai.messages.ModelResponseStreamEvent]s.
+-
+-        This method should be implemented by subclasses to translate the vendor-specific stream of events into
+-        pydantic_ai-format events.
+-        """
+-        if self._provider_response_id is not None:  # pragma: no cover
+-            self.provider_response_id = self._provider_response_id
+-
+-        chunk: ConverseStreamOutputTypeDef
+-        tool_ids: dict[int, str] = {}
+-
+-        # Bedrock has deltas for built-in tool returns, which aren't supported by parts manager.
+-        # We accumulate the deltas here and yield the complete return part once the content block ends
+-        builtin_tool_returns: dict[int, BuiltinToolReturnPart] = {}
+-
+-        async for chunk in _AsyncIteratorWrapper(self._event_stream):
+-            match chunk:
+-                case {'messageStart': _}:
+-                    continue
+-                case {'messageStop': message_stop}:
+-                    raw_finish_reason = message_stop['stopReason']
+-                    self.provider_details = {'finish_reason': raw_finish_reason}
+-                    self.finish_reason = _FINISH_REASON_MAP.get(raw_finish_reason)
+-                case {'metadata': metadata}:
+-                    if 'usage' in metadata:  # pragma: no branch
+-                        self._usage += self._map_usage(metadata)
+-                case {'contentBlockStart': content_block_start}:
+-                    index = content_block_start['contentBlockIndex']
+-                    start = content_block_start['start']
+-                    if 'toolUse' in start:
+-                        tool_use_start = start['toolUse']
+-                        tool_id = tool_use_start['toolUseId']
+-                        tool_ids[index] = tool_id
+-                        tool_name = tool_use_start['name']
+-                        if tool_use_start.get('type') == 'server_tool_use':
+-                            if tool_name == 'nova_code_interpreter':  # pragma: no branch
+-                                part = BuiltinToolCallPart(
+-                                    tool_name=CodeExecutionTool.kind,
+-                                    tool_call_id=tool_id,
+-                                    provider_name=self.provider_name,
+-                                )
+-                                yield self._parts_manager.handle_part(vendor_part_id=index, part=part)
+-                        elif maybe_event := self._parts_manager.handle_tool_call_delta(
+-                            vendor_part_id=index,
+-                            tool_name=tool_name,
+-                            args=None,
+-                            tool_call_id=tool_id,
+-                        ):  # pragma: no branch
+-                            yield maybe_event
+-                    elif 'toolResult' in start:  # pragma: no branch
+-                        tool_result_start = start['toolResult']
+-                        tool_id = tool_result_start['toolUseId']
+-
+-                        if tool_result_start.get('type') == 'nova_code_interpreter_result':  # pragma: no branch
+-                            return_part = BuiltinToolReturnPart(
+-                                provider_name=self.provider_name,
+-                                tool_name=CodeExecutionTool.kind,
+-                                content=None,
+-                                tool_call_id=tool_id,
+-                                provider_details={'status': tool_result_start['status']}
+-                                if 'status' in tool_result_start
+-                                else {},
+                             )
+                             builtin_tool_returns[index] = return_part
+                             # Don't yield anything yet - we wait for content block end
+diff --git a/pydantic_ai_slim/pydantic_ai/models/function.py b/pydantic_ai_slim/pydantic_ai/models/function.py
+index 506c9bb84163a97562160043bc66701e8daa6f42..4bbff85ee2de379f29f2bedde7dd505bab260c7e 100644
+--- a/pydantic_ai_slim/pydantic_ai/models/function.py
++++ b/pydantic_ai_slim/pydantic_ai/models/function.py
+@@ -300,50 +300,7 @@ class FunctionStreamedResponse(StreamedResponse):
+     def __post_init__(self):
+         self._usage += _estimate_usage([])
+ 
+-    async def _get_event_iterator(self) -> AsyncIterator[ModelResponseStreamEvent]:  # noqa: C901
+-        async for item in self._iter:
+-            if isinstance(item, str):
+-                response_tokens = _estimate_string_tokens(item)
+-                self._usage += usage.RequestUsage(output_tokens=response_tokens)
+-                for event in self._parts_manager.handle_text_delta(vendor_part_id='content', content=item):
+-                    yield event
+-            elif isinstance(item, dict) and item:
+-                for dtc_index, delta in item.items():
+-                    if isinstance(delta, DeltaThinkingPart):
+-                        if delta.content:  # pragma: no branch
+-                            response_tokens = _estimate_string_tokens(delta.content)
+-                            self._usage += usage.RequestUsage(output_tokens=response_tokens)
+-                        for event in self._parts_manager.handle_thinking_delta(
+-                            vendor_part_id=dtc_index,
+-                            content=delta.content,
+-                            signature=delta.signature,
+-                            provider_name='function' if delta.signature else None,
+-                        ):
+-                            yield event
+-                    elif isinstance(delta, DeltaToolCall):
+-                        if delta.json_args:
+-                            response_tokens = _estimate_string_tokens(delta.json_args)
+-                            self._usage += usage.RequestUsage(output_tokens=response_tokens)
+-                        maybe_event = self._parts_manager.handle_tool_call_delta(
+-                            vendor_part_id=dtc_index,
+-                            tool_name=delta.name,
+-                            args=delta.json_args,
+-                            tool_call_id=delta.tool_call_id,
+-                        )
+-                        if maybe_event is not None:  # pragma: no branch
+-                            yield maybe_event
+-                    elif isinstance(delta, BuiltinToolCallPart):
+-                        if content := delta.args_as_json_str():  # pragma: no branch
+-                            response_tokens = _estimate_string_tokens(content)
+-                            self._usage += usage.RequestUsage(output_tokens=response_tokens)
+-                        yield self._parts_manager.handle_part(vendor_part_id=dtc_index, part=delta)
+-                    elif isinstance(delta, BuiltinToolReturnPart):
+-                        if content := delta.model_response_str():  # pragma: no branch
+-                            response_tokens = _estimate_string_tokens(content)
+-                            self._usage += usage.RequestUsage(output_tokens=response_tokens)
+-                        yield self._parts_manager.handle_part(vendor_part_id=dtc_index, part=delta)
+-                    else:
+-                        assert_never(delta)
++
+ 
+     @property
+     def model_name(self) -> str:
+diff --git a/pydantic_ai_slim/pydantic_ai/models/gemini.py b/pydantic_ai_slim/pydantic_ai/models/gemini.py
+index 6e6bd2a86b03ff94a2a7408250290edaa0219a83..0ebf7ad47564972ca884738557158fda5d2d51b9 100644
+--- a/pydantic_ai_slim/pydantic_ai/models/gemini.py
++++ b/pydantic_ai_slim/pydantic_ai/models/gemini.py
+@@ -470,34 +470,7 @@ class GeminiStreamedResponse(StreamedResponse):
+     _provider_url: str
+     _timestamp: datetime = field(default_factory=_utils.now_utc, init=False)
+ 
+-    async def _get_event_iterator(self) -> AsyncIterator[ModelResponseStreamEvent]:
+-        async for gemini_response in self._get_gemini_responses():
+-            candidate = gemini_response['candidates'][0]
+-            if 'content' not in candidate:
+-                raise UnexpectedModelBehavior('Streamed response has no content field')  # pragma: no cover
+-            gemini_part: _GeminiPartUnion
+-            for gemini_part in candidate['content']['parts']:
+-                if 'text' in gemini_part:
+-                    # Using vendor_part_id=None means we can produce multiple text parts if their deltas are sprinkled
+-                    # amongst the tool call deltas
+-                    for event in self._parts_manager.handle_text_delta(
+-                        vendor_part_id=None, content=gemini_part['text']
+-                    ):
+-                        yield event
+-
+-                elif 'function_call' in gemini_part:
+-                    # Here, we assume all function_call parts are complete and don't have deltas.
+-                    # We do this by assigning a unique randomly generated "vendor_part_id".
+-                    # We need to confirm whether this is actually true, but if it isn't, we can still handle it properly
+-                    # it would just be a bit more complicated. And we'd need to confirm the intended semantics.
+-                    maybe_event = self._parts_manager.handle_tool_call_delta(
+-                        vendor_part_id=uuid4(),
+-                        tool_name=gemini_part['function_call']['name'],
+-                        args=gemini_part['function_call']['args'],
+-                        tool_call_id=None,
+-                    )
+-                    if maybe_event is not None:  # pragma: no branch
+-                        yield maybe_event
++        pass
+                 else:
+                     if not any([key in gemini_part for key in ['function_response', 'thought']]):
+                         raise AssertionError(f'Unexpected part: {gemini_part}')  # pragma: no cover
+diff --git a/pydantic_ai_slim/pydantic_ai/models/google.py b/pydantic_ai_slim/pydantic_ai/models/google.py
+index bf9bed27455624d80f61f0f7ab0e77a2774476b0..ad2df6a84d132e300cc6c9a9a724167d1eeea96c 100644
+--- a/pydantic_ai_slim/pydantic_ai/models/google.py
++++ b/pydantic_ai_slim/pydantic_ai/models/google.py
+@@ -850,160 +850,7 @@ class GeminiStreamedResponse(StreamedResponse):
+     _code_execution_tool_call_id: str | None = field(default=None, init=False)
+     _has_content_filter: bool = field(default=False, init=False)
+ 
+-    async def _get_event_iterator(self) -> AsyncIterator[ModelResponseStreamEvent]:  # noqa: C901
+-        if self._provider_timestamp is not None:
+-            self.provider_details = {'timestamp': self._provider_timestamp}
+-        try:
+-            async for chunk in self._response:
+-                self._usage = _metadata_as_usage(chunk, self._provider_name, self._provider_url)
+-
+-                if not chunk.candidates:
+-                    if chunk.prompt_feedback and chunk.prompt_feedback.block_reason:
+-                        self._has_content_filter = True
+-                        block_reason = chunk.prompt_feedback.block_reason
+-                        self.provider_details = {
+-                            **(self.provider_details or {}),
+-                            'block_reason': block_reason.value,
+-                        }
+-                        if chunk.prompt_feedback.block_reason_message:
+-                            self.provider_details['block_reason_message'] = chunk.prompt_feedback.block_reason_message
+-                        if chunk.prompt_feedback.safety_ratings:
+-                            self.provider_details['safety_ratings'] = [
+-                                r.model_dump(by_alias=True) for r in chunk.prompt_feedback.safety_ratings
+-                            ]
+-                        self.finish_reason = 'content_filter'
+-                        if chunk.response_id:  # pragma: no branch
+-                            self.provider_response_id = chunk.response_id
+-                    continue
+-
+-                candidate = chunk.candidates[0]
+-
+-                if chunk.response_id:  # pragma: no branch
+-                    self.provider_response_id = chunk.response_id
+-
+-                raw_finish_reason = candidate.finish_reason
+-                if raw_finish_reason and not self._has_content_filter:
+-                    self.provider_details = {**(self.provider_details or {}), 'finish_reason': raw_finish_reason.value}
+-
+-                    if candidate.safety_ratings:
+-                        self.provider_details['safety_ratings'] = [
+-                            r.model_dump(by_alias=True) for r in candidate.safety_ratings
+-                        ]
+-
+-                    self.finish_reason = _FINISH_REASON_MAP.get(raw_finish_reason)
+-
+-                # Google streams the grounding metadata (including the web search queries and results)
+-                # _after_ the text that was generated using it, so it would show up out of order in the stream,
+-                # and cause issues with the logic that doesn't consider text ahead of built-in tool calls as output.
+-                # If that gets fixed (or we have a workaround), we can uncomment this:
+-                # web_search_call, web_search_return = _map_grounding_metadata(
+-                #     candidate.grounding_metadata, self.provider_name
+-                # )
+-                # if web_search_call and web_search_return:
+-                #     yield self._parts_manager.handle_part(vendor_part_id=uuid4(), part=web_search_call)
+-                #     yield self._parts_manager.handle_part(
+-                #         vendor_part_id=uuid4(), part=web_search_return
+-                #     )
+-
+-                # URL context metadata (for WebFetchTool) is streamed in the first chunk, before the text,
+-                # so we can safely yield it here
+-                web_fetch_call, web_fetch_return = _map_url_context_metadata(
+-                    candidate.url_context_metadata, self.provider_name
+-                )
+-                if web_fetch_call and web_fetch_return:
+-                    yield self._parts_manager.handle_part(vendor_part_id=uuid4(), part=web_fetch_call)
+-                    yield self._parts_manager.handle_part(vendor_part_id=uuid4(), part=web_fetch_return)
+-
+-                if candidate.content is None or candidate.content.parts is None:
+-                    continue
+-
+-                parts = candidate.content.parts
+-                if not parts:
+-                    continue  # pragma: no cover
+-
+-                for part in parts:
+-                    provider_details: dict[str, Any] | None = None
+-                    if part.thought_signature:
+-                        # Per https://ai.google.dev/gemini-api/docs/function-calling?example=meeting#thought-signatures:
+-                        # - Always send the thought_signature back to the model inside its original Part.
+-                        # - Don't merge a Part containing a signature with one that does not. This breaks the positional context of the thought.
+-                        # - Don't combine two Parts that both contain signatures, as the signature strings cannot be merged.
+-                        thought_signature = base64.b64encode(part.thought_signature).decode('utf-8')
+-                        provider_details = {'thought_signature': thought_signature}
+-
+-                    if part.text is not None:
+-                        if len(part.text) == 0 and not provider_details:
+-                            continue
+-                        if part.thought:
+-                            for event in self._parts_manager.handle_thinking_delta(
+-                                vendor_part_id=None,
+-                                content=part.text,
+-                                provider_name=self.provider_name if provider_details else None,
+-                                provider_details=provider_details,
+-                            ):
+-                                yield event
+-                        else:
+-                            for event in self._parts_manager.handle_text_delta(
+-                                vendor_part_id=None,
+-                                content=part.text,
+-                                provider_name=self.provider_name if provider_details else None,
+-                                provider_details=provider_details,
+-                            ):
+-                                yield event
+-                    elif part.function_call:
+-                        maybe_event = self._parts_manager.handle_tool_call_delta(
+-                            vendor_part_id=uuid4(),
+-                            tool_name=part.function_call.name,
+-                            args=part.function_call.args,
+-                            tool_call_id=part.function_call.id,
+-                            provider_name=self.provider_name if provider_details else None,
+-                            provider_details=provider_details,
+-                        )
+-                        if maybe_event is not None:  # pragma: no branch
+-                            yield maybe_event
+-                    elif part.inline_data is not None:
+-                        if part.thought:  # pragma: no cover
+-                            # Per https://ai.google.dev/gemini-api/docs/image-generation#thinking-process:
+-                            # > The model generates up to two interim images to test composition and logic. The last image within Thinking is also the final rendered image.
+-                            # We currently don't expose these image thoughts as they can't be represented with `ThinkingPart`
+-                            continue
+-                        data = part.inline_data.data
+-                        mime_type = part.inline_data.mime_type
+-                        assert data and mime_type, 'Inline data must have data and mime type'
+-                        content = BinaryContent(data=data, media_type=mime_type)
+-                        yield self._parts_manager.handle_part(
+-                            vendor_part_id=uuid4(),
+-                            part=FilePart(
+-                                content=BinaryContent.narrow_type(content),
+-                                provider_name=self.provider_name if provider_details else None,
+-                                provider_details=provider_details,
+-                            ),
+-                        )
+-                    elif part.executable_code is not None:
+-                        part_obj = self._handle_executable_code_streaming(part.executable_code)
+-                        part_obj.provider_details = provider_details
+-                        yield self._parts_manager.handle_part(vendor_part_id=uuid4(), part=part_obj)
+-                    elif part.code_execution_result is not None:
+-                        part = self._map_code_execution_result(part.code_execution_result)
+-                        part.provider_details = provider_details
+-                        yield self._parts_manager.handle_part(vendor_part_id=uuid4(), part=part)
+-                    else:
+-                        assert part.function_response is not None, f'Unexpected part: {part}'  # pragma: no cover
+-
+-                # Grounding metadata is attached to the final text chunk, so
+-                # we emit the `BuiltinToolReturnPart` after the text delta so
+-                # that the delta is properly added to the same `TextPart` as earlier chunks
+-                file_search_part = self._handle_file_search_grounding_metadata_streaming(candidate.grounding_metadata)
+-                if file_search_part is not None:
+-                    yield self._parts_manager.handle_part(vendor_part_id=uuid4(), part=file_search_part)
+-        except errors.APIError as e:
+-            if (status_code := e.code) >= 400:
+-                raise ModelHTTPError(
+-                    status_code=status_code,
+-                    model_name=self._model_name,
+-                    body=cast(Any, e.details),  # pyright: ignore[reportUnknownMemberType]
+-                ) from e
+-            raise ModelAPIError(model_name=self._model_name, message=str(e)) from e
++        pass
+ 
+     def _handle_file_search_grounding_metadata_streaming(
+         self, grounding_metadata: GroundingMetadata | None

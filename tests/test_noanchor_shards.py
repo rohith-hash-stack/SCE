@@ -133,8 +133,10 @@ def test_cell_writes_only_its_own_folder_and_stops_dry_runs_before_installing():
 
 
 # ------------------------------------------------------------------------------------------------ the merge
-def test_merge_reports_progress_on_the_real_base():
-    assert MS.main(["--ref", "HEAD", "--allow-incomplete"]) == 0
+def test_merge_reports_progress_on_the_real_base(tmp_path):
+    out = tmp_path / "never"
+    assert MS.main(["--ref", "HEAD", "--allow-incomplete", "--out", str(out)]) == 0
+    assert not out.exists()                             # progress mode writes nothing, even when complete
 
 
 @pytest.fixture(scope="module")

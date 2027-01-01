@@ -1,0 +1,38 @@
+diff --git a/src/marshmallow/fields.py b/src/marshmallow/fields.py
+index c14c89cc008e12faef343c486d28dc779ac2fe9b..7527123a1f657024d2d561d401b27106321d8662 100644
+--- a/src/marshmallow/fields.py
++++ b/src/marshmallow/fields.py
+@@ -397,10 +397,7 @@ class Field(FieldABC):
+ 
+     # Properties
+ 
+-    @property
+-    def context(self):
+-        """The context dictionary for the parent :class:`Schema`."""
+-        return self.parent.context
++
+ 
+ 
+ class Raw(Field):
+diff --git a/tests/test_schema.py b/tests/test_schema.py
+index d47990f0757381651096c49b67418c29b0076509..407cb8a895d296ee27809fd6ca4590733167ae79 100644
+--- a/tests/test_schema.py
++++ b/tests/test_schema.py
+@@ -2260,7 +2260,7 @@ class TestContext:
+         ser = CSchema()
+         ser.context["foo"] = 42
+ 
+-        assert ser.fields["name"].context == {"foo": 42}
++
+ 
+     def test_nested_fields_inherit_context(self):
+         class InnerSchema(Schema):
+@@ -2315,7 +2315,7 @@ class TestContext:
+ 
+         outer = OuterSchema()
+         outer.context["foo_context"] = "foo"
+-        assert outer.load({"bars": {"test": {"foo": 42}}})
++        assert outer.load({"bars": {"foo": 42}})
+ 
+     # Regression test for https://github.com/marshmallow-code/marshmallow/issues/1404
+     def test_nested_field_with_unpicklable_object_in_context(self):

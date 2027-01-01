@@ -1,0 +1,143 @@
+diff --git a/src/cattrs/_compat.py b/src/cattrs/_compat.py
+index 45ed2e526cc8fddb844542e9e695055e2f908631..2037f3c4e3c82b4ee5bad9316b1308269ee54028 100644
+--- a/src/cattrs/_compat.py
++++ b/src/cattrs/_compat.py
+@@ -50,7 +50,7 @@ __all__ = [
+     "ExceptionGroup",
+     "ExtensionsTypedDict",
+     "TypeAlias",
+-    "adapted_fields",
++
+     "fields_dict",
+     "has",
+     "is_typeddict",
+@@ -136,49 +136,7 @@ def fields_dict(type) -> dict[str, Union[Attribute, Field]]:
+     return attrs_fields_dict(type)
+ 
+ 
+-def adapted_fields(cl: type) -> list[Attribute]:
+-    """Return the attrs format of `fields()` for attrs and dataclasses.
+ 
+-    Resolves `attrs` stringified annotations, if present.
+-    """
+-    if is_dataclass(cl):
+-        attrs = dataclass_fields(cl)
+-        if any(isinstance(a.type, str) for a in attrs):
+-            # Do this conditionally in case `get_type_hints` fails, so
+-            # users can resolve on their own first.
+-            type_hints = get_type_hints(cl)
+-        else:
+-            type_hints = {}
+-        return [
+-            Attribute(
+-                attr.name,
+-                (
+-                    attr.default
+-                    if attr.default is not MISSING
+-                    else (
+-                        Factory(attr.default_factory)
+-                        if attr.default_factory is not MISSING
+-                        else NOTHING
+-                    )
+-                ),
+-                None,
+-                True,
+-                None,
+-                True,
+-                attr.init,
+-                True,
+-                type=type_hints.get(attr.name, attr.type),
+-                alias=attr.name,
+-                kw_only=getattr(attr, "kw_only", False),
+-            )
+-            for attr in attrs
+-        ]
+-    attribs = attrs_fields(cl)
+-    if any(isinstance(a.type, str) for a in attribs):
+-        # PEP 563 annotations - need to be resolved.
+-        resolve_types(cl)
+-        attribs = attrs_fields(cl)
+-    return attribs
+ 
+ 
+ def is_subclass(obj: type, bases) -> bool:
+diff --git a/src/cattrs/_shared.py b/src/cattrs/_shared.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..6c86ae16c9375abf5b56b2b94cc1724f81bfaab9
+--- /dev/null
++++ b/src/cattrs/_shared.py
+@@ -0,0 +1,59 @@
++"""Shared operations and utilities."""
++
++from typing import Any
++
++from attrs import Attribute
++
++from cattrs._compat import is_dataclass
++from cattrs._compat import dataclass_fields
++from cattrs._compat import get_type_hints
++from cattrs._compat import attrs_fields
++from cattrs._compat import resolve_types
++from cattrs._compat import NOTHING
++from cattrs._compat import MISSING
++from cattrs._compat import Factory
++
++
++def adapted_fields(cl: type) -> list[Attribute]:
++    """Return the attrs format of `fields()` for attrs and dataclasses.
++
++    Resolves `attrs` stringified annotations, if present.
++    """
++    if is_dataclass(cl):
++        attrs = dataclass_fields(cl)
++        if any(isinstance(a.type, str) for a in attrs):
++            # Do this conditionally in case `get_type_hints` fails, so
++            # users can resolve on their own first.
++            type_hints = get_type_hints(cl)
++        else:
++            type_hints = {}
++        return [
++            Attribute(
++                attr.name,
++                (
++                    attr.default
++                    if attr.default is not MISSING
++                    else (
++                        Factory(attr.default_factory)
++                        if attr.default_factory is not MISSING
++                        else NOTHING
++                    )
++                ),
++                None,
++                True,
++                None,
++                True,
++                attr.init,
++                True,
++                type=type_hints.get(attr.name, attr.type),
++                alias=attr.name,
++                kw_only=getattr(attr, "kw_only", False),
++            )
++            for attr in attrs
++        ]
++    attribs = attrs_fields(cl)
++    if any(isinstance(a.type, str) for a in attribs):
++        # PEP 563 annotations - need to be resolved.
++        resolve_types(cl)
++        attribs = attrs_fields(cl)
++    return attribs
+diff --git a/src/cattrs/disambiguators.py b/src/cattrs/disambiguators.py
+index 451d5768d9cc3d41b639fcb1b0bee8e1b2e8898f..421ba6e34974de0e48e91bd5d3624490fe85f0ea 100644
+--- a/src/cattrs/disambiguators.py
++++ b/src/cattrs/disambiguators.py
+@@ -13,7 +13,9 @@ from attrs import NOTHING, Attribute, AttrsInstance
+ 
+ from ._compat import (
+     NoneType,
+-    adapted_fields,
++from cattrs._shared import adapted_fields
++
++
+     fields_dict,
+     get_args,
+     has,

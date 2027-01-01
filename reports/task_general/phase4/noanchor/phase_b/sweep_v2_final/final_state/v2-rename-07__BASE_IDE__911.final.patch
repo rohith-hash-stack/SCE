@@ -1,0 +1,155 @@
+diff --git a/instructor/v2/providers/xai/client.py b/instructor/v2/providers/xai/client.py
+index 7eed6e934569b3cf7cda099d4bc150a37fddf2c1..01aeb8d48650a145659eb4b6883795a50f536dca 100644
+--- a/instructor/v2/providers/xai/client.py
++++ b/instructor/v2/providers/xai/client.py
+@@ -65,7 +65,7 @@ def _finalize_parsed_response(parsed: Any, raw_response: Any) -> Any:
+     return parsed
+ 
+ 
+-def _convert_messages(messages: list[dict[str, Any]]) -> list[Any]:
++def _prepare_messages_from_conversations(messages: list[dict[str, Any]]) -> list[Any]:
+     return handlers._convert_messages_with_chat(messages, xchat)
+ 
+ 
+@@ -259,7 +259,7 @@ def from_xai(
+             if mode == Mode.MD_JSON:
+                 messages = _add_md_json_instructions(messages, prepared_model)
+ 
+-        x_messages = _convert_messages(messages)
++        x_messages = _prepare_messages_from_conversations(messages)
+         chat = cast(
+             Any, client.chat.create(model=model, messages=x_messages, **call_kwargs)
+         )
+@@ -421,7 +421,7 @@ def from_xai(
+             if mode == Mode.MD_JSON:
+                 messages = _add_md_json_instructions(messages, prepared_model)
+ 
+-        x_messages = _convert_messages(messages)
++        x_messages = _prepare_messages_from_conversations(messages)
+         chat = cast(
+             Any, client.chat.create(model=model, messages=x_messages, **call_kwargs)
+         )
+diff --git a/instructor/v2/providers/xai/handlers.py b/instructor/v2/providers/xai/handlers.py
+index cfda02713daa3f3c310fca26c4044fc96569501a..bbc7249a75408ed79ae01cb8993b7df18e45fc94 100644
+--- a/instructor/v2/providers/xai/handlers.py
++++ b/instructor/v2/providers/xai/handlers.py
+@@ -81,7 +81,7 @@ def _convert_messages_with_chat(messages: list[dict[str, Any]], chat: Any) -> li
+     return converted
+ 
+ 
+-def _convert_messages(messages: list[dict[str, Any]]) -> list[Any]:
++def _prepare_messages_from_conversations(messages: list[dict[str, Any]]) -> list[Any]:
+     return _convert_messages_with_chat(messages, xchat)
+ 
+ 
+@@ -136,7 +136,7 @@ def handle_xai_json(
+ ) -> tuple[type[Any] | None, dict[str, Any]]:
+     """Handle xAI JSON mode."""
+     messages = new_kwargs.get("messages", [])
+-    new_kwargs["x_messages"] = _convert_messages(messages)
++    new_kwargs["x_messages"] = _prepare_messages_from_conversations(messages)
+ 
+     new_kwargs.pop("max_retries", None)
+     new_kwargs.pop("context", None)
+@@ -150,7 +150,7 @@ def handle_xai_tools(
+ ) -> tuple[type[Any] | None, dict[str, Any]]:
+     """Handle xAI tools mode."""
+     messages = new_kwargs.get("messages", [])
+-    new_kwargs["x_messages"] = _convert_messages(messages)
++    new_kwargs["x_messages"] = _prepare_messages_from_conversations(messages)
+ 
+     new_kwargs.pop("max_retries", None)
+     new_kwargs.pop("context", None)
+diff --git a/tests/coverage/test_xai_client_coverage.py b/tests/coverage/test_xai_client_coverage.py
+index 578f68c5d7c1889cd8a8a4b3adf9b14956297c6f..05b0f19b9a2d0a63da0d0606f0c961f347d6a07f 100644
+--- a/tests/coverage/test_xai_client_coverage.py
++++ b/tests/coverage/test_xai_client_coverage.py
+@@ -164,7 +164,7 @@ def test_optional_import_fallbacks_are_clear(monkeypatch: pytest.MonkeyPatch) ->
+     assert isolated["AsyncClient"] is None
+     assert isolated["xchat"] is None
+     with pytest.raises(ImportError, match="xai_sdk is required"):
+-        isolated["_convert_messages"]([{"role": "user", "content": "hello"}])
++        isolated["_prepare_messages_from_conversations"]([{"role": "user", "content": "hello"}])
+ 
+ 
+ def test_package_import_falls_back_when_client_cannot_load(
+@@ -193,7 +193,7 @@ def test_message_schema_and_finalize_helpers_cover_real_runtime_models() -> None
+     ]
+     assert xai_client._add_md_json_instructions(raw_messages, object()) == raw_messages
+ 
+-    converted = xai_client._convert_messages(
++    converted = xai_client._prepare_messages_from_conversations(
+         [
+             {"role": "user", "content": "hi"},
+             {"role": "assistant", "content": "hello"},
+@@ -208,7 +208,7 @@ def test_message_schema_and_finalize_helpers_cover_real_runtime_models() -> None
+         xchat.tool_result("7"),
+     ]
+     with pytest.raises(ValueError, match="Unsupported role: developer"):
+-        xai_client._convert_messages([{"role": "developer", "content": "rules"}])
++        xai_client._prepare_messages_from_conversations([{"role": "developer", "content": "rules"}])
+ 
+     raw = object()
+     iterable_model = cast(type[BaseModel], prepare_response_model(list[Answer]))
+diff --git a/tests/coverage/test_xai_handlers_coverage.py b/tests/coverage/test_xai_handlers_coverage.py
+index c76cbea1965c55e8752a8392cb137343894fdbb3..dcfa991271f63df60b1d55571e4c0bd95ebbc036 100644
+--- a/tests/coverage/test_xai_handlers_coverage.py
++++ b/tests/coverage/test_xai_handlers_coverage.py
+@@ -75,7 +75,7 @@ def test_optional_xai_sdk_import_has_a_clear_runtime_error(
+ 
+     assert isolated["xchat"] is None
+     with pytest.raises(ImportError, match="xai_sdk is required"):
+-        isolated["_convert_messages"]([{"role": "user", "content": "hello"}])
++        isolated["_prepare_messages_from_conversations"]([{"role": "user", "content": "hello"}])
+ 
+ 
+ def test_convert_messages_maps_all_xai_roles_and_rejects_bad_content(
+@@ -90,7 +90,7 @@ def test_convert_messages_maps_all_xai_roles_and_rejects_bad_content(
+     )
+     monkeypatch.setattr(handlers, "xchat", fake_chat)
+ 
+-    converted = handlers._convert_messages(
++    converted = handlers._prepare_messages_from_conversations(
+         [
+             {"role": "user", "content": "question"},
+             {"role": "assistant", "content": "thinking"},
+@@ -106,7 +106,7 @@ def test_convert_messages_maps_all_xai_roles_and_rejects_bad_content(
+         ("tool_result", '{"answer": 4}'),
+     ]
+     with pytest.raises(ValueError, match="Only string content"):
+-        handlers._convert_messages(
++        handlers._prepare_messages_from_conversations(
+             [
+                 {
+                     "role": "user",
+@@ -118,7 +118,7 @@ def test_convert_messages_maps_all_xai_roles_and_rejects_bad_content(
+             ]
+         )
+     with pytest.raises(ValueError, match="Unsupported role: developer"):
+-        handlers._convert_messages([{"role": "developer", "content": "rules"}])
++        handlers._prepare_messages_from_conversations([{"role": "developer", "content": "rules"}])
+ 
+ 
+ def test_legacy_request_helpers_convert_messages_strip_retry_fields_and_make_tool(
+diff --git a/tests/v2/test_xai_client.py b/tests/v2/test_xai_client.py
+index 5c2f0b88b95f0c9c67e90becd4c13f3892c01aec..4ed2a2222c45cc0db99ccb2ce598b23c507c03ed 100644
+--- a/tests/v2/test_xai_client.py
++++ b/tests/v2/test_xai_client.py
+@@ -113,7 +113,7 @@ class TestClientHelperFunctions:
+         )
+         monkeypatch.setattr(xai_client, "xchat", xchat)
+ 
+-        result = xai_client._convert_messages(
++        result = xai_client._prepare_messages_from_conversations(
+             [
+                 {"role": "user", "content": "hi"},
+                 {"role": "assistant", "content": "there"},
+@@ -139,7 +139,7 @@ class TestClientHelperFunctions:
+         )
+ 
+         with pytest.raises(ValueError, match="Only string content supported"):
+-            xai_client._convert_messages([{"role": "user", "content": ["bad"]}])
++            xai_client._prepare_messages_from_conversations([{"role": "user", "content": ["bad"]}])
+ 
+     def test_iter_tool_call_arg_deltas_emits_only_new_suffixes(self):
+         from instructor.v2.providers.xai.client import _iter_tool_call_arg_deltas

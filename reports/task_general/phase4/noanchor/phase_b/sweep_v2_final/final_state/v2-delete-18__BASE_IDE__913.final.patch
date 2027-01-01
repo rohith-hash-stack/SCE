@@ -1,0 +1,23 @@
+diff --git a/pydantic_ai_slim/pydantic_ai/models/__init__.py b/pydantic_ai_slim/pydantic_ai/models/__init__.py
+index efb72ce2c2e6b0e2ce2359f24e231ae2ee1c14e5..e21917482a88f8d62bd31865bf748a520855bca5 100644
+--- a/pydantic_ai_slim/pydantic_ai/models/__init__.py
++++ b/pydantic_ai_slim/pydantic_ai/models/__init__.py
+@@ -1024,18 +1024,7 @@ class StreamedResponse(ABC):
+             self._event_iterator = iterator_with_part_end(iterator_with_final_event(self._get_event_iterator()))
+         return self._event_iterator
+ 
+-    @abstractmethod
+-    async def _get_event_iterator(self) -> AsyncIterator[ModelResponseStreamEvent]:
+-        """Return an async iterator of [`ModelResponseStreamEvent`][pydantic_ai.messages.ModelResponseStreamEvent]s.
+-
+-        This method should be implemented by subclasses to translate the vendor-specific stream of events into
+-        pydantic_ai-format events.
+ 
+-        It should use the `_parts_manager` to handle deltas, and should update the `_usage` attributes as it goes.
+-        """
+-        raise NotImplementedError()
+-        # noinspection PyUnreachableCode
+-        yield
+ 
+     def get(self) -> ModelResponse:
+         """Build a [`ModelResponse`][pydantic_ai.messages.ModelResponse] from the data received from the stream so far."""

@@ -1,0 +1,148 @@
+diff --git a/sqlglot/optimizer/annotate_types.py b/sqlglot/optimizer/annotate_types.py
+index 22cd2ceb577625911921a8b87a6a1a853bfdaead..c4589f31c89eaf0aac9c9998f0a364c90675f7b6 100644
+--- a/sqlglot/optimizer/annotate_types.py
++++ b/sqlglot/optimizer/annotate_types.py
+@@ -426,11 +426,7 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+ 
+         return self._annotate_with_type(expression, expr_type)
+ 
+-    def _annotate_args(self, expression: E) -> E:
+-        for value in expression.iter_expressions():
+-            self._maybe_annotate(value)
+ 
+-        return expression
+ 
+     def _maybe_coerce(
+         self,
+@@ -469,7 +465,7 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+         return type2_value if type2_value in self.coerces_to.get(type1_value, {}) else type1_value
+ 
+     def _annotate_binary(self, expression: B) -> B:
+-        self._annotate_args(expression)
++
+ 
+         left, right = expression.left, expression.right
+         if not left or not right:
+@@ -495,7 +491,7 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+         return expression
+ 
+     def _annotate_unary(self, expression: E) -> E:
+-        self._annotate_args(expression)
++
+ 
+         if isinstance(expression, exp.Not):
+             self._set_type(expression, exp.DataType.Type.BOOLEAN)
+@@ -523,7 +519,7 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+         self, expression: E, target_type: exp.DataType | exp.DataType.Type
+     ) -> E:
+         self._set_type(expression, target_type)
+-        return self._annotate_args(expression)
++
+ 
+     @t.no_type_check
+     def _annotate_by_args(
+@@ -533,7 +529,7 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+         promote: bool = False,
+         array: bool = False,
+     ) -> E:
+-        self._annotate_args(expression)
++
+ 
+         expressions: t.List[exp.Expression] = []
+         for arg in args:
+@@ -573,7 +569,7 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+     def _annotate_timeunit(
+         self, expression: exp.TimeUnit | exp.DateTrunc
+     ) -> exp.TimeUnit | exp.DateTrunc:
+-        self._annotate_args(expression)
++
+ 
+         if expression.this.type.this in exp.DataType.TEXT_TYPES:
+             datatype = _coerce_date_literal(expression.this, expression.unit)
+@@ -586,7 +582,7 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+         return expression
+ 
+     def _annotate_bracket(self, expression: exp.Bracket) -> exp.Bracket:
+-        self._annotate_args(expression)
++
+ 
+         bracket_arg = expression.expressions[0]
+         this = expression.this
+@@ -605,7 +601,7 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+         return expression
+ 
+     def _annotate_div(self, expression: exp.Div) -> exp.Div:
+-        self._annotate_args(expression)
++
+ 
+         left_type, right_type = expression.left.type.this, expression.right.type.this  # type: ignore
+ 
+@@ -625,7 +621,7 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+         return expression
+ 
+     def _annotate_dot(self, expression: exp.Dot) -> exp.Dot:
+-        self._annotate_args(expression)
++
+         self._set_type(expression, None)
+         this_type = expression.this.type
+ 
+@@ -638,12 +634,12 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+         return expression
+ 
+     def _annotate_explode(self, expression: exp.Explode) -> exp.Explode:
+-        self._annotate_args(expression)
++
+         self._set_type(expression, seq_get(expression.this.type.expressions, 0))
+         return expression
+ 
+     def _annotate_unnest(self, expression: exp.Unnest) -> exp.Unnest:
+-        self._annotate_args(expression)
++
+         child = seq_get(expression.expressions, 0)
+ 
+         if child and child.is_type(exp.DataType.Type.ARRAY):
+@@ -672,7 +668,7 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+         return expression.type
+ 
+     def _annotate_struct(self, expression: exp.Struct) -> exp.Struct:
+-        self._annotate_args(expression)
++
+         self._set_type(
+             expression,
+             exp.DataType(
+@@ -690,7 +686,7 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+     def _annotate_map(self, expression: exp.VarMap) -> exp.VarMap: ...
+ 
+     def _annotate_map(self, expression):
+-        self._annotate_args(expression)
++
+ 
+         keys = expression.args.get("keys")
+         values = expression.args.get("values")
+@@ -708,7 +704,7 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+         return expression
+ 
+     def _annotate_to_map(self, expression: exp.ToMap) -> exp.ToMap:
+-        self._annotate_args(expression)
++
+ 
+         map_type = exp.DataType(this=exp.DataType.Type.MAP)
+         arg = expression.this
+@@ -724,7 +720,7 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+         return expression
+ 
+     def _annotate_extract(self, expression: exp.Extract) -> exp.Extract:
+-        self._annotate_args(expression)
++
+         part = expression.name
+         if part == "TIME":
+             self._set_type(expression, exp.DataType.Type.TIME)
+@@ -735,7 +731,7 @@ class TypeAnnotator(metaclass=_TypeAnnotator):
+         return expression
+ 
+     def _annotate_by_array_element(self, expression: exp.Expression) -> exp.Expression:
+-        self._annotate_args(expression)
++
+ 
+         array_arg = expression.this
+         if array_arg.type.is_type(exp.DataType.Type.ARRAY):

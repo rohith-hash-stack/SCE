@@ -1,0 +1,148 @@
+diff --git a/src/fastmcp/server/auth/authorization.py b/src/fastmcp/server/auth/authorization.py
+index ae9e64a5b1eb2d9aa973187f423936a8134732e6..dcb7a882c8d1fe4cce3c0874172e3cff9ca55381 100644
+--- a/src/fastmcp/server/auth/authorization.py
++++ b/src/fastmcp/server/auth/authorization.py
+@@ -146,7 +146,7 @@ def restrict_tag(tag: str, *, scopes: list[str]) -> AuthCheck:
+ 
+ def run_auth_checks(
+     checks: AuthCheck | list[AuthCheck],
+-    ctx: AuthContext,
++    *, ctx: AuthContext,
+ ) -> bool:
+     """Run auth checks with AND logic.
+ 
+diff --git a/src/fastmcp/server/middleware/authorization.py b/src/fastmcp/server/middleware/authorization.py
+index 46038f6c931e40cb05699a5262a85eae816f1ff3..34a3e40d518af7ed0210ddde2db294c786cf3ec8 100644
+--- a/src/fastmcp/server/middleware/authorization.py
++++ b/src/fastmcp/server/middleware/authorization.py
+@@ -105,7 +105,7 @@ class AuthMiddleware(Middleware):
+         authorized_tools: list[Tool] = []
+         for tool in tools:
+             ctx = AuthContext(token=token, component=tool)
+-            if run_auth_checks(self.auth, ctx):
++            if run_auth_checks(self.auth, ctx=ctx):
+                 authorized_tools.append(tool)
+ 
+         return authorized_tools
+@@ -172,7 +172,7 @@ class AuthMiddleware(Middleware):
+         authorized_resources: list[Resource] = []
+         for resource in resources:
+             ctx = AuthContext(token=token, component=resource)
+-            if run_auth_checks(self.auth, ctx):
++            if run_auth_checks(self.auth, ctx=ctx):
+                 authorized_resources.append(resource)
+ 
+         return authorized_resources
+@@ -241,7 +241,7 @@ class AuthMiddleware(Middleware):
+         authorized_templates: list[ResourceTemplate] = []
+         for template in templates:
+             ctx = AuthContext(token=token, component=template)
+-            if run_auth_checks(self.auth, ctx):
++            if run_auth_checks(self.auth, ctx=ctx):
+                 authorized_templates.append(template)
+ 
+         return authorized_templates
+@@ -265,7 +265,7 @@ class AuthMiddleware(Middleware):
+         authorized_prompts: list[Prompt] = []
+         for prompt in prompts:
+             ctx = AuthContext(token=token, component=prompt)
+-            if run_auth_checks(self.auth, ctx):
++            if run_auth_checks(self.auth, ctx=ctx):
+                 authorized_prompts.append(prompt)
+ 
+         return authorized_prompts
+diff --git a/src/fastmcp/server/server.py b/src/fastmcp/server/server.py
+index a1c328a0c68f1d9a481415472a9e04194d016d7f..dbf1ca6de101fed02712d6fc6190457270b16622 100644
+--- a/src/fastmcp/server/server.py
++++ b/src/fastmcp/server/server.py
+@@ -664,7 +664,7 @@ class FastMCP(
+         if not skip_auth and tool.auth is not None:
+             ctx = AuthContext(token=token, component=tool)
+             try:
+-                if not run_auth_checks(tool.auth, ctx):
++                if not run_auth_checks(tool.auth, ctx=ctx):
+                     return None
+             except AuthorizationError:
+                 return None
+@@ -762,7 +762,7 @@ class FastMCP(
+         if not skip_auth and resource.auth is not None:
+             ctx = AuthContext(token=token, component=resource)
+             try:
+-                if not run_auth_checks(resource.auth, ctx):
++                if not run_auth_checks(resource.auth, ctx=ctx):
+                     return None
+             except AuthorizationError:
+                 return None
+@@ -861,7 +861,7 @@ class FastMCP(
+         if not skip_auth and template.auth is not None:
+             ctx = AuthContext(token=token, component=template)
+             try:
+-                if not run_auth_checks(template.auth, ctx):
++                if not run_auth_checks(template.auth, ctx=ctx):
+                     return None
+             except AuthorizationError:
+                 return None
+@@ -956,7 +956,7 @@ class FastMCP(
+         if not skip_auth and prompt.auth is not None:
+             ctx = AuthContext(token=token, component=prompt)
+             try:
+-                if not run_auth_checks(prompt.auth, ctx):
++                if not run_auth_checks(prompt.auth, ctx=ctx):
+                     return None
+             except AuthorizationError:
+                 return None
+diff --git a/tests/server/auth/test_authorization.py b/tests/server/auth/test_authorization.py
+index 6eaaede3212e52202672d4d9e8f8bdcfeb261fad..b344e7f78d0bb993e5b8e5790bad88c6a0feb52e 100644
+--- a/tests/server/auth/test_authorization.py
++++ b/tests/server/auth/test_authorization.py
+@@ -138,27 +138,27 @@ class TestRestrictTag:
+ class TestRunAuthChecks:
+     def test_single_check_passes(self):
+         ctx = AuthContext(token=make_token(), component=make_tool())
+-        assert run_auth_checks(require_auth, ctx) is True
++        assert run_auth_checks(require_auth, ctx=ctx) is True
+ 
+     def test_single_check_fails(self):
+         ctx = AuthContext(token=None, component=make_tool())
+-        assert run_auth_checks(require_auth, ctx) is False
++        assert run_auth_checks(require_auth, ctx=ctx) is False
+ 
+     def test_multiple_checks_all_pass(self):
+         token = make_token(scopes=["admin"])
+         ctx = AuthContext(token=token, component=make_tool())
+         checks = [require_auth, require_scopes("admin")]
+-        assert run_auth_checks(checks, ctx) is True
++        assert run_auth_checks(checks, ctx=ctx) is True
+ 
+     def test_multiple_checks_one_fails(self):
+         token = make_token(scopes=["read"])
+         ctx = AuthContext(token=token, component=make_tool())
+         checks = [require_auth, require_scopes("admin")]
+-        assert run_auth_checks(checks, ctx) is False
++        assert run_auth_checks(checks, ctx=ctx) is False
+ 
+     def test_empty_list_passes(self):
+         ctx = AuthContext(token=None, component=make_tool())
+-        assert run_auth_checks([], ctx) is True
++        assert run_auth_checks([], ctx=ctx) is True
+ 
+     def test_custom_lambda_check(self):
+         token = make_token()
+@@ -168,7 +168,7 @@ class TestRunAuthChecks:
+         def check(ctx: AuthContext) -> bool:
+             return ctx.token is not None and ctx.token.claims.get("level", 0) >= 3
+ 
+-        assert run_auth_checks(check, ctx) is True
++        assert run_auth_checks(check, ctx=ctx) is True
+ 
+     def test_authorization_error_propagates(self):
+         """AuthorizationError from auth check should propagate with custom message."""
+@@ -189,7 +189,7 @@ class TestRunAuthChecks:
+ 
+         ctx = AuthContext(token=make_token(), component=make_tool())
+         # Should return False, not raise the ValueError
+-        assert run_auth_checks(buggy_auth_check, ctx) is False
++        assert run_auth_checks(buggy_auth_check, ctx=ctx) is False
+ 
+     def test_authorization_error_stops_chain(self):
+         """AuthorizationError should stop the check chain and propagate."""

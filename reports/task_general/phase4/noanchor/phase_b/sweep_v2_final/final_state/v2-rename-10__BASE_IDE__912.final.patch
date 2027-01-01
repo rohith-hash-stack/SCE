@@ -1,0 +1,189 @@
+diff --git a/litestar/concurrency.py b/litestar/concurrency.py
+index 85a3eaf06f0233adfd8d579e9b797e9364e0a86b..ea0a1f771e014f6f30c11c74bf5dfc2b8305212d 100644
+--- a/litestar/concurrency.py
++++ b/litestar/concurrency.py
+@@ -24,7 +24,7 @@ __all__ = (
+     "get_trio_capacity_limiter",
+     "set_asyncio_executor",
+     "set_trio_capacity_limiter",
+-    "sync_to_thread",
++    "perform_step",
+ )
+ 
+ 
+@@ -45,7 +45,7 @@ async def _run_sync_trio(fn: Callable[P, T], *args: P.args, **kwargs: P.kwargs)
+     return await trio.to_thread.run_sync(partial(fn, *args, **kwargs), limiter=get_trio_capacity_limiter())
+ 
+ 
+-async def sync_to_thread(fn: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
++async def perform_step(fn: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
+     """Run the synchronous callable ``fn`` asynchronously in a worker thread.
+ 
+     When called from asyncio, uses :meth:`asyncio.loop.run_in_executor` to
+diff --git a/litestar/datastructures/upload_file.py b/litestar/datastructures/upload_file.py
+index 5e2e0b0a0213432736adc9ae5235314d9835213b..a5452dc93a388f0c11249f4c0be8b4cfcda51d0c 100644
+--- a/litestar/datastructures/upload_file.py
++++ b/litestar/datastructures/upload_file.py
+@@ -3,7 +3,7 @@ from __future__ import annotations
+ 
+ from tempfile import SpooledTemporaryFile
+ 
+-from litestar.concurrency import sync_to_thread
++from litestar.concurrency import perform_step
+ from litestar.constants import ONE_MEGABYTE
+ 
+ __all__ = ("UploadFile",)
+@@ -59,7 +59,7 @@ class UploadFile:
+             Number of bytes written (int).
+         """
+         if self.rolled_to_disk:
+-            return await sync_to_thread(self.file.write, data)
++            return await perform_step(self.file.write, data)
+         return self.file.write(data)
+ 
+     async def read(self, size: int = -1) -> bytes:
+@@ -72,7 +72,7 @@ class UploadFile:
+             Byte string.
+         """
+         if self.rolled_to_disk:
+-            return await sync_to_thread(self.file.read, size)
++            return await perform_step(self.file.read, size)
+         return self.file.read(size)
+ 
+     async def seek(self, offset: int) -> int:
+@@ -85,7 +85,7 @@ class UploadFile:
+             The new absolute file position (in bytes) after seeking.
+         """
+         if self.rolled_to_disk:
+-            return await sync_to_thread(self.file.seek, offset)
++            return await perform_step(self.file.seek, offset)
+         return self.file.seek(offset)
+ 
+     async def close(self) -> None:
+@@ -97,7 +97,7 @@ class UploadFile:
+         if self.file.closed:
+             return None
+         if self.rolled_to_disk:
+-            return await sync_to_thread(self.file.close)
++            return await perform_step(self.file.close)
+         return self.file.close()
+ 
+     def __repr__(self) -> str:
+diff --git a/litestar/file_system.py b/litestar/file_system.py
+index 942971deedc90d58934b3daf3775cd041e6f2557..1835b2362db2504de533e66ce8fa50b9d2abcfef 100644
+--- a/litestar/file_system.py
++++ b/litestar/file_system.py
+@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Final, NotRequired, TypeAlias,
+ import anyio
+ from typing_extensions import TypedDict
+ 
+-from litestar.concurrency import sync_to_thread
++from litestar.concurrency import perform_step
+ from litestar.plugins import InitPlugin
+ 
+ __all__ = (
+@@ -169,7 +169,7 @@ class BaseLocalFileSystem(LinkableFileSystem):
+ 
+     async def info(self, path: PathType, **kwargs: Any) -> FileInfo:
+         """Return a :class:`~litestar.file_system.FileInfo` for the given ``path``"""
+-        return await sync_to_thread(self._info, path)
++        return await perform_step(self._info, path)
+ 
+     async def read_bytes(
+         self,
+@@ -186,7 +186,7 @@ class BaseLocalFileSystem(LinkableFileSystem):
+         """
+         # simple case; read the whole thing in one go
+         if start == 0 and end == -1:
+-            return await sync_to_thread(pathlib.Path(path).read_bytes)
++            return await perform_step(pathlib.Path(path).read_bytes)
+ 
+         # we have either a start or end set, so open explicitly and then seek / read
+         fh: anyio.AsyncFile
+@@ -253,7 +253,7 @@ class FsspecSyncWrapper(BaseFileSystem):
+         Return info verbatim from :meth:`fsspec.spec.AbstractFileSystem.info`, but try to
+         patch 'mtime' using :func:`litestar.file_system.get_fsspec_mtime_equivalent`.
+         """
+-        result: dict[str, Any] = await sync_to_thread(self.wrapped_fs.info, str(path), **kwargs)
++        result: dict[str, Any] = await perform_step(self.wrapped_fs.info, str(path), **kwargs)
+         result["mtime"] = get_fsspec_mtime_equivalent(result)
+         result.setdefault("is_symlink", result.get("islink"))
+         return cast("FileInfo", result)
+@@ -271,7 +271,7 @@ class FsspecSyncWrapper(BaseFileSystem):
+             start: Offset to start reading from
+             end: Offset to stop reading at (inclusive)
+         """
+-        return await sync_to_thread(  # pyright: ignore[reportReturnType]
++        return await perform_step(  # pyright: ignore[reportReturnType]
+             self.wrapped_fs.cat_file,
+             str(path),
+             start=start or None,
+@@ -294,28 +294,28 @@ class FsspecSyncWrapper(BaseFileSystem):
+             end: Offset to stop reading at (inclusive)
+         """
+ 
+-        fh = cast("io.BytesIO", await sync_to_thread(self.wrapped_fs.open, str(path), mode="rb"))
++        fh = cast("io.BytesIO", await perform_step(self.wrapped_fs.open, str(path), mode="rb"))
+         try:
+             if start != 0:
+-                await sync_to_thread(fh.seek, start)
++                await perform_step(fh.seek, start)
+ 
+             to_read = chunksize
+             while True:
+                 if end != -1:
+-                    current_pos = await sync_to_thread(fh.tell)
++                    current_pos = await perform_step(fh.tell)
+                     if current_pos >= end:
+                         break
+ 
+                     to_read = min(chunksize, end - current_pos)
+ 
+-                chunk = await sync_to_thread(fh.read, to_read)
++                chunk = await perform_step(fh.read, to_read)
+ 
+                 if not chunk:
+                     break
+ 
+                 yield chunk
+         finally:
+-            await sync_to_thread(fh.close)
++            await perform_step(fh.close)
+ 
+ 
+ class FsspecAsyncWrapper(BaseFileSystem):
+diff --git a/litestar/response/sse.py b/litestar/response/sse.py
+index a760dbb559cdb367ba9c001dd55956f67e9e941e..10c56b271875b55406e972d5e8a79ed05c793998 100644
+--- a/litestar/response/sse.py
++++ b/litestar/response/sse.py
+@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
+ 
+ import anyio
+ 
+-from litestar.concurrency import sync_to_thread
++from litestar.concurrency import perform_step
+ from litestar.enums import MediaType
+ from litestar.exceptions import ImproperlyConfiguredException
+ from litestar.response.streaming import ASGIStreamingResponse, Stream
+@@ -95,7 +95,7 @@ class _ServerSentEventIterator(AsyncIteratorWrapper[bytes]):
+     async def _async_generator(self) -> AsyncGenerator[bytes, None]:
+         while True:
+             try:
+-                yield await sync_to_thread(self._call_next)
++                yield await perform_step(self._call_next)
+             except ValueError:
+                 async for value in self.content_async_iterator:
+                     yield self.ensure_bytes(value, DEFAULT_SEPARATOR)
+diff --git a/litestar/stores/file.py b/litestar/stores/file.py
+index 6475322e071d276b37d54637dac3221753cecb59..aad79b74068e0eab00a648bb055f8bd3236c3cb1 100644
+--- a/litestar/stores/file.py
++++ b/litestar/stores/file.py
+@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
+ 
+ from anyio import Path
+ 
+-from litestar.concurrency import sync_to_thread
++from litestar.concurrency import perform_step
+ 
+ from .base import NamespacedStore, StorageObject
+ 

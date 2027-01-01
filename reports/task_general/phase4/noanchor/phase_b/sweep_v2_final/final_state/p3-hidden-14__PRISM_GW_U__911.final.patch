@@ -1,0 +1,40 @@
+diff --git a/pydantic_ai_slim/pydantic_ai/format_prompt.py b/pydantic_ai_slim/pydantic_ai/format_prompt.py
+index 42e6b4ac6fb24a175fa26ad3648ae3df44fbdec6..88bd823e4bc89695fac9c8ee030bae34fb760639 100644
+--- a/pydantic_ai_slim/pydantic_ai/format_prompt.py
++++ b/pydantic_ai_slim/pydantic_ai/format_prompt.py
+@@ -51,7 +51,7 @@ def format_as_xml(
+     '''
+     ```
+     """
+-    el = _ToXml(item_tag=item_tag, none_str=none_str).to_xml(obj, root_tag)
++    el = _ToXml(item_tag=item_tag, none_str=none_str).render_as_xml(obj, root_tag)
+     if root_tag is None and el.text is None:
+         join = '' if indent is None else '\n'
+         return join.join(_rootless_xml_elements(el, indent))
+@@ -66,7 +66,7 @@ class _ToXml:
+     item_tag: str
+     none_str: str
+ 
+-    def to_xml(self, value: Any, tag: str | None) -> ElementTree.Element:
++    def render_as_xml(self, value: Any, tag: str | None) -> ElementTree.Element:
+         element = ElementTree.Element(self.item_tag if tag is None else tag)
+         if value is None:
+             element.text = self.none_str
+@@ -91,7 +91,7 @@ class _ToXml:
+             self._mapping_to_xml(element, value.model_dump(mode='python'))
+         elif isinstance(value, Iterable):
+             for item in value:  # pyright: ignore[reportUnknownVariableType]
+-                item_el = self.to_xml(item, None)
++                item_el = self.render_as_xml(item, None)
+                 element.append(item_el)
+         else:
+             raise TypeError(f'Unsupported type for XML formatting: {type(value)}')
+@@ -103,7 +103,7 @@ class _ToXml:
+                 key = str(key)
+             elif not isinstance(key, str):
+                 raise TypeError(f'Unsupported key type for XML formatting: {type(key)}, only str and int are allowed')
+-            element.append(self.to_xml(value, key))
++            element.append(self.render_as_xml(value, key))
+ 
+ 
+ def _rootless_xml_elements(root: ElementTree.Element, indent: str | None) -> Iterator[str]:

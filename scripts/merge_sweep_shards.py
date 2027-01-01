@@ -239,8 +239,9 @@ def main(argv=None) -> int:
         try:
             rep = verify(base, base_at_ref, shards, plan, allow_incomplete=a.allow_incomplete)
             print(json.dumps({k: v for k, v in rep.items() if k != "missing_runs"}, indent=1))
-            if rep["missing"]:
-                print(f"incomplete: {rep['missing']} runs to go; nothing written")
+            if a.allow_incomplete or rep["missing"]:       # progress mode never writes, complete or not
+                print(f"{'incomplete: ' + str(rep['missing']) + ' runs to go' if rep['missing'] else 'complete'}; "
+                      "nothing written (progress check)")
                 return 0
             res = merge(base, shards, a.out, plan)
         except MergeError as exc:
