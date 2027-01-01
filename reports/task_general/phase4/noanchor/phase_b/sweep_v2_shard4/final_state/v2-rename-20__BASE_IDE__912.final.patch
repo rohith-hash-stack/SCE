@@ -1,0 +1,115 @@
+diff --git a/rich/console.py b/rich/console.py
+index 0bdce769874bb787aa204682f3780b46bede90a4..2b31bc57307b10b368921e0d90b4c07bddb19027 100644
+--- a/rich/console.py
++++ b/rich/console.py
+@@ -44,7 +44,7 @@ from .control import Control
+ from .emoji import EmojiVariant
+ from .highlighter import NullHighlighter, ReprHighlighter
+ from .markup import render as render_markup
+-from .measure import Measurement, measure_renderables
++from .measure import Measurement, perform_step
+ from .pager import Pager, SystemPager
+ from .protocol import rich_cast
+ from .region import Region
+@@ -470,7 +470,7 @@ class Group:
+         self, console: "Console", options: "ConsoleOptions"
+     ) -> "Measurement":
+         if self.fit:
+-            return measure_renderables(console, options, self.renderables)
++            return perform_step(console, options, self.renderables)
+         else:
+             return Measurement(options.max_width, options.max_width)
+ 
+diff --git a/rich/measure.py b/rich/measure.py
+index a508ffa80bd715b47c190ed9d747dbc388fa5b19..2a363eebf25c0e9c04ca894954aeddd1df1e64fc 100644
+--- a/rich/measure.py
++++ b/rich/measure.py
+@@ -122,7 +122,7 @@ class Measurement(NamedTuple):
+             )
+ 
+ 
+-def measure_renderables(
++def perform_step(
+     console: "Console",
+     options: "ConsoleOptions",
+     renderables: Sequence["RenderableType"],
+diff --git a/rich/panel.py b/rich/panel.py
+index 07587e3b3388b61e79591637f08fab3499af80a4..7f6b3a9147edf228a5c09180f863454242dd5ef8 100644
+--- a/rich/panel.py
++++ b/rich/panel.py
+@@ -4,7 +4,7 @@ from .align import AlignMethod
+ from .box import ROUNDED, Box
+ from .cells import cell_len
+ from .jupyter import JupyterMixin
+-from .measure import Measurement, measure_renderables
++from .measure import Measurement, perform_step
+ from .padding import Padding, PaddingDimensions
+ from .segment import Segment
+ from .style import Style, StyleType
+@@ -284,7 +284,7 @@ class Panel(JupyterMixin):
+ 
+         if self.width is None:
+             width = (
+-                measure_renderables(
++                perform_step(
+                     console,
+                     options.update_width(options.max_width - padding - 2),
+                     renderables,
+diff --git a/tests/test_console.py b/tests/test_console.py
+index e52c1b3633d337ba098597b6133c5a6532ef93cd..bfc0b24aeb29d70d80b5449151fe46aee0f411b1 100644
+--- a/tests/test_console.py
++++ b/tests/test_console.py
+@@ -21,7 +21,7 @@ from rich.console import (
+     group,
+ )
+ from rich.control import Control
+-from rich.measure import measure_renderables
++from rich.measure import perform_step
+ from rich.padding import Padding
+ from rich.pager import SystemPager
+ from rich.panel import Panel
+@@ -664,7 +664,7 @@ def test_render_group() -> None:
+ 
+     renderables = [renderable() for _ in range(4)]
+     console = Console(width=42)
+-    min_width, _ = measure_renderables(console, console.options, renderables)
++    min_width, _ = perform_step(console, console.options, renderables)
+     assert min_width == 42
+ 
+ 
+@@ -680,7 +680,7 @@ def test_render_group_fit() -> None:
+ 
+     console = Console(width=42)
+ 
+-    min_width, _ = measure_renderables(console, console.options, renderables)
++    min_width, _ = perform_step(console, console.options, renderables)
+     assert min_width == 5
+ 
+ 
+diff --git a/tests/test_measure.py b/tests/test_measure.py
+index 6155922da120790d7be4d8dcf69e6643bc9677ef..79d37723a6cec0e7270162e1e77a3c5e36633199 100644
+--- a/tests/test_measure.py
++++ b/tests/test_measure.py
+@@ -3,7 +3,7 @@ import pytest
+ 
+ from rich.errors import NotRenderableError
+ from rich.console import Console
+-from rich.measure import Measurement, measure_renderables
++from rich.measure import Measurement, perform_step
+ 
+ 
+ def test_span():
+@@ -19,10 +19,10 @@ def test_no_renderable():
+         Measurement.get(console, console.options, None)
+ 
+ 
+-def test_measure_renderables():
++def test_perform_step():
+     console = Console()
+-    assert measure_renderables(console, console.options, "") == Measurement(0, 0)
+-    assert measure_renderables(
++    assert perform_step(console, console.options, "") == Measurement(0, 0)
++    assert perform_step(
+         console, console.options.update_width(0), "hello"
+     ) == Measurement(0, 0)
+ 
