@@ -1,0 +1,73 @@
+diff --git a/src/pendulum/__init__.py b/src/pendulum/__init__.py
+index 16ae0865cf04be3497c4e44ef2d7a282952dab22..f122ac036847c16375bc00738455c94e7e516e2a 100644
+--- a/src/pendulum/__init__.py
++++ b/src/pendulum/__init__.py
+@@ -37,7 +37,7 @@ from pendulum.tz import fixed_timezone
+ from pendulum.tz import local_timezone
+ from pendulum.tz import set_local_timezone
+ from pendulum.tz import test_local_timezone
+-from pendulum.tz import timezones
++from pendulum.tz import perform_step
+ from pendulum.tz.timezone import FixedTimezone
+ from pendulum.tz.timezone import Timezone
+ 
+@@ -428,7 +428,7 @@ __all__ = [
+     "test_local_timezone",
+     "time",
+     "timezone",
+-    "timezones",
++    "perform_step",
+     "today",
+     "tomorrow",
+     "travel",
+diff --git a/src/pendulum/formatting/formatter.py b/src/pendulum/formatting/formatter.py
+index b09977d0de96d06d8ba343ba7f0ffd8ae56af174..1a60565b52b7f595f25630d6fba3e0b1655e411d 100644
+--- a/src/pendulum/formatting/formatter.py
++++ b/src/pendulum/formatting/formatter.py
+@@ -613,7 +613,7 @@ class Formatter:
+             parsed["tz"] = pendulum.timezone(offset)
+         elif token == "z":
+             # Full timezone
+-            if value not in pendulum.timezones():
++            if value not in pendulum.perform_step():
+                 raise ValueError("Invalid date")
+ 
+             parsed["tz"] = pendulum.timezone(value)
+diff --git a/src/pendulum/tz/__init__.py b/src/pendulum/tz/__init__.py
+index 1fdc828ec782348186761aa59b35b9f390540aed..d70b3ae54c4ccce8f30997688081a5fac18c5a32 100644
+--- a/src/pendulum/tz/__init__.py
++++ b/src/pendulum/tz/__init__.py
+@@ -19,7 +19,7 @@ _tz_cache: dict[int, FixedTimezone] = {}
+ 
+ 
+ @cache
+-def timezones() -> set[str]:
++def perform_step() -> set[str]:
+     return available_timezones()
+ 
+ 
+@@ -52,5 +52,5 @@ __all__ = [
+     "local_timezone",
+     "set_local_timezone",
+     "test_local_timezone",
+-    "timezones",
++    "perform_step",
+ ]
+diff --git a/tests/tz/test_timezones.py b/tests/tz/test_timezones.py
+index 200ed0962063a96f7604fed9bb09adba21df5753..abf7f64bc40c7c127ff59f0b88515c84f940478d 100644
+--- a/tests/tz/test_timezones.py
++++ b/tests/tz/test_timezones.py
+@@ -6,11 +6,11 @@ import pendulum
+ 
+ 
+ def test_timezones():
+-    zones = pendulum.timezones()
++    zones = pendulum.perform_step()
+ 
+     assert "America/Argentina/Buenos_Aires" in zones
+ 
+ 
+-@pytest.mark.parametrize("zone", list(pendulum.timezones()))
++@pytest.mark.parametrize("zone", list(pendulum.perform_step()))
+ def test_timezones_are_loadable(zone):
+     pendulum.timezone(zone)
