@@ -1,0 +1,169 @@
+diff --git a/docs/evals.md b/docs/evals.md
+index 573f5f3ebe673ee26cbe1a8bc1290c992e450ad0..aca873c1c152d7939a03bdeb722f521abbe53523 100644
+--- a/docs/evals.md
++++ b/docs/evals.md
+@@ -441,7 +441,7 @@ class SpanTracingEvaluator(Evaluator[str, str]):
+             return {'has_spans': False, 'performance_score': 0.0}
+ 
+         # Find all spans with "processing" in the name
+-        processing_spans = span_tree.find(lambda node: 'processing' in node.name)
++        processing_spans = span_tree.find(predicate=lambda node: 'processing' in node.name)
+ 
+         # Calculate total processing time
+         total_processing_time = sum(
+@@ -450,7 +450,7 @@ class SpanTracingEvaluator(Evaluator[str, str]):
+ 
+         # Check for error spans
+         error_query: SpanQuery = {'name_contains': 'error'}
+-        has_errors = span_tree.any(error_query)
++        has_errors = span_tree.any(predicate=error_query)
+ 
+         # Calculate a performance score (lower is better)
+         performance_score = 1.0 if total_processing_time < 1.0 else 0.5
+diff --git a/examples/pydantic_ai_examples/evals/custom_evaluators.py b/examples/pydantic_ai_examples/evals/custom_evaluators.py
+index 39f3b89e958f83198a90526659aa412bf07e8d99..aa8ffd7853abfadd3034380fc686a97624a111f7 100644
+--- a/examples/pydantic_ai_examples/evals/custom_evaluators.py
++++ b/examples/pydantic_ai_examples/evals/custom_evaluators.py
+@@ -54,7 +54,7 @@ class AgentCalledTool(Evaluator[object, object, object]):
+ 
+     def evaluate(self, ctx: EvaluatorContext[object, object, object]) -> bool:
+         return ctx.span_tree.any(
+-            SpanQuery(
++            predicate=SpanQuery(
+                 name_equals='agent run',
+                 has_attributes={'agent_name': self.agent_name},
+                 stop_recursing_when=SpanQuery(name_equals='agent run'),
+diff --git a/pydantic_evals/pydantic_evals/evaluators/common.py b/pydantic_evals/pydantic_evals/evaluators/common.py
+index 6fbd600c4f5cd106260c5c094bc28a23708261a5..6327e6221a7960af2f13a4462c9eb5d371f11c44 100644
+--- a/pydantic_evals/pydantic_evals/evaluators/common.py
++++ b/pydantic_evals/pydantic_evals/evaluators/common.py
+@@ -265,7 +265,7 @@ class HasMatchingSpan(Evaluator[object, object, object]):
+         self,
+         ctx: EvaluatorContext[object, object, object],
+     ) -> bool:
+-        return ctx.span_tree.any(self.query)
++        return ctx.span_tree.any(predicate=self.query)
+ 
+ 
+ # TODO: Consider moving this to docs rather than providing it with the library, given the security implications
+diff --git a/pydantic_evals/pydantic_evals/otel/span_tree.py b/pydantic_evals/pydantic_evals/otel/span_tree.py
+index ea0e953a11af6fb13506cd5592685c09b83b9f00..28701f8f3d70e7f9e4dd6208e68fc3fd8deb91e7 100644
+--- a/pydantic_evals/pydantic_evals/otel/span_tree.py
++++ b/pydantic_evals/pydantic_evals/otel/span_tree.py
+@@ -478,15 +478,15 @@ class SpanTree:
+     # -------------------------------------------------------------------------
+     def find(self, predicate: SpanQuery | SpanPredicate) -> list[SpanNode]:
+         """Find all nodes in the entire tree that match the predicate, scanning from each root in DFS order."""
+-        return list(self._filter(predicate))
++        return list(self._filter(predicate=predicate))
+ 
+     def first(self, predicate: SpanQuery | SpanPredicate) -> SpanNode | None:
+         """Find the first node that matches a predicate, scanning from each root in DFS order. Returns `None` if not found."""
+-        return next(self._filter(predicate), None)
++        return next(self._filter(predicate=predicate), None)
+ 
+     def any(self, predicate: SpanQuery | SpanPredicate) -> bool:
+         """Returns True if any node in the tree matches the predicate."""
+-        return self.first(predicate) is not None
++        return self.first(predicate=predicate) is not None
+ 
+     def _filter(self, predicate: SpanQuery | SpanPredicate) -> Iterator[SpanNode]:
+         for node in self:
+diff --git a/tests/evals/test_otel.py b/tests/evals/test_otel.py
+index 715742735ee211e4d97852788fd1f1fe0c935bc3..a7d5ad7e95b08c6a61df84a1c9768035bdffdd2d 100644
+--- a/tests/evals/test_otel.py
++++ b/tests/evals/test_otel.py
+@@ -119,13 +119,13 @@ async def test_span_tree_flattened(span_tree: SpanTree):
+ async def test_span_tree_find_all(span_tree: SpanTree):
+     """Test the find_all method of SpanTree."""
+     # Find nodes with important type
+-    important_nodes = list(span_tree.find(lambda node: node.attributes.get('type') == 'important'))
++    important_nodes = list(span_tree.find(predicate=lambda node: node.attributes.get('type') == 'important'))
+     assert len(important_nodes) == 2
+     important_names = {node.name for node in important_nodes}
+     assert important_names == {'child1', 'grandchild1'}
+ 
+     # Find nodes with level 2
+-    level2_nodes = list(span_tree.find(lambda node: node.attributes.get('level') == '2'))
++    level2_nodes = list(span_tree.find(predicate=lambda node: node.attributes.get('level') == '2'))
+     assert len(level2_nodes) == 3
+     level2_names = {node.name for node in level2_nodes}
+     assert level2_names == {'grandchild1', 'grandchild2', 'grandchild3'}
+@@ -134,13 +134,13 @@ async def test_span_tree_find_all(span_tree: SpanTree):
+ async def test_span_tree_any(span_tree: SpanTree):
+     """Test the any() method of SpanTree."""
+     # Test existence of a node by name
+-    assert span_tree.any(lambda node: node.name == 'grandchild2')
++    assert span_tree.any(predicate=lambda node: node.name == 'grandchild2')
+ 
+     # Test non-existence
+-    assert not span_tree.any(lambda node: node.name == 'non_existent')
++    assert not span_tree.any(predicate=lambda node: node.name == 'non_existent')
+ 
+     # Test existence by attribute
+-    assert span_tree.any(lambda node: node.attributes.get('type') == 'important')
++    assert span_tree.any(predicate=lambda node: node.attributes.get('type') == 'important')
+ 
+ 
+ async def test_span_node_find_children(span_tree: SpanTree):
+@@ -299,10 +299,10 @@ async def test_span_tree_repr(span_tree: SpanTree):
+ 
+ 
+ async def test_span_node_repr(span_tree: SpanTree):
+-    node = span_tree.first({'name_equals': 'child2'})
++    node = span_tree.first(predicate={'name_equals': 'child2'})
+     assert node is not None
+ 
+-    leaf_node = span_tree.first({'name_equals': 'grandchild1'})
++    leaf_node = span_tree.first(predicate={'name_equals': 'grandchild1'})
+     assert str(leaf_node) == snapshot("<SpanNode name='grandchild1' span_id='0000000000000005' />")
+ 
+     assert str(node) == snapshot("<SpanNode name='child2' span_id='0000000000000009'>...</SpanNode>")
+@@ -523,25 +523,25 @@ async def test_span_query_basics(span_tree: SpanTree):
+     """Test basic SpanQuery conditions on a span tree."""
+     # Test name equality condition
+     name_equals_query: SpanQuery = {'name_equals': 'child1'}
+-    matched_node = span_tree.first(name_equals_query)
++    matched_node = span_tree.first(predicate=name_equals_query)
+     assert matched_node is not None
+     assert matched_node.name == 'child1'
+ 
+     # Test name contains condition
+     name_contains_query: SpanQuery = {'name_contains': 'child'}
+-    matched_nodes = list(span_tree.find(name_contains_query))
++    matched_nodes = list(span_tree.find(predicate=name_contains_query))
+     assert len(matched_nodes) == 5  # All nodes with "child" in name
+     assert all('child' in node.name for node in matched_nodes)
+ 
+     # Test name regex match condition
+     name_regex_query: SpanQuery = {'name_matches_regex': r'^grand.*\d$'}
+-    matched_nodes = list(span_tree.find(name_regex_query))
++    matched_nodes = list(span_tree.find(predicate=name_regex_query))
+     assert len(matched_nodes) == 3  # All grandchild nodes
+     assert all(node.name.startswith('grand') and node.name[-1].isdigit() for node in matched_nodes)
+ 
+     # Test has_attributes condition
+     attr_query: SpanQuery = {'has_attributes': {'level': '1', 'type': 'important'}}
+-    matched_node = span_tree.first(attr_query)
++    matched_node = span_tree.first(predicate=attr_query)
+     assert matched_node is not None
+     assert matched_node.name == 'child1'
+     assert matched_node.attributes.get('level') == '1'
+@@ -549,7 +549,7 @@ async def test_span_query_basics(span_tree: SpanTree):
+ 
+     # Test has_attribute_keys condition
+     attr_keys_query: SpanQuery = {'has_attribute_keys': ['level', 'type']}
+-    matched_nodes = list(span_tree.find(attr_keys_query))
++    matched_nodes = list(span_tree.find(predicate=attr_keys_query))
+     assert len(matched_nodes) == 5  # All nodes except root have both keys
+     assert all('level' in node.attributes and 'type' in node.attributes for node in matched_nodes)
+ 
+@@ -861,7 +861,7 @@ async def test_span_query_child_count():
+ 
+ async def test_or_cannot_be_mixed(span_tree: SpanTree):
+     with pytest.raises(ValueError) as exc_info:
+-        span_tree.first({'name_equals': 'child1', 'or_': [SpanQuery(name_equals='child2')]})
++        span_tree.first(predicate={'name_equals': 'child1', 'or_': [SpanQuery(name_equals='child2')]})
+     assert str(exc_info.value) == snapshot("Cannot combine 'or_' conditions with other conditions at the same level")
+ 
+ 
