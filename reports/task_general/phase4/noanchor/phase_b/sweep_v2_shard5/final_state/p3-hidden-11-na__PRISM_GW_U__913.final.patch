@@ -1,0 +1,246 @@
+diff --git a/aiohttp/web.py b/aiohttp/web.py
+index ae2f098c554a77a63ca6efcebc9fc3081b38c63b..adcfe1eb6d7ab749e251cf238e5296c4bb3f1a46 100644
+--- a/aiohttp/web.py
++++ b/aiohttp/web.py
+@@ -91,7 +91,7 @@ from .web_response import (
+ from .web_routedef import (
+     AbstractRouteDef,
+     RouteDef,
+-    RouteTableDef,
++    Conduit,
+     StaticDef,
+     delete,
+     get,
+@@ -220,7 +220,7 @@ __all__ = (
+     # web_routedef
+     "AbstractRouteDef",
+     "RouteDef",
+-    "RouteTableDef",
++    "Conduit",
+     "StaticDef",
+     "delete",
+     "get",
+diff --git a/aiohttp/web_routedef.py b/aiohttp/web_routedef.py
+index c396774fa54e98138f0b74f34b03cd1daa603f6d..df46c8e0635564173ceba217c90f583fd6b67c49 100644
+--- a/aiohttp/web_routedef.py
++++ b/aiohttp/web_routedef.py
+@@ -19,7 +19,7 @@ __all__ = (
+     "AbstractRouteDef",
+     "RouteDef",
+     "StaticDef",
+-    "RouteTableDef",
++    "Conduit",
+     "head",
+     "options",
+     "get",
+@@ -139,7 +139,7 @@ def static(prefix: str, path: PathLike, **kwargs: Any) -> StaticDef:
+ _Deco = Callable[[_HandlerType], _HandlerType]
+ 
+ 
+-class RouteTableDef(Sequence[AbstractRouteDef]):
++class Conduit(Sequence[AbstractRouteDef]):
+     """Route definition table"""
+ 
+     def __init__(self) -> None:
+diff --git a/docs/faq.rst b/docs/faq.rst
+index 3f50b8555883413fa268bdba05dd1632c45027a5..d353693da5d0b667c2c108f4f86a16c933c53ba2 100644
+--- a/docs/faq.rst
++++ b/docs/faq.rst
+@@ -7,15 +7,15 @@ FAQ
+ Are there plans for an @app.route decorator like in Flask?
+ ----------------------------------------------------------
+ 
+-As of aiohttp 2.3, :class:`~aiohttp.web.RouteTableDef` provides an API
++As of aiohttp 2.3, :class:`~aiohttp.web.Conduit` provides an API
+ similar to Flask's ``@app.route``. See
+ :ref:`aiohttp-web-alternative-routes-definition`.
+ 
+-Unlike Flask's ``@app.route``, :class:`~aiohttp.web.RouteTableDef`
++Unlike Flask's ``@app.route``, :class:`~aiohttp.web.Conduit`
+ does not require an ``app`` in the module namespace (which often leads
+ to circular imports).
+ 
+-Instead, a :class:`~aiohttp.web.RouteTableDef` is decoupled from an application instance::
++Instead, a :class:`~aiohttp.web.Conduit` is decoupled from an application instance::
+ 
+    routes = web.RouteTableDef()
+ 
+diff --git a/docs/web_quickstart.rst b/docs/web_quickstart.rst
+index 5c565dfc5aed0b422390e9b979dc0d5da9532ec3..f805d385e8ff6992e505837310620745285370bb 100644
+--- a/docs/web_quickstart.rst
++++ b/docs/web_quickstart.rst
+@@ -401,11 +401,11 @@ It is also possible to use decorators with class-based views::
+ 
+    app.router.add_routes(routes)
+ 
+-The example creates a :class:`aiohttp.web.RouteTableDef` container first.
++The example creates a :class:`aiohttp.web.Conduit` container first.
+ 
+ The container is a list-like object with additional decorators
+-:meth:`aiohttp.web.RouteTableDef.get`,
+-:meth:`aiohttp.web.RouteTableDef.post` etc. for registering new
++:meth:`aiohttp.web.Conduit.get`,
++:meth:`aiohttp.web.Conduit.post` etc. for registering new
+ routes.
+ 
+ After filling the container
+diff --git a/docs/web_reference.rst b/docs/web_reference.rst
+index efb1d6e160875206c87c86660cda5c28374cec11..143ae4cda9ce57d4ee79e7915551697c78add49e 100644
+--- a/docs/web_reference.rst
++++ b/docs/web_reference.rst
+@@ -2563,7 +2563,7 @@ A routes table definition used for describing routes by decorators
+            ...
+ 
+ .. class:: RouteTableDef()
+-   :canonical: aiohttp.web_routedef.RouteTableDef
++   :canonical: aiohttp.web_routedef.Conduit
+ 
+    A sequence of :class:`RouteDef` instances (implements
+    :class:`collections.abc.Sequence` protocol).
+diff --git a/examples/web_srv_route_deco.py b/examples/web_srv_route_deco.py
+index 46240d1e198474828fbd01de3de7caa20a921ae5..d658af6471443e167941734d1a8e9017776f6008 100644
+--- a/examples/web_srv_route_deco.py
++++ b/examples/web_srv_route_deco.py
+@@ -5,7 +5,7 @@ import textwrap
+ 
+ from aiohttp import web
+ 
+-routes = web.RouteTableDef()
++routes = web.Conduit()
+ 
+ 
+ @routes.get("/")
+diff --git a/tests/test_route_def.py b/tests/test_route_def.py
+index 923b3f659d55e5202b16f4b31633b436bb86086a..d7bf992cbd90c42170dc406ba60356d27606079f 100644
+--- a/tests/test_route_def.py
++++ b/tests/test_route_def.py
+@@ -134,7 +134,7 @@ def test_static(router: UrlDispatcher) -> None:
+ 
+ 
+ def test_head_deco(router: UrlDispatcher) -> None:
+-    routes = web.RouteTableDef()
++    routes = web.Conduit()
+ 
+     @routes.head("/path")
+     async def handler(request: web.Request) -> NoReturn:
+@@ -150,7 +150,7 @@ def test_head_deco(router: UrlDispatcher) -> None:
+ 
+ 
+ def test_get_deco(router: UrlDispatcher) -> None:
+-    routes = web.RouteTableDef()
++    routes = web.Conduit()
+ 
+     @routes.get("/path")
+     async def handler(request: web.Request) -> NoReturn:
+@@ -170,7 +170,7 @@ def test_get_deco(router: UrlDispatcher) -> None:
+ 
+ 
+ def test_post_deco(router: UrlDispatcher) -> None:
+-    routes = web.RouteTableDef()
++    routes = web.Conduit()
+ 
+     @routes.post("/path")
+     async def handler(request: web.Request) -> NoReturn:
+@@ -186,7 +186,7 @@ def test_post_deco(router: UrlDispatcher) -> None:
+ 
+ 
+ def test_put_deco(router: UrlDispatcher) -> None:
+-    routes = web.RouteTableDef()
++    routes = web.Conduit()
+ 
+     @routes.put("/path")
+     async def handler(request: web.Request) -> NoReturn:
+@@ -202,7 +202,7 @@ def test_put_deco(router: UrlDispatcher) -> None:
+ 
+ 
+ def test_patch_deco(router: UrlDispatcher) -> None:
+-    routes = web.RouteTableDef()
++    routes = web.Conduit()
+ 
+     @routes.patch("/path")
+     async def handler(request: web.Request) -> NoReturn:
+@@ -218,7 +218,7 @@ def test_patch_deco(router: UrlDispatcher) -> None:
+ 
+ 
+ def test_delete_deco(router: UrlDispatcher) -> None:
+-    routes = web.RouteTableDef()
++    routes = web.Conduit()
+ 
+     @routes.delete("/path")
+     async def handler(request: web.Request) -> NoReturn:
+@@ -234,7 +234,7 @@ def test_delete_deco(router: UrlDispatcher) -> None:
+ 
+ 
+ def test_options_deco(router: UrlDispatcher) -> None:
+-    routes = web.RouteTableDef()
++    routes = web.Conduit()
+ 
+     @routes.options("/path")
+     async def handler(request: web.Request) -> NoReturn:
+@@ -250,7 +250,7 @@ def test_options_deco(router: UrlDispatcher) -> None:
+ 
+ 
+ def test_route_deco(router: UrlDispatcher) -> None:
+-    routes = web.RouteTableDef()
++    routes = web.Conduit()
+ 
+     @routes.route("OTHER", "/path")
+     async def handler(request: web.Request) -> NoReturn:
+@@ -266,7 +266,7 @@ def test_route_deco(router: UrlDispatcher) -> None:
+ 
+ 
+ def test_routedef_sequence_protocol() -> None:
+-    routes = web.RouteTableDef()
++    routes = web.Conduit()
+ 
+     @routes.delete("/path")
+     async def handler(request: web.Request) -> NoReturn:
+@@ -281,7 +281,7 @@ def test_routedef_sequence_protocol() -> None:
+ 
+ 
+ def test_repr_route_def() -> None:
+-    routes = web.RouteTableDef()
++    routes = web.Conduit()
+ 
+     @routes.get("/path")
+     async def handler(request: web.Request) -> NoReturn:
+@@ -292,7 +292,7 @@ def test_repr_route_def() -> None:
+ 
+ 
+ def test_repr_route_def_with_extra_info() -> None:
+-    routes = web.RouteTableDef()
++    routes = web.Conduit()
+ 
+     @routes.get("/path", extra="info")
+     async def handler(request: web.Request) -> NoReturn:
+@@ -303,7 +303,7 @@ def test_repr_route_def_with_extra_info() -> None:
+ 
+ 
+ def test_repr_static_def() -> None:
+-    routes = web.RouteTableDef()
++    routes = web.Conduit()
+ 
+     routes.static("/prefix", "/path", name="name")
+ 
+@@ -312,7 +312,7 @@ def test_repr_static_def() -> None:
+ 
+ 
+ def test_repr_route_table_def() -> None:
+-    routes = web.RouteTableDef()
++    routes = web.Conduit()
+ 
+     @routes.get("/path")
+     async def handler(request: web.Request) -> NoReturn:
+diff --git a/tests/test_web_urldispatcher.py b/tests/test_web_urldispatcher.py
+index d9938c36c2ab68d615e7454e39ffbcdb2c7718c9..e11e1f970216e06c72016f3b6c856c37ae7ee529 100644
+--- a/tests/test_web_urldispatcher.py
++++ b/tests/test_web_urldispatcher.py
+@@ -763,7 +763,7 @@ async def test_add_view(aiohttp_client: AiohttpClient) -> None:
+ 
+ 
+ async def test_decorate_view(aiohttp_client: AiohttpClient) -> None:
+-    routes = web.RouteTableDef()
++    routes = web.Conduit()
+ 
+     @routes.view("/a")
+     class MyView(web.View):
