@@ -1,0 +1,362 @@
+diff --git a/CHANGES.rst b/CHANGES.rst
+index 1b9bf5877b1787bbe245de74d614eca5b73b3256..f1dfc4155ebbf41b017726961fc2b337447c460e 100644
+--- a/CHANGES.rst
++++ b/CHANGES.rst
+@@ -256,7 +256,7 @@ Version 3.2.0
+ -   ``ETagSet.from_header`` discards invalid unquoted values.
+ -   ``cached_property`` can be deleted even if it hasn't been accessed and
+     cached yet.
+--   ``Request`` and ``FileStorage`` header properties are cached to skip parsing
++-   ``Request`` and ``Conduit`` header properties are cached to skip parsing
+     on subsequent access.
+ -   ``Response`` header properties can be set to ``None`` to delete the header.
+ -   Arguments to ``Range`` are not validated. Validation already happens during
+@@ -613,7 +613,7 @@ Version 2.3.6
+ 
+ Released 2023-06-08
+ 
+--   ``FileStorage.content_length`` does not fail if the form data did not provide a
++-   ``Conduit.content_length`` does not fail if the form data did not provide a
+     value. :issue:`2726`
+ 
+ 
+@@ -906,7 +906,7 @@ Released 2022-07-23
+     based on WSGI versions. :issue:`2408`
+ -   Added Sans-IO ``get_content_length`` function. :pr:`2415`
+ -   Don't assume a mimetype for test responses. :issue:`2450`
+--   Type checking ``FileStorage`` accepts ``os.PathLike``. :pr:`2418`
++-   Type checking ``Conduit`` accepts ``os.PathLike``. :pr:`2418`
+ 
+ 
+ Version 2.1.2
+@@ -1080,7 +1080,7 @@ Released 2021-10-05
+ -   Fix type annotation for routing rule factories to accept
+     ``Iterable[RuleFactory]`` instead of ``Iterable[Rule]`` for the
+     ``rules`` parameter. :issue:`2183`
+--   Add missing type annotation for ``FileStorage.__getattr__``
++-   Add missing type annotation for ``Conduit.__getattr__``
+     :issue:`2155`
+ -   The debugger pin cookie is set with ``SameSite`` set to ``Strict``
+     instead of ``None`` to be compatible with modern browser security.
+@@ -1327,7 +1327,7 @@ Released 2020-03-31
+ -   Fix missing local variables in interactive debugger console.
+     :issue:`1746`
+ -   Fix passing file-like objects like ``io.BytesIO`` to
+-    ``FileStorage.save``. :issue:`1733`
++    ``Conduit.save``. :issue:`1733`
+ 
+ 
+ Version 1.0.0
+@@ -1400,7 +1400,7 @@ Released 2020-02-06
+     handled by Click instead of termcolor. :issue:`1235`
+ -   Optional ad-hoc TLS support for the development server is handled
+     by cryptography instead of pyOpenSSL. :pr:`1555`
+--   ``FileStorage.save()`` supports ``pathlib`` and :pep:`519`
++-   ``Conduit.save()`` supports ``pathlib`` and :pep:`519`
+     ``PathLike`` objects. :issue:`1653`
+ -   The debugger security pin is unique in containers managed by Podman.
+     :issue:`1661`
+@@ -1641,7 +1641,7 @@ Released 2019-03-19
+     will be decoded as Latin-1 like values are. (:pr:`1346`)
+ -   :class:`~datastructures.Range` validates that list of range tuples
+     passed to it would produce a valid ``Range`` header. (:pr:`1412`)
+--   :class:`~datastructures.FileStorage` looks up attributes on
++-   :class:`~datastructures.Conduit` looks up attributes on
+     ``stream._file`` if they don't exist on ``stream``, working around
+     an issue where :func:`tempfile.SpooledTemporaryFile` didn't
+     implement all of :class:`io.IOBase`. See
+@@ -1730,7 +1730,7 @@ Released 2019-03-19
+         ``buffered=False`` to ensure iterator middleware can run cleanup
+         code safely. Only the last response is not buffered. (:pr:`988`)
+ 
+--   :class:`~test.EnvironBuilder`, :class:`~datastructures.FileStorage`,
++-   :class:`~test.EnvironBuilder`, :class:`~datastructures.Conduit`,
+     and :func:`wsgi.get_input_stream` no longer share a global
+     ``_empty_stream`` instance. This improves test isolation by
+     preventing cases where closing the stream in one request would
+@@ -1946,7 +1946,7 @@ Released on March 10th 2017
+ - Improved the build error suggestions.  In particular only if
+   someone stringifies the error will the suggestions be calculated.
+ - Added support for uWSGI's caching backend.
+-- Fix a bug where iterating over a `FileStorage` would result in an infinite
++- Fix a bug where iterating over a `Conduit` would result in an infinite
+   loop.
+ - Datastructures now inherit from the relevant baseclasses from the
+   `collections` module in the stdlib. See #794.
+@@ -2693,7 +2693,7 @@ Released on July 24th 2011, codename Schraubschlüssel
+   header to override the global charset.
+ - Introduced mimetype and mimetype_params attribute for the file
+   storage object.
+-- Changed FileStorage filename fallback logic to skip special filenames
++- Changed Conduit filename fallback logic to skip special filenames
+   that Python uses for marking special files like stdin.
+ - Introduced more HTTP exception classes.
+ - `call_on_close` now can be used as a decorator.
+@@ -2772,7 +2772,7 @@ Released on Feb 19th 2010, codename Hammer.
+ - removed pending deprecations
+ - sys.path is now printed from the testapp.
+ - fixed an RFC 2068 incompatibility with cookie value quoting.
+-- the :class:`FileStorage` now gives access to the multipart headers.
++- the :class:`Conduit` now gives access to the multipart headers.
+ - `cached_property.writeable` has been deprecated.
+ - :meth:`MapAdapter.match` now accepts a `return_rule` keyword argument
+   that returns the matched `Rule` instead of just the `endpoint`
+@@ -2845,7 +2845,7 @@ Version 0.5.1
+ -------------
+ (bugfix release for 0.5, released on July 9th 2009)
+ 
+-- fixed boolean check of :class:`FileStorage`
++- fixed boolean check of :class:`Conduit`
+ - url routing system properly supports unicode URL rules now.
+ - file upload streams no longer have to provide a truncate()
+   method.
+@@ -2907,14 +2907,14 @@ Released on April 24th, codename Schlagbohrer.
+ - request objects are now enforced to be read only for all collections.
+ - added many new collection classes, refactored collections in general.
+ - test support was refactored, semi-undocumented `werkzeug.test.File`
+-  was replaced by :class:`werkzeug.FileStorage`.
++  was replaced by :class:`werkzeug.Conduit`.
+ - :class:`EnvironBuilder` was added and unifies the previous distinct
+   :func:`create_environ`, :class:`Client` and
+   :meth:`BaseRequest.from_values`.  They all work the same now which
+   is less confusing.
+ - officially documented imports from the internal modules as undefined
+   behavior.  These modules were never exposed as public interfaces.
+-- removed `FileStorage.__len__` which previously made the object
++- removed `Conduit.__len__` which previously made the object
+   falsy for browsers not sending the content length which all browsers
+   do.
+ - :class:`SharedDataMiddleware` uses `wrap_file` now and has a
+diff --git a/docs/datastructures.rst b/docs/datastructures.rst
+index df8629ad09a63d36cffc2510c3b86289d1678a3a..79b321eefdf4f0c49e53e4ffbc95e4f10c29346d 100644
+--- a/docs/datastructures.rst
++++ b/docs/datastructures.rst
+@@ -88,7 +88,7 @@ empty instances.
+ File Uploads
+ ------------
+ 
+-.. autoclass:: FileStorage
++.. autoclass:: Conduit
+     :members:
+ 
+ .. autoclass:: FileMultiDict
+diff --git a/docs/quickstart.rst b/docs/quickstart.rst
+index 9043c985624e510130a0d0e1dba43a19c6cda0d4..4875fb2940722a0fe49b19f8e8e070721cb13c86 100644
+--- a/docs/quickstart.rst
++++ b/docs/quickstart.rst
+@@ -97,7 +97,7 @@ example::
+         else:
+             handle_the_error()
+ 
+-The files are represented as :class:`FileStorage` objects which provide
++The files are represented as :class:`Conduit` objects which provide
+ some common operations to work with them.
+ 
+ Request headers can be accessed by using the :class:`~Request.headers`
+diff --git a/src/werkzeug/datastructures/__init__.py b/src/werkzeug/datastructures/__init__.py
+index 67c4b8d0e4280d1987f288755982e24ad67af317..2c4b1b9b147d54b1b3ece60972c0c8245c49ad75 100644
+--- a/src/werkzeug/datastructures/__init__.py
++++ b/src/werkzeug/datastructures/__init__.py
+@@ -13,7 +13,7 @@ from .csp import ContentSecurityPolicy as ContentSecurityPolicy
+ from .etag import ETag as ETag
+ from .etag import ETagSet as ETagSet
+ from .file_storage import FileMultiDict as FileMultiDict
+-from .file_storage import FileStorage as FileStorage
++from .file_storage import Conduit as Conduit
+ from .headers import EnvironHeaders as EnvironHeaders
+ from .headers import Headers as Headers
+ from .mixins import ImmutableHeadersMixin as ImmutableHeadersMixin
+diff --git a/src/werkzeug/datastructures/file_storage.py b/src/werkzeug/datastructures/file_storage.py
+index 83b357059c639053ab5b8d8165d442b33b95dd57..90e8c7e2af99113dce1332b44446655a1b2909d8 100644
+--- a/src/werkzeug/datastructures/file_storage.py
++++ b/src/werkzeug/datastructures/file_storage.py
+@@ -16,7 +16,7 @@ from .headers import Headers
+ from .structures import MultiDict
+ 
+ 
+-class FileStorage:
++class Conduit:
+     """A parsed form data file part in :attr:`.Request.files`."""
+ 
+     def __init__(
+@@ -34,7 +34,7 @@ class FileStorage:
+         """
+ 
+         self.stream = stream or BytesIO()
+-        """The wrapped file object. Attribute access on ``FileStorage`` is
++        """The wrapped file object. Attribute access on ``Conduit`` is
+         forwarded to this. For example, ``fs.read()`` is equivalent to
+         ``fs.stream.read()``.
+         """
+@@ -156,7 +156,7 @@ class FileStorage:
+         return f"<{type(self).__name__}: {self.filename!r} ({self.content_type!r})>"
+ 
+ 
+-class FileMultiDict(MultiDict[str, FileStorage]):
++class FileMultiDict(MultiDict[str, Conduit]):
+     """A :class:`.MultiDict` for managing form data file values. Used by
+     :class:`.EnvironBuilder` for tests.
+ 
+@@ -166,15 +166,15 @@ class FileMultiDict(MultiDict[str, FileStorage]):
+     def add_file(
+         self,
+         name: str,
+-        file: str | os.PathLike[str] | t.IO[bytes] | FileStorage,
++        file: str | os.PathLike[str] | t.IO[bytes] | Conduit,
+         filename: str | None = None,
+         content_type: str | None = None,
+     ) -> None:
+         """Add a file to the given key. Can be passed a filename or IO object,
+-        which will construct a :class:`.FileStorage` object.
++        which will construct a :class:`.Conduit` object.
+ 
+         :param name: The key to add the file to.
+-        :param file: The file to add. Constructs a :class:`FileStorage` object
++        :param file: The file to add. Constructs a :class:`Conduit` object
+             if the value is not one.
+         :param filename: The filename to set for the field. Defaults to ``file``
+             if it's a filename or ``file.name`` if it's an IO object.
+@@ -185,7 +185,7 @@ class FileMultiDict(MultiDict[str, FileStorage]):
+         .. versionchanged:: 3.2
+             The filename is detected from an IO object.
+         """
+-        if isinstance(file, FileStorage):
++        if isinstance(file, Conduit):
+             self.add(name, file)
+             return
+ 
+@@ -203,10 +203,10 @@ class FileMultiDict(MultiDict[str, FileStorage]):
+                 mimetypes.guess_type(filename)[0] or "application/octet-stream"
+             )
+ 
+-        self.add(name, FileStorage(file_obj, filename, name, content_type))
++        self.add(name, Conduit(file_obj, filename, name, content_type))
+ 
+     def close(self) -> None:
+-        """Call :meth:`~FileStorage.close` on every open file.
++        """Call :meth:`~Conduit.close` on every open file.
+ 
+         .. versionadded:: 3.2
+         """
+diff --git a/src/werkzeug/formparser.py b/src/werkzeug/formparser.py
+index 3a95302103e1ed8890a8ce72e85e62adb0a1581f..8d323aaab325cd5f72718b68a9f8c90792882c99 100644
+--- a/src/werkzeug/formparser.py
++++ b/src/werkzeug/formparser.py
+@@ -8,7 +8,7 @@ from types import TracebackType
+ from urllib.parse import parse_qsl
+ 
+ from ._internal import _plain_int
+-from .datastructures.file_storage import FileStorage
++from .datastructures.file_storage import Conduit
+ from .datastructures.headers import Headers
+ from .datastructures.structures import ImmutableMultiDict
+ from .datastructures.structures import MultiDict
+@@ -22,7 +22,7 @@ from .sansio.multipart import MultipartDecoder
+ from .sansio.multipart import NeedData
+ 
+ F = t.TypeVar("F", bound=t.Callable[..., t.Any])
+-t_parse_result = tuple[t.IO[bytes], MultiDict[str, str], MultiDict[str, FileStorage]]
++t_parse_result = tuple[t.IO[bytes], MultiDict[str, str], MultiDict[str, Conduit]]
+ 
+ 
+ class TStreamFactory(t.Protocol):
+@@ -68,7 +68,7 @@ def _parse_form_data(
+     tuple ``(stream, form, files)``.
+ 
+     If the mimetype of the data transmitted is `multipart/form-data` the
+-    files multidict will be filled with `FileStorage` objects.  If the
++    files multidict will be filled with `Conduit` objects.  If the
+     mimetype is unknown the input stream is wrapped and returned as first
+     argument, else the stream is empty.
+ 
+@@ -414,7 +414,7 @@ class MultiPartParser:
+ 
+     def parse(
+         self, stream: t.IO[bytes], boundary: bytes, content_length: int | None
+-    ) -> tuple[MultiDict[str, str], MultiDict[str, FileStorage]]:
++    ) -> tuple[MultiDict[str, str], MultiDict[str, Conduit]]:
+         current_part: Field | File
+         field_size: int | None = None
+         container: t.IO[bytes] | list[bytes]
+@@ -465,7 +465,7 @@ class MultiPartParser:
+                             files.append(
+                                 (
+                                     current_part.name,
+-                                    FileStorage(
++                                    Conduit(
+                                         container,
+                                         current_part.filename,
+                                         current_part.name,
+diff --git a/src/werkzeug/test.py b/src/werkzeug/test.py
+index d9d003ef841e478bd9e74bb39046d0dbdac35891..4abf0f4c14e4b2c677662c7f45c20f71152668dc 100644
+--- a/src/werkzeug/test.py
++++ b/src/werkzeug/test.py
+@@ -55,7 +55,7 @@ def stream_encode_multipart(
+     boundary: str | None = None,
+ ) -> tuple[t.IO[bytes], int, str]:
+     """Encode a dict of values (either strings or file descriptors or
+-    :class:`FileStorage` objects.) into a multipart encoded string stored
++    :class:`Conduit` objects.) into a multipart encoded string stored
+     in a file descriptor.
+ 
+     This is not secure and must only be used during testing, never in applications.
+@@ -208,7 +208,7 @@ class EnvironBuilder:
+     :param headers: an optional list or :class:`Headers` object of headers.
+     :param data: A dict of form and file data to encode as the body of the
+         request; file values can be an IO object, ``(stream, filename)``,
+-        ``(stream, filename, content type)``, or :class:`.FileStorage`.
++        ``(stream, filename, content type)``, or :class:`.Conduit`.
+         Alternatively, pass raw bytes to set as :attr:`input_stream`, or an IO
+         object to read and set. ``json`` can be used to set JSON data instead.
+         ``content_length`` is set automatically.
+@@ -543,7 +543,7 @@ class EnvironBuilder:
+         Set when the constructor ``data`` parameter is a dict or multidict.
+ 
+         The :meth:`.FileMultiDict.add_file` method provides a convenient way to
+-        add more files without needing to construct :class:`.FileStorage`
++        add more files without needing to construct :class:`.Conduit`
+         objects.
+ 
+         The file streams will be read when encoding the data. All streams will
+diff --git a/src/werkzeug/wrappers/request.py b/src/werkzeug/wrappers/request.py
+index dc23ec1f57fce439966853239391abeb5b6fada1..ca9c8c81828cb7d23b48bbe48af4bc2c2b794c1b 100644
+--- a/src/werkzeug/wrappers/request.py
++++ b/src/werkzeug/wrappers/request.py
+@@ -9,7 +9,7 @@ from io import BytesIO
+ from types import TracebackType
+ 
+ from .._internal import _wsgi_decoding_dance
+-from ..datastructures.file_storage import FileStorage
++from ..datastructures.file_storage import Conduit
+ from ..datastructures.headers import EnvironHeaders
+ from ..datastructures.structures import CombinedMultiDict
+ from ..datastructures.structures import ImmutableMultiDict
+@@ -360,7 +360,7 @@ class Request(_SansIORequest):
+ 
+     def _parse_form_data(
+         self, stream: t.IO[bytes]
+-    ) -> tuple[MultiDict[str, str], MultiDict[str, FileStorage]] | None:
++    ) -> tuple[MultiDict[str, str], MultiDict[str, Conduit]] | None:
+         """Parse the given stream as form data.
+ 
+         :param stream: The stream to read the data from.
+@@ -706,16 +706,16 @@ class Request(_SansIORequest):
+         return CombinedMultiDict(args)
+ 
+     @cached_property
+-    def files(self) -> ImmutableMultiDict[str, FileStorage]:
++    def files(self) -> ImmutableMultiDict[str, Conduit]:
+         """The parsed form file fields as an :class:`.ImmutableMultiDict`. Text
+         fields are in :attr:`form`, not here.
+ 
+         This will only be populated if the HTML form has the
+         ``enctype=multipart/form-data`` attribute.
+ 
+-        Each value is a :class:`.FileStorage` object. ``FileStorage`` is
++        Each value is a :class:`.Conduit` object. ``Conduit`` is
+         file-like, for example it has a ``read()`` method and is iterable. The
+-        :meth:`~.FileStorage.save` method can be used to save the data, along
++        :meth:`~.Conduit.save` method can be used to save the data, along
+         with the :func:`.secure_filename` function.
+         """
+         self._load_form_data()
