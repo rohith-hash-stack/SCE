@@ -1,0 +1,57 @@
+diff --git a/src/marshmallow/validate.py b/src/marshmallow/validate.py
+index 0f6cf3b1abb7f63431ec352a7715ed984dd3f872..6e461b50608f8635b9f3028314904e6a55f40b18 100644
+--- a/src/marshmallow/validate.py
++++ b/src/marshmallow/validate.py
+@@ -37,6 +37,8 @@ class Validator(ABC):
+         return ""
+ 
+     @abstractmethod
++    pass
++
+     def __call__(self, value: typing.Any) -> typing.Any: ...
+ 
+ 
+@@ -547,14 +549,7 @@ class NoneOf(Validator):
+     def _format_error(self, value) -> str:
+         return self.error.format(input=value, values=self.values_text)
+ 
+-    def __call__(self, value: typing.Any) -> typing.Any:
+-        try:
+-            if value in self.iterable:
+-                raise ValidationError(self._format_error(value))
+-        except TypeError:
+-            pass
+ 
+-        return value
+ 
+ 
+ class OneOf(Validator):
+@@ -589,14 +584,7 @@ class OneOf(Validator):
+             input=value, choices=self.choices_text, labels=self.labels_text
+         )
+ 
+-    def __call__(self, value: typing.Any) -> typing.Any:
+-        try:
+-            if value not in self.choices:
+-                raise ValidationError(self._format_error(value))
+-        except TypeError as error:
+-            raise ValidationError(self._format_error(value)) from error
+ 
+-        return value
+ 
+     def options(
+         self,
+@@ -640,12 +628,7 @@ class ContainsOnly(OneOf):
+         value_text = ", ".join(str(val) for val in value)
+         return super()._format_error(value_text)
+ 
+-    def __call__(self, value: typing.Sequence[_T]) -> typing.Sequence[_T]:
+-        # We can't use set.issubset because does not handle unhashable types
+-        for val in value:
+-            if val not in self.choices:
+-                raise ValidationError(self._format_error(value))
+-        return value
++
+ 
+ 
+ class ContainsNoneOf(NoneOf):
