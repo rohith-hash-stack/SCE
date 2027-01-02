@@ -5,7 +5,7 @@ and, once the gateway lets it through, of the neutral gate's binding check (`Don
 environment needed). The model's later turns depended on what it was told, so a replay with `fixes=True` is exact up
 to the first turn whose answer differs, and is reported per turn from there as "would".
 
-    python -m harness.experiments.r4.noanchor.gateway_replay RUN.jsonl CLONE [--fixes] [--until N]
+    python -m harness.experiments.r4.noanchor.gateway_replay RUN.jsonl CLONE [--fixes] [--until N] [--pre-edit-start]
 """
 from __future__ import annotations
 
@@ -21,7 +21,8 @@ from harness.experiments.r4.noanchor.ugateway import LOOKUP_TOOLS
 EDITS = ("edit_file", "edit_lines")
 
 
-def replay(log_path: str, clone: str, task: dict, fixes: bool, until: int | None = None) -> dict:
+def replay(log_path: str, clone: str, task: dict, fixes: bool, until: int | None = None,
+           pre_edit_start: bool = False) -> dict:
     from harness.experiments.r3 import runner as R
     from harness.experiments.r3.shared_tools import SharedTools
     from harness.experiments.r3.working_index import WorkingIndex
@@ -45,7 +46,7 @@ def replay(log_path: str, clone: str, task: dict, fixes: bool, until: int | None
 
         from harness.experiments.r4.noanchor.phase_b import start_text_reader
         gw = UGateway(work, layer.reference_places, static_guard=layer.static_check, fixes=fixes,
-                      start_text=start_text_reader(work, start_tree) if fixes else None)
+                      start_text=start_text_reader(work, start_tree) if fixes else None, pre_edit_start=pre_edit_start)
         layer.guard = StaticGuard(layer.wi.shadow, is_test=gw.base.is_test)
         layer.pre_gateway = gw.base
         gate = DoneGate(task, work, None, start_tree, binding=True)
@@ -92,12 +93,15 @@ if __name__ == "__main__":
     ap.add_argument("clone")
     ap.add_argument("--fixes", action="store_true")
     ap.add_argument("--until", type=int)
+    ap.add_argument("--pre-edit-start", action="store_true", help="UGateway's Track B switch (ugateway module doc)")
     ap.add_argument("--out")
     a = ap.parse_args()
+    from harness.experiments.r4.noanchor import sweep as SW
     from harness.experiments.r4.noanchor.phase_b import phase_b_tasks
     tid = os.path.basename(a.log).split("__")[0]
-    task = next(t for t in phase_b_tasks() if t["id"] == tid)
-    res = replay(a.log, a.clone, task, a.fixes, a.until)
+    task = next((t for t in phase_b_tasks() if t["id"] == tid), None) or \
+        next(t for t in SW.sweep_tasks(SW.v1_tasks(), SW.v2_tasks()) if t["id"] == tid)
+    res = replay(a.log, a.clone, task, a.fixes, a.until, pre_edit_start=a.pre_edit_start)
     if a.out:
         json.dump(res, open(a.out, "w"), indent=1)
     for r in res["rows"]:

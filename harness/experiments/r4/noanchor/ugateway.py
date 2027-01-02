@@ -40,6 +40,13 @@
 3. **Pre-edit lookups for whitespace-fixed edits.** `_actual_changes` runs before `base.after`, whose static guard
    re-indexes: a definition the edit removed is still resolved on the pre-edit index.
 4. **No static-guard notes on scratch tests** (`arms.is_scratch`).
+
+**Track B switches** (branch `track-b/post-sweep-fixes`; each off by default, so the pinned PRISM_GW_U is unchanged):
+- `pre_edit_start` (§16.28, Check 5's one finding): a family gateway is started on the committing edit's pre-edit
+  text, as documented above. Without it, a change found only after the edit was applied (an edit applied with the
+  harness's whitespace fix, typical of a one-parameter line in a multi-line header) started its signature gateway on
+  the post-edit file, where the parameter is no longer positional, so it found no target (`target_unresolved`,
+  `v2-delete-11__PRISM_GW_U__912` turn 18).
 """
 from __future__ import annotations
 
@@ -53,6 +60,24 @@ from prism.gateway.gateway import (EDIT_TOOLS, MAX_SUGGEST, PREFIX, Decision, Ga
 
 LOOKUP_TOOLS = ("prism_find_references", "prism_change_context")
 DONE_BLOCK_CAP = 3                 # v2 fix 2: consecutive gateway `done` blocks with no applied edit between them
+
+
+class _PreEditGateway(Gateway):
+    """A family gateway whose start (`_start`, run inside `Gateway.__init__`) reads `pre=(file, text)` for that file;
+    every later read is of the file on disk, as in `Gateway`."""
+
+    def __init__(self, *args, pre: tuple[str, str] | None = None, **kw):
+        self._pre_start = pre
+        try:
+            super().__init__(*args, **kw)
+        finally:
+            self._pre_start = None
+
+    def _text(self, f: str) -> str | None:
+        pre = getattr(self, "_pre_start", None)
+        if pre is not None and f == pre[0]:
+            return pre[1]
+        return super()._text(f)
 
 
 def _defs(tree, prefix: str = "") -> list[tuple[str, ast.AST, bool]]:
@@ -139,12 +164,14 @@ class UGateway:
     compact_references = True
     loop_fixes = True
 
-    def __init__(self, root: str, refs, static_guard=None, is_test=None, fixes: bool = False, start_text=None):
+    def __init__(self, root: str, refs, static_guard=None, is_test=None, fixes: bool = False, start_text=None,
+                 pre_edit_start: bool = False):
         """`refs(symbol)`: the tool layer's `reference_places` (PRISM's places of a symbol, on the index as it is now).
         `static_guard`: the tool layer's `static_check` (arm R's post-edit guard). `fixes`: the Phase B v2 fixes
         (module docstring); `start_text(rel)`: a file's text in the start tree (None: absent), for fix 1."""
         self.root, self.refs, self.is_test = os.path.abspath(root), refs, is_test
         self.fixes, self.start_text = fixes, start_text
+        self.pre_edit_start = pre_edit_start                   # Track B switch (module doc), off by default
         self.done_blocks = 0                                   # fix 2: consecutive, since the last applied edit
         if fixes and static_guard is not None:                 # fix 4: no static-guard note on a scratch test
             raw = static_guard
@@ -200,8 +227,12 @@ class UGateway:
         return bool(text) and _find_def(_tree(text), qual)[0] is not None
 
     def _family_gateway(self, prompt: str, d: dict, f: str, before: str, family: str) -> Gateway | None:
-        g = Gateway(self.root, prompt, lambda _s, d=d: d, is_test=self.is_test, exact_fix=family == "rename",
-                    families=True, stall_on_refusal=False, uncertainty=True)
+        kw = dict(is_test=self.is_test, exact_fix=family == "rename", families=True, stall_on_refusal=False,
+                  uncertainty=True)
+        if self.pre_edit_start:
+            g = _PreEditGateway(self.root, prompt, lambda _s, d=d: d, pre=(f, before), **kw)
+        else:
+            g = Gateway(self.root, prompt, lambda _s, d=d: d, **kw)
         if g.target is None:
             return None
         g.live_worklist = g.delta_status = g.compact_references = True
