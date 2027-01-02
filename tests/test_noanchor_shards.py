@@ -213,9 +213,18 @@ def test_merge_refuses_duplicates_strays_missing_and_changed_filters(world, tmp_
 
 
 # ------------------------------------------------------------------------------------------------ pinned files
+#: Branch `track-b/post-sweep-fixes` changes these harness files after the sweep pin `d67c1d5b` (each change off by
+#: default; NO_ANCHOR_DESIGN.md §16.28). The sweep cells still refuse any checkout whose trees differ from their pins,
+#: so no sweep can run this code; every other harness file must stay as pinned.
+TRACK_B_FILES = {f"harness/experiments/r4/noanchor/{f}" for f in (
+    "smoke_audit.py", "ugateway.py", "gateway_replay.py", "post_edit_checks.py", "finish_signal.py", "phase_b.py")}
+
+
 def test_pinned_code_tasks_original_cell_and_base_results_are_untouched():
     git = lambda *a: subprocess.run(["git", "-C", ROOT, *a], capture_output=True)  # noqa: E731
-    assert git("diff", "--quiet", "d67c1d5b", "--", "src", "harness").returncode == 0
+    assert git("diff", "--quiet", "d67c1d5b", "--", "src").returncode == 0
+    changed = set(git("diff", "--name-only", "d67c1d5b", "--", "harness").stdout.decode().split())
+    assert changed <= TRACK_B_FILES, sorted(changed - TRACK_B_FILES)      # Track B's own files only (see below)
     assert git("diff", "--quiet", "bc582b4f", "--", "kaggle/noanchor_v2_sweep_cell.py",
                "reports/task_general/phase4/noanchor/phase_b/sweep_v2").returncode == 0
     bug = subprocess.run(["git", "-C", ROOT, "ls-files", "*tasks_bugfix_v1.json"], capture_output=True,

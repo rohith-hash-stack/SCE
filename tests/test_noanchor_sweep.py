@@ -329,8 +329,10 @@ def test_cell_pins_match_the_repository():
     assert {k: git("rev-parse", f"{commit}:{k}") for k in trees} == trees
     assert git("rev-parse", f"{commit}:harness/experiments/r4/noanchor/tasks_v2.json") == \
         git("rev-parse", "HEAD:harness/experiments/r4/noanchor/tasks_v2.json")
-    for k in ("src", "harness"):                                           # nothing the runs read changed since
-        assert git("rev-parse", f"HEAD:{k}") == trees[k]
+    assert git("rev-parse", "HEAD:src") == trees["src"]                   # nothing the runs read changed since,
+    from tests.test_noanchor_shards import TRACK_B_FILES                  # except Track B's own, off-by-default files
+    changed = set(git("diff", "--name-only", commit, "--", "harness").split())
+    assert changed <= TRACK_B_FILES, sorted(changed - TRACK_B_FILES)
 
 
 def test_pinned_tasks_resolve_in_the_two_indexes():
