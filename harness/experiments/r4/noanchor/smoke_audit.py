@@ -105,6 +105,30 @@ def _said(rec: dict) -> str:
 
 
 # ------------------------------------------------------------------------------------------------ one run
+def retime_gate_texts(htexts: list[dict], calls: list[dict]) -> list[dict]:
+    """Copies of the logged harness texts, each gate message given the turn of the `done` call that received it.
+
+    The harness log's turn counter moves only inside the gateway wrapper, so every BASE_IDE gate message is logged at
+    turn 0 (PRISM_GW_U's at its last gateway turn). Check 4 compares turns, so a turn-0 gate message naming a function
+    reads as naming it before the agent did (the two §16.28 false positives). Each gate message is matched, in order,
+    to the first unused `done` call whose output or gate verdict contains it; an unmatched one keeps its logged turn.
+    """
+    dones = [r for r in calls if r.get("tool") == "done"]
+    used: set[int] = set()
+    out = []
+    for h in htexts:
+        h = dict(h)
+        if h.get("source") == "gate":
+            key = (h.get("text") or "")[:200]
+            for i, r in enumerate(dones):
+                if i not in used and key and (key in _text(r) or key in json.dumps(r.get("gate") or {})):
+                    used.add(i)
+                    h["turn"] = r["turn"]
+                    break
+        out.append(h)
+    return out
+
+
 def absent_ids(res: dict, extra: list[str] | None = None) -> list[str]:
     """§16.13: expected tests absent at the start (the v2 filter's `missing` drops, or `extra` for runs without it):
     the strings that may never be shown, each test's full id and, for a parametrised one, its `name[case]`."""
@@ -148,8 +172,8 @@ def analyze(run: dict, task: dict, iso: dict | None, extra_hidden: list[str] | N
     out.update(prompt_tokens_max=max(pt) if pt else None, prompt_tokens_p50=_pct(pt, .5),
                prompt_tokens_p95=_pct(pt, .95), stubbed_turns=sum(1 for r in log if r.get("stubbed")),
                over_limit_turns=sum(1 for x in pt if x > PROMPT_LIMIT))
-    # harness texts: the logged ones, plus the gate verdicts from the turn log
-    htexts = list(res.get("harness_texts") or [])
+    # harness texts: the logged ones (gate messages re-timed to their `done` call), plus the gate verdicts from the log
+    htexts = retime_gate_texts(res.get("harness_texts") or [], calls)
     for r in calls:
         if r.get("gate") and not any(h["source"] == "gate" and h["turn"] == r["turn"] for h in htexts):
             htexts.append({"turn": r["turn"], "source": "gate", "text": r["gate"].get("message", "")})
