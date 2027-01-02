@@ -339,7 +339,8 @@ def run(task: dict, arm: str, seed: int, clone: str, out: str, cache: str, model
         compact: bool = False, feedback: bool = False, guards: bool = False, edit_fix: bool = False,
         record_final: bool = False, harness_version: int = 3, line_edit: bool | None = None,
         loop_mask: bool = False, env_factory=None, record_outputs: bool = False, v2: bool = False,
-        expected_dir: str | None = None, finish_signal: str | None = None) -> dict:
+        expected_dir: str | None = None, finish_signal: str | None = None,
+        edit_file_tolerant: bool = False) -> dict:
     """r3's `run_task` (`harness/experiments/r3/runner.py`) for BASE_IDE and PRISM_GW_U: the same stages, records and
     scoring; the arm decides only its reference tool(s) and PRISM_GW_U's gateway (the discovery tools are identical).
     `env_factory(clone, rev, work, cache)`: the test environment (default r3's `make_env`).
@@ -411,7 +412,10 @@ def run(task: dict, arm: str, seed: int, clone: str, out: str, cache: str, model
             Layer = ARMS_MOD.make_layer_class()
             layer = Layer(wi, R.TOKENIZER, lazy_install=True)
             layer.no_git_history = hv.no_git_history
-            shared = SharedTools(work, env, task.get("visible_tests", []), R.TOKENIZER,
+            Tools = SharedTools
+            if edit_file_tolerant:                              # Track B (tolerant_edit.py), off by default, all arms
+                from harness.experiments.r4.noanchor.tolerant_edit import TolerantTools as Tools
+            shared = Tools(work, env, task.get("visible_tests", []), R.TOKENIZER,
                                  explicit=bool(task.get("explicit_tools")), expected=R._expected_tests(task),
                                  feedback=feedback, guards=guards, edit_fix=edit_fix, edit_feedback=hv.edit_feedback,
                                  line_edit=hv.line_edit)

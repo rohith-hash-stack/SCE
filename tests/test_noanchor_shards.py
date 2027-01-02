@@ -217,7 +217,8 @@ def test_merge_refuses_duplicates_strays_missing_and_changed_filters(world, tmp_
 #: default; NO_ANCHOR_DESIGN.md §16.28). The sweep cells still refuse any checkout whose trees differ from their pins,
 #: so no sweep can run this code; every other harness file must stay as pinned.
 TRACK_B_FILES = {f"harness/experiments/r4/noanchor/{f}" for f in (
-    "smoke_audit.py", "ugateway.py", "gateway_replay.py", "post_edit_checks.py", "finish_signal.py", "phase_b.py")}
+    "smoke_audit.py", "ugateway.py", "gateway_replay.py", "post_edit_checks.py", "finish_signal.py", "phase_b.py",
+    "tolerant_edit.py")}
 
 
 def test_pinned_code_tasks_original_cell_and_base_results_are_untouched():
