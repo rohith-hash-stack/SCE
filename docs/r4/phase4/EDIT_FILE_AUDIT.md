@@ -101,3 +101,37 @@ state: 600 BASE_IDE and 383 PRISM_GW_U):
 
 **Verdict.** The switch is safe but small: 19 of about 1,320 executed rejections. The large losses (repeats and wrong
 or stale text) are model behaviour that a deterministic matcher cannot fix safely.
+
+## Addendum: rejection hints (branch `track-b/integrated`)
+
+**The switch.** Still `edit_file_tolerant` (off by default), the same for both arms, with `r3` untouched.
+Auto-apply is unchanged: only the uniform-indentation-shift rule with the parse guard. A call that is still rejected
+keeps `SharedTools`'s own message, byte for byte, followed by a bounded hint (`tolerant_edit.rejection_hint`):
+- **Several matches or a bad `occurrence`:** the match count, the valid `occurrence` values, and each match's line
+  with a one-line preview. At most 8 are listed; the rest are counted.
+- **Text not found** (wrong, near, stale or non-adjacent):
+  - when a block is at least 0.75 similar to `old`, its line range and current text (at most 15 lines);
+  - otherwise, "no block of the file is close to your `old` … re-read the definition".
+- **Search cost.** Candidate windows come from a token-overlap prefilter (25 starts and 25 ends); at most 40 lines of
+  `old` are scored with difflib. Worst case measured: 0.66 s for a 400-line `old` on a 9,016-line file.
+
+**Repeats.** `r3`'s loop executes a repeated call, then refuses it when its answer is byte-identical to an earlier one
+(`feedback.Repeats`, SHA-256 of the answer). The hints are deterministic, so that refusal still fires. No "exact
+repeat" header was added: appearing only on repeats, it would make the answers differ and delay the refusal.
+
+**Offline replay.** Of the 806 BASE_IDE and 516 PRISM_GW_U tool-rejected calls, 666 and 468 are replayable `.py`
+calls with a reconstructable file state.
+
+| | BASE_IDE | PRISM_GW_U |
+|---|---|---|
+| Auto-recovered (indentation rule), wrong-spot 0 | 10 | 9 |
+| Several matches / bad `occurrence`: hint lists every valid occurrence and its line | 79 / 79 | 114 / 114 |
+| Wrong / near / stale / non-adjacent calls | 531 | 319 |
+| …closest-block excerpt shown | 300 | 178 |
+| …"no close block" | 231 | 141 |
+| …excerpt covers where the agent's next applied edit of that file landed (±3 lines), of those with a later edit | 159 / 238 | 113 / 150 |
+| Extra characters per rejection: median / max | 196 / 1,213 | 193 / 1,213 |
+
+- **Threshold.** Coverage is flat at 67–72 % from a threshold of 0.6 to 0.9, so 0.75 keeps most excerpts without
+  showing weak blocks.
+- **Cost.** 1,213 characters is about 300 tokens, against the 4,000-token tool-output cap and the 30,720-token prompt.

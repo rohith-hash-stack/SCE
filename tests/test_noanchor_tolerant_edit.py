@@ -126,3 +126,78 @@ def test_pre_edit_start_attributes_a_tolerant_header_edit(tmp_path):
         gw.after(1, "edit_file", args, out, False)
         assert [(t["q"], t["family"]) for t in gw.targets] == want
     assert os.path.exists(tmp_path / "deps.py")
+
+
+# ------------------------------------------------------------------------------------------------ rejection hints
+from harness.experiments.r4.noanchor import tolerant_edit as TE  # noqa: E402
+
+DUP = "".join(f"def f{i}():\n    validate.ContainsOnly([])([1])\n\n\n" for i in range(12))
+
+
+def test_several_matches_list_valid_occurrences_capped(tmp_path):
+    t = _tools(tmp_path, TolerantTools, DUP)
+    out = t.call("edit_file", path="m.py", old="    validate.ContainsOnly([])([1])\n", new="    pass\n")
+    assert out.startswith("error: the text to replace occurs 12 times")
+    assert "hint: `old` occurs 12 times; valid `occurrence` values: 1 to 12" in out
+    assert "occurrence=1: line 2: validate.ContainsOnly([])([1])" in out and "occurrence=8: line 30:" in out
+    assert "occurrence=9" not in out and "... 4 more" in out
+
+
+def test_bad_occurrence_value_gets_the_valid_range(tmp_path):
+    t = _tools(tmp_path, TolerantTools, "x = 1\ny = 2\n")
+    out = t.call("edit_file", path="m.py", old="y = 2\n", new="y = 3\n", occurrence=2)
+    assert "`occurrence` must be 1" in out and "valid `occurrence` values: 1 (or leave it out)" in out
+    assert "occurrence=1: line 2: y = 2" in out
+
+
+def test_near_miss_shows_the_closest_block(tmp_path):
+    t = _tools(tmp_path, TolerantTools)
+    old = "    def close(self):\n        if self.open:\n            self.open = Flase\n"       # a typo
+    out = t.call("edit_file", path="m.py", old=old, new="x\n")
+    assert "hint: the closest block is lines 2-4" in out and "4\t            self.open = False" in out
+
+
+def test_far_miss_gets_no_random_lines(tmp_path):
+    t = _tools(tmp_path, TolerantTools)
+    out = t.call("edit_file", path="m.py", old="async def totally_unrelated(payload):\n    await send(payload)\n",
+                 new="x\n")
+    assert "hint: no block of the file is close to your `old`" in out and "closest block is" not in out
+
+
+def test_stale_snippet_points_to_the_current_block(tmp_path):
+    t = _tools(tmp_path, TolerantTools)
+    t.call("edit_file", path="m.py", old="            return True\n", new="            return 'closed'\n")
+    out = t.call("edit_file", path="m.py", old="            self.open = False\n            return True\n", new="x\n")
+    assert "[stale]" in out and "hint: the closest block is lines 4-5" in out and "return 'closed'" in out
+
+
+def test_near_block_excerpt_is_capped():
+    text = "\n".join(f"    value_{i} = compute({i})" for i in range(60)) + "\n"
+    old = "\n".join(f"    value_{i} = compute({i})" for i in range(10, 40)).replace("value_20 =", "valu_20 =") + "\n"
+    h = TE.rejection_hint(text, old)
+    assert h.startswith("hint: the closest block is lines 11-40") and h.count("\n") <= TE.HINT_MAX_LINES + 2
+    assert "more line(s) of that block" in h and len(h) <= TE.HINT_MAX_CHARS
+
+
+def test_default_sharedtools_message_is_byte_identical(tmp_path):
+    for old, kw in (("    def close(self):\n        if self.open:\n            self.open = Flase\n", {}),
+                    ("x = 1\n", {"occurrence": 3})):
+        (tmp_path / "a").mkdir(exist_ok=True)
+        (tmp_path / "b").mkdir(exist_ok=True)
+        base = _tools(tmp_path / "a", SharedTools, SRC + "x = 1\n")
+        tol = _tools(tmp_path / "b", TolerantTools, SRC + "x = 1\n")
+        b_out = base.call("edit_file", path="m.py", old=old, new="y\n", **kw)
+        t_out = tol.call("edit_file", path="m.py", old=old, new="y\n", **kw)
+        assert t_out.startswith(b_out) and "\nhint: " in t_out[len(b_out):]             # pinned text kept, then a hint
+
+
+def test_hints_are_deterministic_so_repeats_are_still_caught(tmp_path):
+    t = _tools(tmp_path, TolerantTools)
+    call = dict(path="m.py", old="    def close(self):\n        if self.open:\n            self.open = Flase\n", new="x\n")
+    assert t.call("edit_file", **call) == t.call("edit_file", **call)
+
+
+def test_hints_never_read_outside_the_repository(tmp_path):
+    t = _tools(tmp_path, TolerantTools)
+    assert t.call("edit_file", path="../outside.py", old="a\nb\n", new="c\n").startswith("error: '../outside.py' is "
+                                                                                         "outside the repository")
