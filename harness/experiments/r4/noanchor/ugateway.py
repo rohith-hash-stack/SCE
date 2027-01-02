@@ -47,6 +47,10 @@
   harness's whitespace fix, typical of a one-parameter line in a multi-line header) started its signature gateway on
   the post-edit file, where the parameter is no longer positional, so it found no target (`target_unresolved`,
   `v2-delete-11__PRISM_GW_U__912` turn 18).
+- `package_shadow_check`: after an applied edit, a note when the edited file's directory `D/` is now a package next to
+  an existing module `D.py` (`post_edit_checks.package_shadow`; `bd-move-08-na` PRISM 911 / 913). Once per package.
+  Re-exports in a package `__init__.py` need no switch: the move gateway already tracks `from .old import name`
+  (`_old_import_lines` resolves relative imports).
 """
 from __future__ import annotations
 
@@ -165,13 +169,15 @@ class UGateway:
     loop_fixes = True
 
     def __init__(self, root: str, refs, static_guard=None, is_test=None, fixes: bool = False, start_text=None,
-                 pre_edit_start: bool = False):
+                 pre_edit_start: bool = False, package_shadow_check: bool = False):
         """`refs(symbol)`: the tool layer's `reference_places` (PRISM's places of a symbol, on the index as it is now).
         `static_guard`: the tool layer's `static_check` (arm R's post-edit guard). `fixes`: the Phase B v2 fixes
         (module docstring); `start_text(rel)`: a file's text in the start tree (None: absent), for fix 1."""
         self.root, self.refs, self.is_test = os.path.abspath(root), refs, is_test
         self.fixes, self.start_text = fixes, start_text
-        self.pre_edit_start = pre_edit_start                   # Track B switch (module doc), off by default
+        self.pre_edit_start = pre_edit_start                   # Track B switches (module doc), each off by default
+        self.package_shadow_check = package_shadow_check
+        self._shadows_noted: set[str] = set()
         self.done_blocks = 0                                   # fix 2: consecutive, since the last applied edit
         if fixes and static_guard is not None:                 # fix 4: no static-guard note on a scratch test
             raw = static_guard
@@ -379,6 +385,8 @@ class UGateway:
                     self.dropped.append(t)
                     self._event(turn, "target_drop", target=t["q"], family=t["family"])
                     extra.append(f"{PREFIX}`{t['q']}`'s change was undone: PRISM no longer tracks its uses.")
+        if applied and self.package_shadow_check:
+            extra += self._post_edit_notes(turn, str(args.get("path", "")).replace("\\", "/").removeprefix("./"))
         self._pending, self._pre = [], None
         if not blocked and tool in LOOKUP_TOOLS and not output.startswith("error"):
             q = self._query
@@ -388,6 +396,20 @@ class UGateway:
                 extra.append(f"{PREFIX}if you change `{q}`'s definition (rename, remove, move or re-sign it), "
                              f"PRISM will track every use of it.")
         return text + (("\n\n" + "\n\n".join(extra)) if extra else "")
+
+    def _post_edit_notes(self, turn: int, rel: str) -> list[str]:
+        from harness.experiments.r4.noanchor import post_edit_checks as PC
+        out = []
+        if not rel or is_scratch(rel):
+            return out
+        if self.package_shadow_check:
+            sh = PC.package_shadow(self.root, rel)
+            if sh is not None and sh["package"] not in self._shadows_noted:
+                self._shadows_noted.add(sh["package"])
+                self._event(turn, "package_shadow", package=sh["package"], module=sh["module"],
+                            importers=len(sh["importers"]))
+                out.append(PREFIX + PC.shadow_note(sh))
+        return out
 
     def status(self) -> str:
         parts = [t["gw"].status() for t in self.targets]
