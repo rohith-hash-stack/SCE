@@ -339,7 +339,7 @@ def run(task: dict, arm: str, seed: int, clone: str, out: str, cache: str, model
         compact: bool = False, feedback: bool = False, guards: bool = False, edit_fix: bool = False,
         record_final: bool = False, harness_version: int = 3, line_edit: bool | None = None,
         loop_mask: bool = False, env_factory=None, record_outputs: bool = False, v2: bool = False,
-        expected_dir: str | None = None) -> dict:
+        expected_dir: str | None = None, finish_signal: str | None = None) -> dict:
     """r3's `run_task` (`harness/experiments/r3/runner.py`) for BASE_IDE and PRISM_GW_U: the same stages, records and
     scoring; the arm decides only its reference tool(s) and PRISM_GW_U's gateway (the discovery tools are identical).
     `env_factory(clone, rev, work, cache)`: the test environment (default r3's `make_env`).
@@ -438,11 +438,16 @@ def run(task: dict, arm: str, seed: int, clone: str, out: str, cache: str, model
                 layer.menu = layer.route_symbols = layer.honest_impact = True    # arm R's menu outputs
                 layer.fanout_compact = True
                 gateway = UGateway(work, layer.reference_places, static_guard=layer.static_check, fixes=v2,
-                                   start_text=start_text_reader(work, start_tree) if v2 else None)
+                                   start_text=start_text_reader(work, start_tree) if v2 else None,
+                                   finish_signal=finish_signal)
                 layer.guard = StaticGuard(layer.wi.shadow, is_test=gateway.base.is_test)
                 layer.pre_gateway = gateway.base
                 hlog.wrap_gateway(gateway)
                 stage = "loop"
+            elif finish_signal:                                 # Track B (finish_signal.py), off by default
+                from harness.experiments.r4.noanchor.finish_signal import NeutralFinishGateway
+                gateway = NeutralFinishGateway(finish_signal)
+                hlog.wrap_gateway(gateway)
             agent = AgentRun(task, arm, seed, model, shared, layer, R.TOKENIZER, turn_cap, gate=gate,
                              ledger=None, record_full=record_full or record_outputs, hygiene=hygiene,
                              compact=compact, feedback=feedback, guards=guards, gateway=gateway, harness=hv)

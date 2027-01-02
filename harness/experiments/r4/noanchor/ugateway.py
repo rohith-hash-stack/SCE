@@ -51,6 +51,8 @@
   an existing module `D.py` (`post_edit_checks.package_shadow`; `bd-move-08-na` PRISM 911 / 913). Once per package.
   Re-exports in a package `__init__.py` need no switch: the move gateway already tracks `from .old import name`
   (`_old_import_lines` resolves relative imports).
+- `finish_signal` ("settle" or "places"; `finish_signal.py`): a note in the live worklist asking the agent to run the
+  tests and call `done` once its edits have settled, or once every tracked place is done. Never blocks.
 """
 from __future__ import annotations
 
@@ -169,7 +171,7 @@ class UGateway:
     loop_fixes = True
 
     def __init__(self, root: str, refs, static_guard=None, is_test=None, fixes: bool = False, start_text=None,
-                 pre_edit_start: bool = False, package_shadow_check: bool = False):
+                 pre_edit_start: bool = False, package_shadow_check: bool = False, finish_signal: str | None = None):
         """`refs(symbol)`: the tool layer's `reference_places` (PRISM's places of a symbol, on the index as it is now).
         `static_guard`: the tool layer's `static_check` (arm R's post-edit guard). `fixes`: the Phase B v2 fixes
         (module docstring); `start_text(rel)`: a file's text in the start tree (None: absent), for fix 1."""
@@ -178,6 +180,11 @@ class UGateway:
         self.pre_edit_start = pre_edit_start                   # Track B switches (module doc), each off by default
         self.package_shadow_check = package_shadow_check
         self._shadows_noted: set[str] = set()
+        self._finish = None
+        if finish_signal:
+            from harness.experiments.r4.noanchor.finish_signal import make
+            self._finish = make(finish_signal, self)
+        self._turn = 0
         self.done_blocks = 0                                   # fix 2: consecutive, since the last applied edit
         if fixes and static_guard is not None:                 # fix 4: no static-guard note on a scratch test
             raw = static_guard
@@ -348,6 +355,9 @@ class UGateway:
         return d
 
     def after(self, turn: int, tool: str, args: dict, output: str, blocked: bool = False) -> str:
+        self._turn = turn
+        if self._finish is not None:
+            self._finish.observe(turn, None if blocked else tool, args, output)
         applied = not blocked and tool in EDIT_TOOLS and output.startswith(("edited", "created"))
         early = None
         if applied and self.fixes:                            # fix 3: before the static guard re-indexes
@@ -413,6 +423,8 @@ class UGateway:
 
     def status(self) -> str:
         parts = [t["gw"].status() for t in self.targets]
+        if self._finish is not None:
+            parts.append(self._finish.tail(self._turn + 1))
         return "\n\n".join(p for p in parts if p)
 
     def new_interventions(self) -> list[dict]:
