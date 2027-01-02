@@ -334,12 +334,27 @@ def start_text_reader(work: str, start_tree: str):
     return start_text
 
 
+def _picker_config(layer, task: dict, work: str, start_tree) -> dict:
+    """PRISM_GW_U's graph test picker (Track B, `test_picker.py`): the tool layer's live graph and test runner."""
+    from prism.scanner.entrypoint_gate import is_test_file
+
+    def run_file(rel):
+        ensure = getattr(layer.shared.env, "ensure_current_build", None)
+        if ensure is not None:
+            ensure()
+        return layer.shared.env.run_test(rel)
+    return {"graph": layer._bld, "index_root": layer.wi.shadow, "is_test": lambda rel: is_test_file(rel, work),
+            "start_text": start_text_reader(work, start_tree), "visible": list(task.get("visible_tests") or []),
+            "run_file": run_file}
+
+
 def run(task: dict, arm: str, seed: int, clone: str, out: str, cache: str, model, turn_cap: int, index_dir=None,
         encoder=None, score_run: bool = True, record_full: bool = False, hygiene: bool = False,
         compact: bool = False, feedback: bool = False, guards: bool = False, edit_fix: bool = False,
         record_final: bool = False, harness_version: int = 3, line_edit: bool | None = None,
         loop_mask: bool = False, env_factory=None, record_outputs: bool = False, v2: bool = False,
-        expected_dir: str | None = None, finish_signal: str | None = None) -> dict:
+        expected_dir: str | None = None, finish_signal: str | None = None,
+        graph_test_picker: str | None = None) -> dict:
     """r3's `run_task` (`harness/experiments/r3/runner.py`) for BASE_IDE and PRISM_GW_U: the same stages, records and
     scoring; the arm decides only its reference tool(s) and PRISM_GW_U's gateway (the discovery tools are identical).
     `env_factory(clone, rev, work, cache)`: the test environment (default r3's `make_env`).
@@ -439,7 +454,8 @@ def run(task: dict, arm: str, seed: int, clone: str, out: str, cache: str, model
                 layer.fanout_compact = True
                 gateway = UGateway(work, layer.reference_places, static_guard=layer.static_check, fixes=v2,
                                    start_text=start_text_reader(work, start_tree) if v2 else None,
-                                   finish_signal=finish_signal)
+                                   finish_signal=finish_signal, graph_test_picker=graph_test_picker,
+                                   picker=_picker_config(layer, task, work, start_tree) if graph_test_picker else None)
                 layer.guard = StaticGuard(layer.wi.shadow, is_test=gateway.base.is_test)
                 layer.pre_gateway = gateway.base
                 hlog.wrap_gateway(gateway)

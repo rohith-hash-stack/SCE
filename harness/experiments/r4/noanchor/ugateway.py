@@ -54,6 +54,9 @@
 - `hygiene_guard`: after an applied edit, a note listing the file's newly introduced unused imports (F401, not in
   `__init__.py`) and stale `__all__` names (F822), against its text before the run's first edit
   (`post_edit_checks.new_hygiene_issues`). Repeated only when the file's set of issues changes. Never blocks.
+- `graph_test_picker` ("suggest" or "auto"; `test_picker.py`, PRISM-only): after an applied edit of a non-test
+  file, the start-tree test files that exercise the definitions it changed, ranked from PRISM's graph (the pre-edit
+  index); "auto" also runs the vetted ones. Needs `picker` (see `_picker_pre`). Never blocks.
 - `finish_signal` ("settle" or "places"; `finish_signal.py`): a note in the live worklist asking the agent to run the
   tests and call `done` once its edits have settled, or once every tracked place is done. Never blocks.
 """
@@ -175,7 +178,7 @@ class UGateway:
 
     def __init__(self, root: str, refs, static_guard=None, is_test=None, fixes: bool = False, start_text=None,
                  pre_edit_start: bool = False, package_shadow_check: bool = False, finish_signal: str | None = None,
-                 hygiene_guard: bool = False):
+                 hygiene_guard: bool = False, graph_test_picker: str | None = None, picker: dict | None = None):
         """`refs(symbol)`: the tool layer's `reference_places` (PRISM's places of a symbol, on the index as it is now).
         `static_guard`: the tool layer's `static_check` (arm R's post-edit guard). `fixes`: the Phase B v2 fixes
         (module docstring); `start_text(rel)`: a file's text in the start tree (None: absent), for fix 1."""
@@ -185,6 +188,13 @@ class UGateway:
         self.package_shadow_check, self.hygiene_guard = package_shadow_check, hygiene_guard
         self._shadows_noted: set[str] = set()
         self._hygiene_noted: dict[str, frozenset] = {}
+        if graph_test_picker not in (None, "suggest", "auto"):
+            raise ValueError(f"unknown graph_test_picker {graph_test_picker!r}")
+        if graph_test_picker and not picker:
+            raise ValueError("graph_test_picker needs `picker` (graph, index_root, is_test, start_text, visible, ...)")
+        self.graph_test_picker, self._picker = graph_test_picker, picker or {}
+        self._picked_last: tuple | None = None
+        self.picker_log: list[dict] = []
         self._finish = None
         if finish_signal:
             from harness.experiments.r4.noanchor.finish_signal import make
@@ -369,8 +379,11 @@ class UGateway:
             early = self._actual_changes(turn)
             if not is_scratch(str(args.get("path", "")).replace("\\", "/").removeprefix("./")):
                 self.done_blocks = 0                          # fix 2: an applied edit (not a scratch test) resets it
+        picked = self._picker_pre(turn) if applied and self.graph_test_picker else None   # on the pre-edit index
         text = self.base.after(turn, tool, args, output, blocked)
         extra = []
+        if picked is not None:
+            extra += self._picker_note(turn, picked)
         for t in self.targets:
             s = t["gw"].after(turn, tool, args, output, blocked)
             if s.strip():
@@ -411,6 +424,52 @@ class UGateway:
                 extra.append(f"{PREFIX}if you change `{q}`'s definition (rename, remove, move or re-sign it), "
                              f"PRISM will track every use of it.")
         return text + (("\n\n" + "\n\n".join(extra)) if extra else "")
+
+    def _picker_pre(self, turn: int) -> dict | None:
+        """The ranked tests for the definitions this edit changed, from the index as it was before the edit (the static
+        guard re-indexes in `base.after`, so a removed or renamed definition is still there). `picker`: `graph()` (the
+        builder now), `index_root` (the indexed copy's root), `is_test(rel)`, `start_text(rel)`, `visible`, optional
+        `baseline(rel)`, `run_file(rel)` (auto mode) and `k`."""
+        from harness.experiments.r4.noanchor import test_picker as TP
+        f, before = self._pre or (None, None)
+        P = self._picker
+        if not f or before is None or not f.endswith(".py") or is_scratch(f) or P["is_test"](f):
+            return None
+        now = self._text(f) or ""
+        changed: set[int] = set()
+        for tag, i1, i2, _j1, _j2 in difflib.SequenceMatcher(None, before.splitlines(), now.splitlines(),
+                                                             autojunk=False).get_opcodes():
+            if tag != "equal":
+                changed |= set(range(i1 + 1, max(i2, i1 + 1) + 1))
+        if not changed:
+            return None
+        b = P["graph"]()
+        path = os.path.abspath(os.path.join(P["index_root"], f))
+        seeds = sorted(q for q in b._def_nodes if (s := b.symbol_table.get(q)) is not None and s.file
+                       and os.path.abspath(s.file) == path and any(s.line_range[0] <= ln <= s.line_range[1]
+                                                                   for ln in changed))
+        if not seeds:
+            return None
+        res = TP.rank_tests(b, P["index_root"], seeds, is_test=P["is_test"], start_text=P["start_text"],
+                            visible=P.get("visible") or (), baseline=P.get("baseline"), k=P.get("k", TP.DEFAULT_K))
+        res["seeds"] = seeds
+        return res
+
+    def _picker_note(self, turn: int, res: dict) -> list[str]:
+        from harness.experiments.r4.noanchor import test_picker as TP
+        key = tuple(e["file"] for e in res["selected"])
+        self.picker_log.append({"turn": turn, "seeds": res["seeds"][:10], "selected": list(key),
+                                "candidates": res["candidates"], "beyond": res["beyond"]})
+        if not key or key == self._picked_last:
+            return []
+        self._picked_last = key
+        self._event(turn, "test_picker", mode=self.graph_test_picker, selected=list(key), beyond=res["beyond"])
+        out = [PREFIX + TP.suggest_note(res)]
+        if self.graph_test_picker == "auto" and self._picker.get("run_file") is not None:
+            note, ran = TP.auto_note(res, self._picker["run_file"])
+            if note:
+                out.append(PREFIX + note)
+        return out
 
     def _post_edit_notes(self, turn: int, rel: str) -> list[str]:
         from harness.experiments.r4.noanchor import post_edit_checks as PC
