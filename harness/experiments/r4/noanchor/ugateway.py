@@ -51,6 +51,9 @@
   an existing module `D.py` (`post_edit_checks.package_shadow`; `bd-move-08-na` PRISM 911 / 913). Once per package.
   Re-exports in a package `__init__.py` need no switch: the move gateway already tracks `from .old import name`
   (`_old_import_lines` resolves relative imports).
+- `hygiene_guard`: after an applied edit, a note listing the file's newly introduced unused imports (F401, not in
+  `__init__.py`) and stale `__all__` names (F822), against its text before the run's first edit
+  (`post_edit_checks.new_hygiene_issues`). Repeated only when the file's set of issues changes. Never blocks.
 - `finish_signal` ("settle" or "places"; `finish_signal.py`): a note in the live worklist asking the agent to run the
   tests and call `done` once its edits have settled, or once every tracked place is done. Never blocks.
 """
@@ -171,15 +174,17 @@ class UGateway:
     loop_fixes = True
 
     def __init__(self, root: str, refs, static_guard=None, is_test=None, fixes: bool = False, start_text=None,
-                 pre_edit_start: bool = False, package_shadow_check: bool = False, finish_signal: str | None = None):
+                 pre_edit_start: bool = False, package_shadow_check: bool = False, finish_signal: str | None = None,
+                 hygiene_guard: bool = False):
         """`refs(symbol)`: the tool layer's `reference_places` (PRISM's places of a symbol, on the index as it is now).
         `static_guard`: the tool layer's `static_check` (arm R's post-edit guard). `fixes`: the Phase B v2 fixes
         (module docstring); `start_text(rel)`: a file's text in the start tree (None: absent), for fix 1."""
         self.root, self.refs, self.is_test = os.path.abspath(root), refs, is_test
         self.fixes, self.start_text = fixes, start_text
         self.pre_edit_start = pre_edit_start                   # Track B switches (module doc), each off by default
-        self.package_shadow_check = package_shadow_check
+        self.package_shadow_check, self.hygiene_guard = package_shadow_check, hygiene_guard
         self._shadows_noted: set[str] = set()
+        self._hygiene_noted: dict[str, frozenset] = {}
         self._finish = None
         if finish_signal:
             from harness.experiments.r4.noanchor.finish_signal import make
@@ -395,7 +400,7 @@ class UGateway:
                     self.dropped.append(t)
                     self._event(turn, "target_drop", target=t["q"], family=t["family"])
                     extra.append(f"{PREFIX}`{t['q']}`'s change was undone: PRISM no longer tracks its uses.")
-        if applied and self.package_shadow_check:
+        if applied and (self.package_shadow_check or self.hygiene_guard):
             extra += self._post_edit_notes(turn, str(args.get("path", "")).replace("\\", "/").removeprefix("./"))
         self._pending, self._pre = [], None
         if not blocked and tool in LOOKUP_TOOLS and not output.startswith("error"):
@@ -419,6 +424,17 @@ class UGateway:
                 self._event(turn, "package_shadow", package=sh["package"], module=sh["module"],
                             importers=len(sh["importers"]))
                 out.append(PREFIX + PC.shadow_note(sh))
+        if self.hygiene_guard and rel.endswith(".py"):
+            now = self._text(rel)
+            if now is not None:
+                before = self.start_text(rel) if self.start_text is not None else self.base._orig.get(rel)
+                issues = PC.new_hygiene_issues(before, now, rel, self.root)
+                key = frozenset((x["code"], x["name"]) for x in issues)
+                if key != self._hygiene_noted.get(rel, frozenset()):
+                    self._hygiene_noted[rel] = key
+                    if issues:
+                        self._event(turn, "hygiene", file=rel, issues=[f"{x['code']} {x['name']}" for x in issues])
+                        out.append(PREFIX + PC.hygiene_note(rel, issues))
         return out
 
     def status(self) -> str:
